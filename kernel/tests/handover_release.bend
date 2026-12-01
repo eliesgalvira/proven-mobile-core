@@ -76,7 +76,8 @@ def dl_nas(+assoc: U32, acts: List<&2, N.Act>) -> List<&2, B.Bytes()>:
 def releases(+psi: U32, +nas: B.Bytes()) -> Bool:
   B.bytes_eq(List.drop(&2, U32, nas, 7n), H.release_plain(psi))
 
-# The step's only NAS message to UE 1 is one release of psi, in the actions picked.
+# The step's only NAS message to UE 1 is one release of psi, in the actions
+# picked.
 def one_release(+psi: U32, picked: List<&2, B.Bytes()>, +o: N.Step()) -> Bool:
   match picked:
     case +m <> []:

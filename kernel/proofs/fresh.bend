@@ -1623,21 +1623,13 @@ def Fs.row_ok(+st: S.State, +k: U32, +u: S.Ue, +more: Tb.Table(S.Ue), +q: S.Phas
       +sb = Equal.sym(Bool, S.Ues.unique(S.State.ues(st)), False{}, eb)
       P.Bool.or_r(Fs.nas(st, S.Rephase{k, q}, acts), Bool.not(S.Ues.unique(S.State.ues(st))), (%sb : {Bool.not(_) == True{} : Bool}; {==}))
 
+# The release of a handover's target carries no protected NAS message.
 def Fs.lost_mute(+k: U32, +u: S.Ue, +leg: S.Leg) -> {Fs.amute(Ho.Ho.lost(k, u, leg)) == True{} : Bool}:
   match leg:
     case S.Asked{t}:
       {==}
     case S.Acked{t, r, s, ts}:
       {==}
-
-
-def Fs.down_side_mute(+k: U32, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +b: Bool) -> {Fs.amute(N.Out.acts(Ho.Ho.down_side(k, ctx, nh, b))) == True{} : Bool}:
-  match b:
-    case True{}:
-      {==}
-    case False{}:
-      {==}
-
 
 def Fs.acts_join(+a: N.GOut(), +b: N.GOut()) -> {N.Out.acts(N.Out.join(a, b)) == List.append(&2, N.Act, N.Out.acts(a), N.Out.acts(b)) : List<&2, N.Act>}:
   match a:
@@ -1698,7 +1690,8 @@ def Fs.app_none(+key: U32, +k: U32, +aa: List<&2, N.Act>, +ab: List<&2, N.Act>, 
 def Fs.write_eq(+st: S.State, +key: U32, +c: Maybe<&2, Sec.Nas.Ctx>, +xs: List<&2, N.Act>, +ys: List<&2, N.Act>, +e: {N.Acts.nas(key, xs) == N.Acts.nas(key, ys) : List<&2, B.Bytes()>}, +h: {Fs.write(st, key, c, ys) == True{} : Bool}) -> {Fs.write(st, key, c, xs) == True{} : Bool}:
   (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, xs), N.Acts.nas(key, ys), e) : {N.Fresh.holds(Fs.ctx(st, key), c, _) == True{} : Bool}; h)
 
-# What tb writes is judged by messages to keys other than k, which aa does not carry.
+# What tb writes is judged by messages to keys other than k, which aa does
+# not carry.
 def Fs.sealed_pre(+st: S.State, +tb: S.Tx, +aa: List<&2, N.Act>, +ab: List<&2, N.Act>, +k: U32, +ht: {Fs.to_key(k, aa) == True{} : Bool}, +hw: {Fs.writes(k, tb) == False{} : Bool}, +h: {Fs.sealed(st, tb, ab) == True{} : Bool}) -> {Fs.sealed(st, tb, List.append(&2, N.Act, aa, ab)) == True{} : Bool}:
   match tb:
     case S.Put{+key, +ue}:
@@ -1728,7 +1721,8 @@ def Fs.sealed_pre(+st: S.State, +tb: S.Tx, +aa: List<&2, N.Act>, +ab: List<&2, N
     case S.BumpSeq{n}:
       {==}
 
-# What ta writes, only under k, is judged by messages to k, which ab does not carry.
+# What ta writes, only under k, is judged by messages to k, which ab does not
+# carry.
 def Fs.sealed_post(+st: S.State, +ta: S.Tx, +aa: List<&2, N.Act>, +ab: List<&2, N.Act>, +k: U32, +ho: {Fs.only(k, ta) == True{} : Bool}, +hn: {N.Acts.nas(k, ab) == [] : List<&2, B.Bytes()>}, +h: {Fs.sealed(st, ta, aa) == True{} : Bool}) -> {Fs.sealed(st, ta, List.append(&2, N.Act, aa, ab)) == True{} : Bool}:
   match ta:
     case S.Put{+key, +ue}:
@@ -1893,11 +1887,4 @@ def Fs.downs_off(+assoc: U32, rows: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +hc: {S.U
 # A mute outcome holds what the law asks.
 def Fs.mute_nas(+st: S.State, +tx: S.Tx, +acts: List<&2, N.Act>, +hm: {Fs.mute(tx, acts) == True{} : Bool}) -> {Fs.nas(st, tx, acts) == True{} : Bool}:
   P.Bool.and_intro(Fs.sealed(st, tx, acts), Fs.sends(tx, acts), Fs.tmute_sealed(st, tx, acts, P.Bool.and_true_l(Fs.tmute(tx), Fs.amute(acts), hm)), Fs.amute_sends(tx, acts, P.Bool.and_true_r(Fs.tmute(tx), Fs.amute(acts), hm)))
-
-# Two outcomes in order, neither carrying a protected NAS message.
-def Fs.both_amute(+st: S.State, +ta: S.Tx, +aa: List<&2, N.Act>, +tb: S.Tx, +ab: List<&2, N.Act>, +ha: {Fs.nas(st, ta, aa) == True{} : Bool}, +hb: {Fs.nas(st, tb, ab) == True{} : Bool}, +haa: {Fs.amute(aa) == True{} : Bool}, +hab: {Fs.amute(ab) == True{} : Bool}) -> {Fs.nas(st, S.Both{ta, tb}, List.append(&2, N.Act, aa, ab)) == True{} : Bool}:
-  +xs = List.append(&2, N.Act, aa, ab)
-  +sa = Fs.sealed_to(st, ta, aa, After{ab}, hab, Fs.sealed_of(st, ta, aa, ha))
-  +sb = Fs.sealed_to(st, tb, ab, Before{aa}, haa, Fs.sealed_of(st, tb, ab, hb))
-  P.Bool.and_intro(Fs.sealed(st, S.Both{ta, tb}, xs), Fs.sends(S.Both{ta, tb}, xs), P.Bool.and_intro(Fs.sealed(st, ta, xs), Fs.sealed(st, tb, xs), sa, sb), Fs.sends_app(S.Both{ta, tb}, aa, ab, Fs.amute_sends(S.Both{ta, tb}, aa, haa), Fs.amute_sends(S.Both{ta, tb}, ab, hab)))
 
