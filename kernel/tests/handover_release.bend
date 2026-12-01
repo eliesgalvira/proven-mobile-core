@@ -14,6 +14,7 @@ import ./lib/amf.bend as A
 import ./lib/pfcp.bend as Pc
 import ./lib/handover.bend as H
 import ./vectors/capture-handover.bend as Capture
+import ./vectors/hand-ngap-handover.bend as Hand
 
 # A PDU session dropped after its Accept while the UE is in N2 handover
 # (ticket 47). After the capture's Xn handover the UE is on gNB 2 with its
@@ -110,6 +111,12 @@ def cancelled(+msgs: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
     C.Check.report("Handover Cancel: sealed under the downlink COUNT the UE kept through the handover, the context left on the next (nas_sec.downlink_fresh)", A.fresh(st_b, 1, o))
     C.Check.report("Handover Cancel: the UE registered on gNB 2, and nothing more to tell it on the next event", Bool.and(A.phase_is(K.Kernel.state(o), "registered"), silent(H.step(K.Kernel.state(o), F.TimerFired{1}))))
 
+# Handover Failure from the target asked: the release through the source.
+def failed(+hands: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +o : N.Step() = H.step(st_b, H.on(1, ours(H.hand("HandoverFailure", hands))))
+    C.Check.report("Handover Failure from gNB 1: Handover Preparation Failure to gNB 2, then B's release to gNB 2, once, fresh, the UE registered there", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o)), 2, 12), Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o)), o), Bool.and(A.fresh(st_b, 1, o), A.phase_is(K.Kernel.state(o), "registered")))))
+
 # The guard of the handover fires, and the target's association goes down.
 def ended(+st_b: S.State) -> IO(Unit):
   do IO<Unit>:
@@ -165,6 +172,7 @@ def main() -> IO(Unit):
     +st_b : S.State = K.Kernel.state(o_b)
     dropped(msgs, st_b, o_b)
     cancelled(msgs, st_b)
+    failed(V.Vec.items(V.Vec.field(Hand.data(), "messages")), st_b)
     ended(st_b)
     notified(msgs, st_b, deleted(o_b))
     two(msgs, st)
