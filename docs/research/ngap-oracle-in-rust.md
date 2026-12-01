@@ -29,6 +29,7 @@ Each was reproduced with pycrate's answer to the same input alongside.
 2. **The extensible union bound keeps only its first range.** `ExpectedActivityPeriod` and `ExpectedIdlePeriod ::= INTEGER (1..30|40|50|60|80|100|120|150|180|181, ...)` get the root 1..30; pycrate uses 1..181, the smallest range holding the whole union.
    - Encoding 40 fails with `Cannot encode integer 40 - greater than upper bound 30`.
    - pycrate's encoding of 40, `1380`, decodes as 5 with no error.
+   - The Python generator took the same first range. `pmc-tools ngap gen` stops with an error on a union instead; no type in tiers M and R has one.
 3. **ENUMERATED extension values decode as root values.** `RRCEstablishmentCause` from `80` (`notAvailable`, the first addition) decodes as root value 0 and re-encodes as `00`. The decoder drops the extension bit, and the encoder always writes it clear.
 4. **An unknown IE id in an extensible object set is an error.** pycrate keeps it as raw bytes, as TS 38.413 §10.3 needs for criticality `ignore`. The InitialContextSetupResponse `200e0014000003000a40020001005540020001270f400100`, carrying IE 9999, fails with `Key 9999 Not Found`.
 5. **No JER.** hampi's serde form is its own, not X.697. Reading the `jer` of the hand-made vectors fails with ``unknown variant `initiatingMessage` ``.

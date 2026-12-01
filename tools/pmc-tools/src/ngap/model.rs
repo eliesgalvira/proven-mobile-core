@@ -60,6 +60,9 @@ const TIERS: [(char, &str); 4] = [
     ('X', "also reached through iE-Extensions / choice-Extensions rows"),
 ];
 
+/// The longest chain of references `deref` and `num` follow before calling it a cycle.
+const MAX_CHAIN: usize = 64;
+
 /// One row of an IE or extension object set.
 #[derive(Clone, Debug)]
 pub struct Row {
@@ -88,6 +91,11 @@ pub fn is_inbound(name: &str) -> bool {
 impl Model {
     /// The model of the `.asn` modules in `dir`.
     pub fn load(dir: &Path) -> Result<Model> {
+        Model::from_texts(&Model::read(dir)?)
+    }
+
+    /// The (file name, text) of each `.asn` module in `dir`, by file name.
+    pub fn read(dir: &Path) -> Result<Vec<(String, String)>> {
         let mut files: Vec<_> = std::fs::read_dir(dir)
             .map_err(|e| format!("{}: {e}", dir.display()))?
             .map(|e| e.map(|e| e.path()).map_err(|e| e.to_string()))
@@ -98,7 +106,7 @@ impl Model {
         for f in files {
             texts.push((f.display().to_string(), std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?));
         }
-        Model::from_texts(&texts)
+        Ok(texts)
     }
 
     /// The model of the modules in `texts`, each a (file name, text) pair.
@@ -150,10 +158,11 @@ impl Model {
     /// `ty` with every reference followed to the definition, parameters substituted.
     pub fn deref(&self, ty: &Type) -> Result<Type> {
         let mut ty = ty.clone();
-        while let Kind::Ref { name, args } = &ty.kind {
+        for _ in 0..MAX_CHAIN {
+            let Kind::Ref { name, args } = &ty.kind else { return Ok(ty) };
             ty = self.expand(name, args)?;
         }
-        Ok(ty)
+        Err(format!("a chain of more than {MAX_CHAIN} type references"))
     }
 
     fn expand(&self, name: &str, args: &[Arg]) -> Result<Type> {
@@ -178,15 +187,19 @@ impl Model {
     }
 
     pub fn num(&self, v: &Value) -> Result<i128> {
-        match v {
-            Value::Num(n) => Ok(*n),
-            Value::Ref(r) => self.num(self.values.get(r).ok_or_else(|| format!("no value {r}"))?),
+        let mut v = v;
+        for _ in 0..MAX_CHAIN {
+            match v {
+                Value::Num(n) => return Ok(*n),
+                Value::Ref(r) => v = self.values.get(r).ok_or_else(|| format!("no value {r}"))?,
+            }
         }
+        Err(format!("a chain of more than {MAX_CHAIN} value references"))
     }
 
-    /// (lb, ub, extensible) of the first range of a constraint's root.
+    /// (lb, ub, extensible) of a constraint whose root is one range.
     pub fn range(&self, b: &Bounds) -> Result<(i128, i128, bool)> {
-        let r = b.root.first().ok_or("an empty constraint")?;
+        let [r] = b.root.as_slice() else { return Err("a union of ranges, whose bounds the generator does not compute".into()) };
         let bound = |v: &Option<Value>| v.as_ref().map(|v| self.num(v)).transpose()?.ok_or_else(|| "MIN or MAX in a constraint the generator uses".to_string());
         Ok((bound(&r.lb)?, bound(&r.ub)?, b.ext.is_some()))
     }
@@ -196,7 +209,7 @@ impl Model {
             match e {
                 SetElem::Object(body) => {
                     let class = class.ok_or("an object outside a named object set")?;
-                    out.push(asn1::object_settings(&self.classes[class], body)?);
+                    out.push(asn1::object_settings(self.classes.get(class).ok_or_else(|| format!("no class {class}"))?, body)?);
                 }
                 SetElem::Ref(r) => {
                     if let Some((c, s)) = self.sets.get(r) {
@@ -355,12 +368,13 @@ impl Model {
 
     /// The types `ty`'s encoding directly contains, as far as the tier follows open types.
     fn children(&self, ty: &Type, tier: char, inbound: bool) -> Result<Vec<Type>> {
-        let mut out = Vec::new();
-        for c in self.constraints_of(ty)? {
-            if let Constraint::Containing(t) = c {
-                out.push(t);
+        let mut constraints = self.constraints_of(ty)?;
+        if let Kind::Ref { args, .. } = &ty.kind {
+            if args.is_empty() {
+                constraints.extend(self.deref(ty)?.constraints);
             }
         }
+        let mut out: Vec<Type> = constraints.into_iter().filter_map(|c| if let Constraint::Containing(t) = c { Some(t) } else { None }).collect();
         if self.ref_name(ty) == Some("ProtocolIE-Container") {
             for row in self.container_rows(ty)? {
                 if wanted(&row, tier, inbound) {
@@ -479,7 +493,7 @@ impl Model {
         line(&mut o, "#".into());
         line(&mut o, "# tier  name  ::=  resolved definition".into());
         let mut names: Vec<&str> = tier_of.keys().copied().collect();
-        names.sort_by_key(|n| (TIER_ORDER.find(tier_of[n]), n.to_lowercase()));
+        names.sort_by_key(|n| (TIER_ORDER.find(tier_of[n]), n.to_lowercase(), n.to_string()));
         for name in names {
             line(&mut o, format!("{}  {name} ::= {}", tier_of[name], self.render(self.find(name)?)?));
         }

@@ -240,6 +240,21 @@ pub struct Gen {
 /// A view row: IE id, field name, type, mandatory.
 pub type ViewRow = (i128, String, usize, bool);
 
+/// The one SIZE (`size`) or value constraint of `obj`, if any. Two would intersect, which the
+/// generator does not compute.
+fn only(obj: &Type, size: bool, name: &str) -> Result<Option<crate::asn1::Bounds>> {
+    let mut found = obj.constraints.iter().filter_map(|c| match c {
+        Constraint::Size(b) if size => Some(b),
+        Constraint::Value(b) if !size => Some(b),
+        _ => None,
+    });
+    let first = found.next().cloned();
+    if found.next().is_some() {
+        return Err(format!("{name}: more than one {} constraint", if size { "SIZE" } else { "value" }));
+    }
+    Ok(first)
+}
+
 /// `lines` as a file: joined, trailing whitespace dropped, one final newline.
 pub fn finish(lines: &[String]) -> String {
     lines.join("\n").trim_end().to_string() + "\n"
@@ -250,15 +265,14 @@ pub fn join<S: AsRef<str>>(items: &[S]) -> String {
     items.iter().map(AsRef::as_ref).collect::<Vec<_>>().join(", ")
 }
 
-macro_rules! o {
-    ($self:ident) => { $self.lines.push(String::new()) };
-    ($self:ident, $($fmt:tt)+) => { $self.lines.push(format!($($fmt)+)) };
-}
-
 impl Gen {
     /// The Gen of the milestone message set (tiers M and R), its types visited and sorted.
     pub fn build(asn: &Path) -> Result<Gen> {
-        let model = Model::load(asn)?;
+        Gen::from_model(Model::load(asn)?)
+    }
+
+    /// The Gen of the milestone message set in `model`.
+    pub fn from_model(model: Model) -> Result<Gen> {
         let procs = model.procedures()?;
         let ids = model.constants("ProtocolIE-ID")?;
         let mut g = Gen { model, types: Vec::new(), by_name: HashMap::new(), order: Vec::new(), topo: Vec::new(), messages: BTreeMap::new(), procs, ids, lines: Vec::new() };
@@ -271,7 +285,8 @@ impl Gen {
             let def = g.model.find(&name)?.clone();
             g.visit(&name, &def)?;
         }
-        g.sort()?;
+        g.validate()?;
+        g.sort();
         Ok(g)
     }
 
@@ -338,7 +353,23 @@ impl Gen {
         out
     }
 
-    fn sort(&mut self) -> Result<()> {
+    /// Every name the emitters look up exists: each IE id of a message has its `id-` constant,
+    /// and each OCTET STRING (CONTAINING T) holds a generated T.
+    fn validate(&self) -> Result<()> {
+        for (msg, rows) in &self.messages {
+            if let Some(r) = rows.iter().find(|r| !self.ids.contains_key(&r.id)) {
+                return Err(format!("{msg}: IE {} has no id- constant", r.id));
+            }
+        }
+        for t in &self.types {
+            if let Some(c) = t.contains.as_ref().filter(|c| !self.by_name.contains_key(*c)) {
+                return Err(format!("{} holds {c}, which the message set does not reach", t.name));
+            }
+        }
+        Ok(())
+    }
+
+    fn sort(&mut self) {
         let mut done: HashSet<usize> = (0..self.types.len()).filter(|&i| self.types[i].pseudo().is_some()).collect();
         let mut topo = Vec::new();
         fn place(g: &Gen, t: usize, done: &mut HashSet<usize>, topo: &mut Vec<usize>) {
@@ -352,22 +383,18 @@ impl Gen {
         for &t in &self.order {
             place(self, t, &mut done, &mut topo);
         }
-        if let Some(t) = topo.iter().find(|&&t| matches!(self.types[t].kind, K::Pending)) {
-            return Err(format!("{} is reached but never described", self.types[*t].name));
-        }
         self.topo = topo;
-        Ok(())
     }
 
     fn describe(&mut self, i: usize, ty: &Type) -> Result<()> {
         let obj = self.model.deref(ty)?;
         let name = self.types[i].name.clone();
-        let size = |obj: &Type| obj.constraints.iter().find_map(|c| if let Constraint::Size(b) = c { Some(b.clone()) } else { None });
+        let size = |obj: &Type| only(obj, true, &name);
         let alias = |prim, data| K::Alias(Alias { prim, data, lb: 0, ub: 0, values: vec![], root_count: 0 });
         let kind = match &obj.kind {
             Kind::Integer => {
-                let b = obj.constraints.iter().find_map(|c| if let Constraint::Value(b) = c { Some(b) } else { None }).ok_or_else(|| format!("{name}: an unconstrained INTEGER"))?;
-                let (lb, ub, ext) = self.model.range(b)?;
+                let b = only(&obj, false, &name)?.ok_or_else(|| format!("{name}: an unconstrained INTEGER"))?;
+                let (lb, ub, ext) = self.model.range(&b)?;
                 let diff = ub - lb;
                 let (prim, data) = if diff < 65536 {
                     let s = Size::new(lb, ub)?;
@@ -395,7 +422,7 @@ impl Gen {
                 })
             }
             Kind::Basic("BIT STRING") => alias(
-                match size(&obj) {
+                match size(&obj)? {
                     None => Prim::Unsized { name: "UBitStr" },
                     Some(b) => match self.model.range(&b)? {
                         (lb, ub, true) if lb == ub => {
@@ -418,7 +445,7 @@ impl Gen {
                     }
                 }
                 alias(
-                    match size(&obj) {
+                    match size(&obj)? {
                         None => Prim::Unsized { name: "Open" },
                         Some(b) => match self.model.range(&b)? {
                             (_, _, true) => return Err(format!("{name}: extensible octet string size")),
@@ -430,7 +457,7 @@ impl Gen {
                 )
             }
             Kind::Basic("PrintableString") => alias(
-                match size(&obj) {
+                match size(&obj)? {
                     None => Prim::Unsized { name: "UStr" },
                     Some(b) => {
                         let (lb, ub, ext) = self.model.range(&b)?;
@@ -444,6 +471,7 @@ impl Gen {
                 self.messages.insert(name, rows);
                 K::Message
             }
+            Kind::Sequence(c) | Kind::Choice(c) if c.root.is_empty() => return Err(format!("{name}: no root components")),
             Kind::Sequence(c) => {
                 let mut fields = Vec::new();
                 for comp in &c.root {
@@ -463,7 +491,7 @@ impl Gen {
                 K::Choice { alts, ext: c.ext.is_some() }
             }
             Kind::SequenceOf(item) => {
-                let b = size(&obj).ok_or_else(|| format!("{name}: an unconstrained SEQUENCE OF"))?;
+                let b = size(&obj)?.ok_or_else(|| format!("{name}: an unconstrained SEQUENCE OF"))?;
                 let (lb, ub, ext) = self.model.range(&b)?;
                 if ext {
                     return Err(format!("{name}: extensible sequence-of size"));
@@ -502,72 +530,72 @@ impl Gen {
     fn emit_alias(&mut self, t: &T, a: &Alias) -> Result<()> {
         let b = &t.bend;
         let [r, w, af, v] = a.prim.exprs();
-        o!(self, "{}", self.comment(t, a.prim.name())?);
-        o!(self, "def {b}() -> Data:");
-        o!(self, "  {}", a.data);
-        o!(self);
+        o!(self.lines, "{}", self.comment(t, a.prim.name())?);
+        o!(self.lines, "def {b}() -> Data:");
+        o!(self.lines, "  {}", a.data);
+        o!(self.lines);
         if let Prim::Enum { .. } = a.prim {
             for (i, name) in a.values.iter().enumerate() {
-                o!(self, "def {b}.{}() -> U32:", bname(name));
-                o!(self, "  {i}");
-                o!(self);
+                o!(self.lines, "def {b}.{}() -> U32:", bname(name));
+                o!(self.lines, "  {i}");
+                o!(self.lines);
             }
         }
         if matches!(a.prim, Prim::Int { .. }) && a.lb != 0 {
-            o!(self, "# The value is its offset from the lower bound {}.", a.lb);
-            o!(self, "def {b}.value(v: {b}()) -> U32:");
-            o!(self, "  U32.add({}, v)", a.lb);
-            o!(self);
+            o!(self.lines, "# The value is its offset from the lower bound {}.", a.lb);
+            o!(self.lines, "def {b}.value(v: {b}()) -> U32:");
+            o!(self.lines, "  U32.add({}, v)", a.lb);
+            o!(self.lines);
         }
-        o!(self, "def {b}.read(c: Ap.Cur) -> Ap.Rd({b}()):");
-        o!(self, "  {r}");
-        o!(self);
-        o!(self, "def {b}.write(+v: {b}(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
-        o!(self, "  {w}");
-        o!(self);
-        o!(self, "def {b}.after(+v: {b}(), +rem: Nat) -> Nat:");
-        o!(self, "  {af}");
-        o!(self);
-        o!(self, "def {b}.valid(+v: {b}()) -> Bool:");
-        o!(self, "  {v}");
-        o!(self);
+        o!(self.lines, "def {b}.read(c: Ap.Cur) -> Ap.Rd({b}()):");
+        o!(self.lines, "  {r}");
+        o!(self.lines);
+        o!(self.lines, "def {b}.write(+v: {b}(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
+        o!(self.lines, "  {w}");
+        o!(self.lines);
+        o!(self.lines, "def {b}.after(+v: {b}(), +rem: Nat) -> Nat:");
+        o!(self.lines, "  {af}");
+        o!(self.lines);
+        o!(self.lines, "def {b}.valid(+v: {b}()) -> Bool:");
+        o!(self.lines, "  {v}");
+        o!(self.lines);
         Ok(())
     }
 
     fn emit_message(&mut self, t: &T) {
         let b = &t.bend;
-        o!(self, "# {}: a protocol IE container (TS 38.413 §9.2).", t.name);
-        o!(self, "def {b}() -> Data:");
-        o!(self, "  List<&2, Fr.Ie>");
-        o!(self);
+        o!(self.lines, "# {}: a protocol IE container (TS 38.413 §9.2).", t.name);
+        o!(self.lines, "def {b}() -> Data:");
+        o!(self.lines, "  List<&2, Fr.Ie>");
+        o!(self.lines);
         self.emit_r_ext(b, &format!("{b}()"), "Fr.Ies.read(c)");
-        o!(self, "def {b}.read(c: Ap.Cur) -> Ap.Rd({b}()):");
-        o!(self, "  {b}.r_ext(Ap.Bit.read(c))");
-        o!(self);
-        o!(self, "def {b}.write(+v: {b}(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
-        o!(self, "  Ap.Bit.write(False{{}}, rem, Fr.Ies.write(v, Ap.Bit.after(rem), rest))");
-        o!(self);
-        o!(self, "def {b}.after(+v: {b}(), +rem: Nat) -> Nat:");
-        o!(self, "  0n");
-        o!(self);
-        o!(self, "def {b}.valid(+v: {b}()) -> Bool:");
-        o!(self, "  Fr.Ies.valid(v)");
-        o!(self);
+        o!(self.lines, "def {b}.read(c: Ap.Cur) -> Ap.Rd({b}()):");
+        o!(self.lines, "  {b}.r_ext(Ap.Bit.read(c))");
+        o!(self.lines);
+        o!(self.lines, "def {b}.write(+v: {b}(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
+        o!(self.lines, "  Ap.Bit.write(False{{}}, rem, Fr.Ies.write(v, Ap.Bit.after(rem), rest))");
+        o!(self.lines);
+        o!(self.lines, "def {b}.after(+v: {b}(), +rem: Nat) -> Nat:");
+        o!(self.lines, "  0n");
+        o!(self.lines);
+        o!(self.lines, "def {b}.valid(+v: {b}()) -> Bool:");
+        o!(self.lines, "  Fr.Ies.valid(v)");
+        o!(self.lines);
     }
 
     /// `b.r_ext`: past a clear extension bit, `body`; a set one is unsupported.
     fn emit_r_ext(&mut self, b: &str, d: &str, body: &str) {
-        o!(self, "def {b}.r_ext(r: Ap.Rd(Bool)) -> Ap.Rd({d}):");
-        o!(self, "  match r:");
-        o!(self, "    case Fail{{e}}:");
-        o!(self, "      Fail{{e}}");
-        o!(self, "    case Done{{(ext, c)}}:");
-        o!(self, "      match ext:");
-        o!(self, "        case True{{}}:");
-        o!(self, "          Fail{{B.Unsupported{{1}}}}");
-        o!(self, "        case False{{}}:");
-        o!(self, "          {body}");
-        o!(self);
+        o!(self.lines, "def {b}.r_ext(r: Ap.Rd(Bool)) -> Ap.Rd({d}):");
+        o!(self.lines, "  match r:");
+        o!(self.lines, "    case Fail{{e}}:");
+        o!(self.lines, "      Fail{{e}}");
+        o!(self.lines, "    case Done{{(ext, c)}}:");
+        o!(self.lines, "      match ext:");
+        o!(self.lines, "        case True{{}}:");
+        o!(self.lines, "          Fail{{B.Unsupported{{1}}}}");
+        o!(self.lines, "        case False{{}}:");
+        o!(self.lines, "          {body}");
+        o!(self.lines);
     }
 
     fn emit_record(&mut self, t: &T, fields: &[Field], ext: bool) -> Result<()> {
@@ -575,56 +603,56 @@ impl Gen {
         let opts: Vec<usize> = (0..fields.len()).filter(|&i| fields[i].optional).collect();
         let k = opts.len();
         let ty = |f: &Field| &self.types[f.ty];
-        o!(self, "{}", self.comment(t, "SEQUENCE")?);
-        o!(self, "type {b} is Data:");
-        o!(self, "  {b}{{{}}}", join(&fields.iter().map(|f| format!("{}: {}", f.name, self.tref(f.ty, f.optional, ""))).collect::<Vec<_>>()));
-        o!(self);
+        o!(self.lines, "{}", self.comment(t, "SEQUENCE")?);
+        o!(self.lines, "type {b} is Data:");
+        o!(self.lines, "  {b}{{{}}}", join(&fields.iter().map(|f| format!("{}: {}", f.name, self.tref(f.ty, f.optional, ""))).collect::<Vec<_>>()));
+        o!(self.lines);
         for &i in &opts {
             let (fn_, ft) = (&fields[i].name, ty(&fields[i]));
             let d = self.r(fields[i].ty);
-            o!(self, "def {b}.v_{fn_}(m: Maybe<&2, {d}>) -> Bool:");
-            o!(self, "  match m:");
-            o!(self, "    case None{{}}:");
-            o!(self, "      True{{}}");
-            o!(self, "    case Some{{v}}:");
-            o!(self, "      {}", ft.valid("v"));
-            o!(self);
-            o!(self, "def {b}.w_{fn_}(m: Maybe<&2, {d}>, +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
-            o!(self, "  match m:");
-            o!(self, "    case None{{}}:");
-            o!(self, "      rest");
-            o!(self, "    case Some{{v}}:");
-            o!(self, "      {}", ft.write("v", "rem", "rest"));
-            o!(self);
-            o!(self, "def {b}.a_{fn_}(m: Maybe<&2, {d}>, +rem: Nat) -> Nat:");
-            o!(self, "  match m:");
-            o!(self, "    case None{{}}:");
-            o!(self, "      rem");
-            o!(self, "    case Some{{v}}:");
-            o!(self, "      {}", ft.after("v", "rem"));
-            o!(self);
-            o!(self, "def {b}.s_{fn_}(r: Ap.Rd({d})) -> Ap.Rd(Maybe<&2, {d}>):");
-            o!(self, "  match r:");
-            o!(self, "    case Fail{{e}}:");
-            o!(self, "      Fail{{e}}");
-            o!(self, "    case Done{{(v, c)}}:");
-            o!(self, "      Done{{(Some{{v}}, c)}}");
-            o!(self);
-            o!(self, "def {b}.o_{fn_}(p: Bool, c: Ap.Cur) -> Ap.Rd(Maybe<&2, {d}>):");
-            o!(self, "  match p:");
-            o!(self, "    case False{{}}:");
-            o!(self, "      Done{{(None{{}}, c)}}");
-            o!(self, "    case True{{}}:");
-            o!(self, "      {b}.s_{fn_}({})", ft.read("c"));
-            o!(self);
+            o!(self.lines, "def {b}.v_{fn_}(m: Maybe<&2, {d}>) -> Bool:");
+            o!(self.lines, "  match m:");
+            o!(self.lines, "    case None{{}}:");
+            o!(self.lines, "      True{{}}");
+            o!(self.lines, "    case Some{{v}}:");
+            o!(self.lines, "      {}", ft.valid("v"));
+            o!(self.lines);
+            o!(self.lines, "def {b}.w_{fn_}(m: Maybe<&2, {d}>, +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
+            o!(self.lines, "  match m:");
+            o!(self.lines, "    case None{{}}:");
+            o!(self.lines, "      rest");
+            o!(self.lines, "    case Some{{v}}:");
+            o!(self.lines, "      {}", ft.write("v", "rem", "rest"));
+            o!(self.lines);
+            o!(self.lines, "def {b}.a_{fn_}(m: Maybe<&2, {d}>, +rem: Nat) -> Nat:");
+            o!(self.lines, "  match m:");
+            o!(self.lines, "    case None{{}}:");
+            o!(self.lines, "      rem");
+            o!(self.lines, "    case Some{{v}}:");
+            o!(self.lines, "      {}", ft.after("v", "rem"));
+            o!(self.lines);
+            o!(self.lines, "def {b}.s_{fn_}(r: Ap.Rd({d})) -> Ap.Rd(Maybe<&2, {d}>):");
+            o!(self.lines, "  match r:");
+            o!(self.lines, "    case Fail{{e}}:");
+            o!(self.lines, "      Fail{{e}}");
+            o!(self.lines, "    case Done{{(v, c)}}:");
+            o!(self.lines, "      Done{{(Some{{v}}, c)}}");
+            o!(self.lines);
+            o!(self.lines, "def {b}.o_{fn_}(p: Bool, c: Ap.Cur) -> Ap.Rd(Maybe<&2, {d}>):");
+            o!(self.lines, "  match p:");
+            o!(self.lines, "    case False{{}}:");
+            o!(self.lines, "      Done{{(None{{}}, c)}}");
+            o!(self.lines, "    case True{{}}:");
+            o!(self.lines, "      {b}.s_{fn_}({})", ft.read("c"));
+            o!(self.lines);
         }
         let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
-        o!(self, "def {b}.valid(x: {b}) -> Bool:");
-        o!(self, "  match x:");
-        o!(self, "    case {b}{{{}}}:", join(&names));
+        o!(self.lines, "def {b}.valid(x: {b}) -> Bool:");
+        o!(self.lines, "  match x:");
+        o!(self.lines, "    case {b}{{{}}}:", join(&names));
         let conj: Vec<String> = fields.iter().map(|f| if f.optional { format!("{b}.v_{}({})", f.name, f.name) } else { ty(f).valid(&f.name) }).collect();
-        o!(self, "      {}", conj_of(&conj));
-        o!(self);
+        o!(self.lines, "      {}", conj_of(&conj));
+        o!(self.lines);
         let m = fields.len();
         let read_field = |i: usize, c: &str| if fields[i].optional { format!("{b}.o_{}(p_{}, {c})", fields[i].name, fields[i].name) } else { self.types[fields[i].ty].read(c) };
         let later_opts = |from: usize| -> Vec<String> { (from..m).filter(|&j| fields[j].optional).map(|j| format!("p_{}", fields[j].name)).collect() };
@@ -633,55 +661,55 @@ impl Gen {
             let mut params: Vec<String> = later_opts(i + 1).iter().map(|p| format!("{p}: Bool")).collect();
             params.extend((0..i).map(|j| format!("{}: {}", names[j], self.tref(fields[j].ty, fields[j].optional, ""))));
             params.push(format!("r: Ap.Rd({})", self.tref(f.ty, f.optional, "")));
-            o!(self, "def {b}.r_{}({}) -> Ap.Rd({b}):", f.name, join(&params));
-            o!(self, "  match r:");
-            o!(self, "    case Fail{{e}}:");
-            o!(self, "      Fail{{e}}");
-            o!(self, "    case Done{{({}, c)}}:", f.name);
+            o!(self.lines, "def {b}.r_{}({}) -> Ap.Rd({b}):", f.name, join(&params));
+            o!(self.lines, "  match r:");
+            o!(self.lines, "    case Fail{{e}}:");
+            o!(self.lines, "      Fail{{e}}");
+            o!(self.lines, "    case Done{{({}, c)}}:", f.name);
             if i == m - 1 {
-                o!(self, "      Done{{({b}{{{}}}, c)}}", join(&names));
+                o!(self.lines, "      Done{{({b}{{{}}}, c)}}", join(&names));
             } else {
                 let mut args = later_opts(i + 2);
                 args.extend(names[..=i].iter().map(|s| s.to_string()));
                 args.push(read_field(i + 1, "c"));
-                o!(self, "      {b}.r_{}({})", fields[i + 1].name, join(&args));
+                o!(self.lines, "      {b}.r_{}({})", fields[i + 1].name, join(&args));
             }
-            o!(self);
+            o!(self.lines);
         }
         let mut first_args = later_opts(1);
         first_args.push(read_field(0, "c"));
         let start = format!("{b}.r_{}({})", names[0], join(&first_args));
         let mut body = start.clone();
         if k > 0 {
-            o!(self, "def {b}.r_bm(r: Ap.Rd(Ap.Bits())) -> Ap.Rd({b}):");
-            o!(self, "  match r:");
-            o!(self, "    case Fail{{e}}:");
-            o!(self, "      Fail{{e}}");
-            o!(self, "    case Done{{(bm, c)}}:");
-            o!(self, "      match bm:");
-            o!(self, "        case {} <> Nil{{}}:", opts.iter().map(|&i| format!("p_{}", names[i])).collect::<Vec<_>>().join(" <> "));
-            o!(self, "          {start}");
-            o!(self, "        case _:");
-            o!(self, "          Fail{{B.Short{{}}}}");
-            o!(self);
+            o!(self.lines, "def {b}.r_bm(r: Ap.Rd(Ap.Bits())) -> Ap.Rd({b}):");
+            o!(self.lines, "  match r:");
+            o!(self.lines, "    case Fail{{e}}:");
+            o!(self.lines, "      Fail{{e}}");
+            o!(self.lines, "    case Done{{(bm, c)}}:");
+            o!(self.lines, "      match bm:");
+            o!(self.lines, "        case {} <> Nil{{}}:", opts.iter().map(|&i| format!("p_{}", names[i])).collect::<Vec<_>>().join(" <> "));
+            o!(self.lines, "          {start}");
+            o!(self.lines, "        case _:");
+            o!(self.lines, "          Fail{{B.Short{{}}}}");
+            o!(self.lines);
             body = format!("{b}.r_bm(Ap.Bits.read({k}n, c))");
         }
         if ext {
             self.emit_r_ext(b, b, &body);
             body = format!("{b}.r_ext(Ap.Bit.read(c))");
         }
-        o!(self, "def {b}.read(c: Ap.Cur) -> Ap.Rd({b}):");
-        o!(self, "  {body}");
-        o!(self);
+        o!(self.lines, "def {b}.read(c: Ap.Cur) -> Ap.Rd({b}):");
+        o!(self.lines, "  {body}");
+        o!(self.lines);
         let r0 = if ext { "Ap.Bit.after(rem)" } else { "rem" };
         let rem0 = if k > 0 { format!("Ap.Bits.after({k}n, {r0})") } else { r0.to_string() };
         let after_field = |i: usize, r: &str| if fields[i].optional { format!("{b}.a_{}({}, {r})", names[i], names[i]) } else { self.types[fields[i].ty].after(names[i], r) };
-        o!(self, "def {b}.write(x: {b}, +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
-        o!(self, "  match x:");
-        o!(self, "    case {b}{{{}}}:", join(&names.iter().map(|n| format!("+{n}")).collect::<Vec<_>>()));
-        o!(self, "      +r0 = {rem0}");
+        o!(self.lines, "def {b}.write(x: {b}, +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
+        o!(self.lines, "  match x:");
+        o!(self.lines, "    case {b}{{{}}}:", join(&names.iter().map(|n| format!("+{n}")).collect::<Vec<_>>()));
+        o!(self.lines, "      +r0 = {rem0}");
         for i in 0..m - 1 {
-            o!(self, "      +r{} = {}", i + 1, after_field(i, &format!("r{i}")));
+            o!(self.lines, "      +r{} = {}", i + 1, after_field(i, &format!("r{i}")));
         }
         let mut inner = "rest".to_string();
         for i in (0..m).rev() {
@@ -694,17 +722,17 @@ impl Gen {
         if ext {
             inner = format!("Ap.Bit.write(False{{}}, rem, {inner})");
         }
-        o!(self, "      {inner}");
-        o!(self);
-        o!(self, "def {b}.after(x: {b}, +rem: Nat) -> Nat:");
-        o!(self, "  match x:");
-        o!(self, "    case {b}{{{}}}:", join(&names));
-        o!(self, "      +r0 = {rem0}");
+        o!(self.lines, "      {inner}");
+        o!(self.lines);
+        o!(self.lines, "def {b}.after(x: {b}, +rem: Nat) -> Nat:");
+        o!(self.lines, "  match x:");
+        o!(self.lines, "    case {b}{{{}}}:", join(&names));
+        o!(self.lines, "      +r0 = {rem0}");
         for i in 0..m {
-            o!(self, "      +r{} = {}", i + 1, after_field(i, &format!("r{i}")));
+            o!(self.lines, "      +r{} = {}", i + 1, after_field(i, &format!("r{i}")));
         }
-        o!(self, "      r{m}");
-        o!(self);
+        o!(self.lines, "      r{m}");
+        o!(self.lines);
         Ok(())
     }
 
@@ -713,72 +741,72 @@ impl Gen {
         let alts: Vec<(&String, usize)> = alts.iter().map(|a| (&a.name, a.ty)).collect();
         let count = alts.len() as i128;
         let (n, diff) = (bitlen(count - 1), count - 1);
-        o!(self, "{}", self.comment(t, "CHOICE")?);
-        o!(self, "type {b} is Data:");
+        o!(self.lines, "{}", self.comment(t, "CHOICE")?);
+        o!(self.lines, "type {b} is Data:");
         for (an, at) in &alts {
-            o!(self, "  {b}_{an}{{v: {}}}", self.r(*at));
+            o!(self.lines, "  {b}_{an}{{v: {}}}", self.r(*at));
         }
-        o!(self);
-        o!(self, "def {b}.valid(x: {b}) -> Bool:");
-        o!(self, "  match x:");
+        o!(self.lines);
+        o!(self.lines, "def {b}.valid(x: {b}) -> Bool:");
+        o!(self.lines, "  match x:");
         for (an, at) in &alts {
-            o!(self, "    case {b}_{an}{{v}}:");
-            o!(self, "      {}", self.types[*at].valid("v"));
+            o!(self.lines, "    case {b}_{an}{{v}}:");
+            o!(self.lines, "      {}", self.types[*at].valid("v"));
         }
-        o!(self);
+        o!(self.lines);
         for (an, at) in &alts {
-            o!(self, "def {b}.c_{an}(r: Ap.Rd({})) -> Ap.Rd({b}):", self.r(*at));
-            o!(self, "  match r:");
-            o!(self, "    case Fail{{e}}:");
-            o!(self, "      Fail{{e}}");
-            o!(self, "    case Done{{(v, c)}}:");
-            o!(self, "      Done{{({b}_{an}{{v}}, c)}}");
-            o!(self);
+            o!(self.lines, "def {b}.c_{an}(r: Ap.Rd({})) -> Ap.Rd({b}):", self.r(*at));
+            o!(self.lines, "  match r:");
+            o!(self.lines, "    case Fail{{e}}:");
+            o!(self.lines, "      Fail{{e}}");
+            o!(self.lines, "    case Done{{(v, c)}}:");
+            o!(self.lines, "      Done{{({b}_{an}{{v}}, c)}}");
+            o!(self.lines);
         }
-        o!(self, "def {b}.alt(i: Nat, c: Ap.Cur) -> Ap.Rd({b}):");
-        o!(self, "  match i:");
+        o!(self.lines, "def {b}.alt(i: Nat, c: Ap.Cur) -> Ap.Rd({b}):");
+        o!(self.lines, "  match i:");
         for (j, (an, at)) in alts.iter().enumerate() {
-            o!(self, "    case {j}n:");
-            o!(self, "      {b}.c_{an}({})", self.types[*at].read("c"));
+            o!(self.lines, "    case {j}n:");
+            o!(self.lines, "      {b}.c_{an}({})", self.types[*at].read("c"));
         }
-        o!(self, "    case {count}n+p:");
-        o!(self, "      Fail{{B.Invalid{{0}}}}");
-        o!(self);
-        o!(self, "def {b}.r_idx(r: Ap.Rd(Nat)) -> Ap.Rd({b}):");
-        o!(self, "  match r:");
-        o!(self, "    case Fail{{e}}:");
-        o!(self, "      Fail{{e}}");
-        o!(self, "    case Done{{(i, c)}}:");
-        o!(self, "      {b}.alt(i, c)");
-        o!(self);
+        o!(self.lines, "    case {count}n+p:");
+        o!(self.lines, "      Fail{{B.Invalid{{0}}}}");
+        o!(self.lines);
+        o!(self.lines, "def {b}.r_idx(r: Ap.Rd(Nat)) -> Ap.Rd({b}):");
+        o!(self.lines, "  match r:");
+        o!(self.lines, "    case Fail{{e}}:");
+        o!(self.lines, "      Fail{{e}}");
+        o!(self.lines, "    case Done{{(i, c)}}:");
+        o!(self.lines, "      {b}.alt(i, c)");
+        o!(self.lines);
         let mut body = format!("{b}.r_idx(Ap.Size.read(False{{}}, {n}n, 0n, {diff}n, c))");
         if ext {
             self.emit_r_ext(b, b, &body);
             body = format!("{b}.r_ext(Ap.Bit.read(c))");
         }
-        o!(self, "def {b}.read(c: Ap.Cur) -> Ap.Rd({b}):");
-        o!(self, "  {body}");
-        o!(self);
+        o!(self.lines, "def {b}.read(c: Ap.Cur) -> Ap.Rd({b}):");
+        o!(self.lines, "  {body}");
+        o!(self.lines);
         let r0 = if ext { "Ap.Bit.after(rem)" } else { "rem" };
         let r1 = format!("Ap.Size.after(False{{}}, {n}n, {r0})");
-        o!(self, "def {b}.write(x: {b}, +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
-        o!(self, "  match x:");
+        o!(self.lines, "def {b}.write(x: {b}, +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
+        o!(self.lines, "  match x:");
         for (j, (an, at)) in alts.iter().enumerate() {
-            o!(self, "    case {b}_{an}{{+v}}:");
+            o!(self.lines, "    case {b}_{an}{{+v}}:");
             let mut inner = format!("Ap.Size.write(False{{}}, {n}n, 0n, {j}n, {r0}, {})", self.types[*at].write("v", &r1, "rest"));
             if ext {
                 inner = format!("Ap.Bit.write(False{{}}, rem, {inner})");
             }
-            o!(self, "      {inner}");
+            o!(self.lines, "      {inner}");
         }
-        o!(self);
-        o!(self, "def {b}.after(x: {b}, +rem: Nat) -> Nat:");
-        o!(self, "  match x:");
+        o!(self.lines);
+        o!(self.lines, "def {b}.after(x: {b}, +rem: Nat) -> Nat:");
+        o!(self.lines, "  match x:");
         for (an, at) in &alts {
-            o!(self, "    case {b}_{an}{{v}}:");
-            o!(self, "      {}", self.types[*at].after("v", &r1));
+            o!(self.lines, "    case {b}_{an}{{v}}:");
+            o!(self.lines, "      {}", self.types[*at].after("v", &r1));
         }
-        o!(self);
+        o!(self.lines);
         Ok(())
     }
 
@@ -787,71 +815,71 @@ impl Gen {
         let it = self.types[item].clone();
         let (al, n, lo, diff) = (flag(s.al), s.n, s.lo, s.diff);
         let d = self.r(item);
-        o!(self, "{}", self.comment(t, "SEQUENCE OF")?);
-        o!(self, "def {b}() -> Data:");
-        o!(self, "  List<&2, {d}>");
-        o!(self);
-        o!(self, "def {b}.all_valid(xs: {b}()) -> Bool:");
-        o!(self, "  match xs:");
-        o!(self, "    case Nil{{}}:");
-        o!(self, "      True{{}}");
-        o!(self, "    case x <> more:");
-        o!(self, "      Bool.and({}, {b}.all_valid(more))", it.valid("x"));
-        o!(self);
-        o!(self, "def {b}.valid(+xs: {b}()) -> Bool:");
-        o!(self, "  Bool.and(Ap.Size.valid({lo}n, {diff}n, List.length(&2, {d}, xs)), {b}.all_valid(xs))");
-        o!(self);
-        o!(self, "def {b}.cons(x: {d}, r: Ap.Rd({b}())) -> Ap.Rd({b}()):");
-        o!(self, "  match r:");
-        o!(self, "    case Fail{{e}}:");
-        o!(self, "      Fail{{e}}");
-        o!(self, "    case Done{{(xs, c)}}:");
-        o!(self, "      Done{{(x <> xs, c)}}");
-        o!(self);
-        o!(self, "def {b}.next(r: Ap.Rd({d}), more: Ap.Cur -> Ap.Rd({b}())) -> Ap.Rd({b}()):");
-        o!(self, "  match r:");
-        o!(self, "    case Fail{{e}}:");
-        o!(self, "      Fail{{e}}");
-        o!(self, "    case Done{{(x, c)}}:");
-        o!(self, "      {b}.cons(x, more(c))");
-        o!(self);
-        o!(self, "def {b}.items(n: Nat, c: Ap.Cur) -> Ap.Rd({b}()):");
-        o!(self, "  match n:");
-        o!(self, "    case 0n:");
-        o!(self, "      Done{{([], c)}}");
-        o!(self, "    case 1n+p:");
-        o!(self, "      {b}.next({}, c2 => {b}.items(p, c2))", it.read("c"));
-        o!(self);
-        o!(self, "def {b}.count(r: Ap.Rd(Nat)) -> Ap.Rd({b}()):");
-        o!(self, "  match r:");
-        o!(self, "    case Fail{{e}}:");
-        o!(self, "      Fail{{e}}");
-        o!(self, "    case Done{{(n, c)}}:");
-        o!(self, "      {b}.items(n, c)");
-        o!(self);
-        o!(self, "def {b}.read(c: Ap.Cur) -> Ap.Rd({b}()):");
-        o!(self, "  {b}.count(Ap.Size.read({al}, {n}n, {lo}n, {diff}n, c))");
-        o!(self);
-        o!(self, "def {b}.items_write(xs: {b}(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
-        o!(self, "  match xs:");
-        o!(self, "    case Nil{{}}:");
-        o!(self, "      rest");
-        o!(self, "    case +x <> more:");
-        o!(self, "      {}", it.write("x", "rem", &format!("{b}.items_write(more, {}, rest)", it.after("x", "rem"))));
-        o!(self);
-        o!(self, "def {b}.write(+xs: {b}(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
-        o!(self, "  Ap.Size.write({al}, {n}n, {lo}n, List.length(&2, {d}, xs), rem, {b}.items_write(xs, Ap.Size.after({al}, {n}n, rem), rest))");
-        o!(self);
-        o!(self, "def {b}.items_after(xs: {b}(), +rem: Nat) -> Nat:");
-        o!(self, "  match xs:");
-        o!(self, "    case Nil{{}}:");
-        o!(self, "      rem");
-        o!(self, "    case x <> more:");
-        o!(self, "      {b}.items_after(more, {})", it.after("x", "rem"));
-        o!(self);
-        o!(self, "def {b}.after(+xs: {b}(), +rem: Nat) -> Nat:");
-        o!(self, "  {b}.items_after(xs, Ap.Size.after({al}, {n}n, rem))");
-        o!(self);
+        o!(self.lines, "{}", self.comment(t, "SEQUENCE OF")?);
+        o!(self.lines, "def {b}() -> Data:");
+        o!(self.lines, "  List<&2, {d}>");
+        o!(self.lines);
+        o!(self.lines, "def {b}.all_valid(xs: {b}()) -> Bool:");
+        o!(self.lines, "  match xs:");
+        o!(self.lines, "    case Nil{{}}:");
+        o!(self.lines, "      True{{}}");
+        o!(self.lines, "    case x <> more:");
+        o!(self.lines, "      Bool.and({}, {b}.all_valid(more))", it.valid("x"));
+        o!(self.lines);
+        o!(self.lines, "def {b}.valid(+xs: {b}()) -> Bool:");
+        o!(self.lines, "  Bool.and(Ap.Size.valid({lo}n, {diff}n, List.length(&2, {d}, xs)), {b}.all_valid(xs))");
+        o!(self.lines);
+        o!(self.lines, "def {b}.cons(x: {d}, r: Ap.Rd({b}())) -> Ap.Rd({b}()):");
+        o!(self.lines, "  match r:");
+        o!(self.lines, "    case Fail{{e}}:");
+        o!(self.lines, "      Fail{{e}}");
+        o!(self.lines, "    case Done{{(xs, c)}}:");
+        o!(self.lines, "      Done{{(x <> xs, c)}}");
+        o!(self.lines);
+        o!(self.lines, "def {b}.next(r: Ap.Rd({d}), more: Ap.Cur -> Ap.Rd({b}())) -> Ap.Rd({b}()):");
+        o!(self.lines, "  match r:");
+        o!(self.lines, "    case Fail{{e}}:");
+        o!(self.lines, "      Fail{{e}}");
+        o!(self.lines, "    case Done{{(x, c)}}:");
+        o!(self.lines, "      {b}.cons(x, more(c))");
+        o!(self.lines);
+        o!(self.lines, "def {b}.items(n: Nat, c: Ap.Cur) -> Ap.Rd({b}()):");
+        o!(self.lines, "  match n:");
+        o!(self.lines, "    case 0n:");
+        o!(self.lines, "      Done{{([], c)}}");
+        o!(self.lines, "    case 1n+p:");
+        o!(self.lines, "      {b}.next({}, c2 => {b}.items(p, c2))", it.read("c"));
+        o!(self.lines);
+        o!(self.lines, "def {b}.count(r: Ap.Rd(Nat)) -> Ap.Rd({b}()):");
+        o!(self.lines, "  match r:");
+        o!(self.lines, "    case Fail{{e}}:");
+        o!(self.lines, "      Fail{{e}}");
+        o!(self.lines, "    case Done{{(n, c)}}:");
+        o!(self.lines, "      {b}.items(n, c)");
+        o!(self.lines);
+        o!(self.lines, "def {b}.read(c: Ap.Cur) -> Ap.Rd({b}()):");
+        o!(self.lines, "  {b}.count(Ap.Size.read({al}, {n}n, {lo}n, {diff}n, c))");
+        o!(self.lines);
+        o!(self.lines, "def {b}.items_write(xs: {b}(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
+        o!(self.lines, "  match xs:");
+        o!(self.lines, "    case Nil{{}}:");
+        o!(self.lines, "      rest");
+        o!(self.lines, "    case +x <> more:");
+        o!(self.lines, "      {}", it.write("x", "rem", &format!("{b}.items_write(more, {}, rest)", it.after("x", "rem"))));
+        o!(self.lines);
+        o!(self.lines, "def {b}.write(+xs: {b}(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():");
+        o!(self.lines, "  Ap.Size.write({al}, {n}n, {lo}n, List.length(&2, {d}, xs), rem, {b}.items_write(xs, Ap.Size.after({al}, {n}n, rem), rest))");
+        o!(self.lines);
+        o!(self.lines, "def {b}.items_after(xs: {b}(), +rem: Nat) -> Nat:");
+        o!(self.lines, "  match xs:");
+        o!(self.lines, "    case Nil{{}}:");
+        o!(self.lines, "      rem");
+        o!(self.lines, "    case x <> more:");
+        o!(self.lines, "      {b}.items_after(more, {})", it.after("x", "rem"));
+        o!(self.lines);
+        o!(self.lines, "def {b}.after(+xs: {b}(), +rem: Nat) -> Nat:");
+        o!(self.lines, "  {b}.items_after(xs, Ap.Size.after({al}, {n}n, rem))");
+        o!(self.lines);
         Ok(())
     }
 
@@ -859,31 +887,31 @@ impl Gen {
     /// Ie.check picks the message from the PDU kind and procedure code.
     fn emit_dispatch(&mut self) {
         let fns = "valid: A -> Bool, write: A -> Ap.Bits(), +bs: B.Bytes()";
-        o!(self, "def Ie.roundtrips.end(-A: Data, {fns}, r: Result<&2, &2, B.Err, A>) -> Bool:");
-        o!(self, "  match r:");
-        o!(self, "    case Fail{{e}}:");
-        o!(self, "      False{{}}");
-        o!(self, "    case Done{{+v}}:");
-        o!(self, "      Bool.and(valid(v), B.bytes_eq(Ap.pack(write(v)), bs))");
-        o!(self);
-        o!(self, "def Ie.roundtrips(-A: Data, read: Ap.Cur -> Ap.Rd(A), {fns}) -> Bool:");
-        o!(self, "  Ie.roundtrips.end(A, valid, write, bs, Fr.View.exact(A, read(Ap.Cur{{0n, Ap.unpack(bs)}})))");
-        o!(self);
+        o!(self.lines, "def Ie.roundtrips.end(-A: Data, {fns}, r: Result<&2, &2, B.Err, A>) -> Bool:");
+        o!(self.lines, "  match r:");
+        o!(self.lines, "    case Fail{{e}}:");
+        o!(self.lines, "      False{{}}");
+        o!(self.lines, "    case Done{{+v}}:");
+        o!(self.lines, "      Bool.and(valid(v), B.bytes_eq(Ap.pack(write(v)), bs))");
+        o!(self.lines);
+        o!(self.lines, "def Ie.roundtrips(-A: Data, read: Ap.Cur -> Ap.Rd(A), {fns}) -> Bool:");
+        o!(self.lines, "  Ie.roundtrips.end(A, valid, write, bs, Fr.View.exact(A, read(Ap.Cur{{0n, Ap.unpack(bs)}})))");
+        o!(self.lines);
         for msg in self.messages.keys().cloned().collect::<Vec<_>>() {
-            o!(self, "def {}.ie_check(id: Nat, +value: B.Bytes()) -> Maybe<&2, Bool>:", self.ty(&msg).map_or("", |t| &t.bend));
-            o!(self, "  match id:");
+            o!(self.lines, "def {}.ie_check(id: Nat, +value: B.Bytes()) -> Maybe<&2, Bool>:", self.ty(&msg).map_or("", |t| &t.bend));
+            o!(self.lines, "  match id:");
             for (iid, _, t, _) in self.view_rows(&msg) {
                 let tb = &self.types[t].bend;
-                o!(self, "    case {iid}n:");
-                o!(self, "      Some{{Ie.roundtrips({}, {tb}.read, v => {tb}.valid(v), v => {tb}.write(v, 0n, []), value)}}", self.r(t));
+                o!(self.lines, "    case {iid}n:");
+                o!(self.lines, "      Some{{Ie.roundtrips({}, {tb}.read, v => {tb}.valid(v), v => {tb}.write(v, 0n, []), value)}}", self.r(t));
             }
-            o!(self, "    case _:");
-            o!(self, "      None{{}}");
-            o!(self);
+            o!(self.lines, "    case _:");
+            o!(self.lines, "      None{{}}");
+            o!(self.lines);
         }
         let lines = self.dispatch("Ie.check", "id: Nat, +value: B.Bytes()", "Maybe<&2, Bool>", |b| format!("{b}.ie_check(id, value)"), "None{}");
         self.lines.extend(lines);
-        o!(self);
+        o!(self.lines);
     }
 
     /// `name(kind, code, ...)`: the per-message function of the PDU type that
@@ -918,9 +946,10 @@ impl Gen {
         let ids: Vec<i128> = self.messages.keys().flat_map(|m| self.view_rows(m)).map(|r| r.0).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
         for (space, names, values) in [("Proc", &procs, codes), ("Id", &self.ids.clone(), ids)] {
             for v in values {
-                o!(self, "def {space}.{}() -> U32:", bname(&names[&v][3..]));
-                o!(self, "  {v}");
-                o!(self);
+                let name = names.get(&v).ok_or_else(|| format!("{space} {v} has no id- constant"))?;
+                o!(self.lines, "def {space}.{}() -> U32:", bname(&name[3..]));
+                o!(self.lines, "  {v}");
+                o!(self.lines);
             }
         }
         Ok(())
@@ -929,25 +958,25 @@ impl Gen {
     fn emit_views(&mut self) -> String {
         self.lines.clear();
         for l in ["import Base", "import ../../bytes.bend as B", "import ../../aper.bend as Ap", "import ../frame.bend as Fr", "import ./types.bend as G", ""] {
-            o!(self, "{l}");
+            o!(self.lines, "{l}");
         }
-        o!(self, "# GENERATED by tools/ngap-gen/gen.py from TS 38.413 V17.15.0; do not edit.");
-        o!(self, "# One view per message (its object set): mandatory IEs are plain fields,");
-        o!(self, "# optional ones Maybe. A view succeeds only past Fr.View.prelude (no");
-        o!(self, "# duplicate id, every reject IE comprehended) and with every mandatory IE");
-        o!(self, "# present, each value a complete encoding of its type.");
-        o!(self);
+        o!(self.lines, "# GENERATED by tools/ngap-gen/gen.py from TS 38.413 V17.15.0; do not edit.");
+        o!(self.lines, "# One view per message (its object set): mandatory IEs are plain fields,");
+        o!(self.lines, "# optional ones Maybe. A view succeeds only past Fr.View.prelude (no");
+        o!(self.lines, "# duplicate id, every reject IE comprehended) and with every mandatory IE");
+        o!(self.lines, "# present, each value a complete encoding of its type.");
+        o!(self.lines);
         for msg in self.messages.keys().cloned().collect::<Vec<_>>() {
             let mb = self.ty(&msg).map_or(String::new(), |t| t.bend.clone());
             let rows = self.view_rows(&msg);
             let n = rows.len();
-            o!(self, "# {msg}");
-            o!(self, "type {mb}.View is Data:");
-            o!(self, "  {mb}.View{{{}}}", join(&rows.iter().map(|(_, f, t, mand)| format!("{f}: {}", self.qref(*t, !mand))).collect::<Vec<_>>()));
-            o!(self);
-            o!(self, "def {mb}.known() -> List<&2, U32>:");
-            o!(self, "  [{}]", join(&rows.iter().map(|r| r.0.to_string()).collect::<Vec<_>>()));
-            o!(self);
+            o!(self.lines, "# {msg}");
+            o!(self.lines, "type {mb}.View is Data:");
+            o!(self.lines, "  {mb}.View{{{}}}", join(&rows.iter().map(|(_, f, t, mand)| format!("{f}: {}", self.qref(*t, !mand))).collect::<Vec<_>>()));
+            o!(self.lines);
+            o!(self.lines, "def {mb}.known() -> List<&2, U32>:");
+            o!(self.lines, "  [{}]", join(&rows.iter().map(|r| r.0.to_string()).collect::<Vec<_>>()));
+            o!(self.lines);
             let fields: Vec<String> = rows.iter().map(|r| r.1.clone()).collect();
             let nxt = |i: usize, exprs: &[String]| {
                 if i == n {
@@ -966,47 +995,47 @@ impl Gen {
                 prev.extend((0..i).map(|j| format!("{}: {}", fields[j], self.qref(rows[j].2, !rows[j].3))));
                 let mut dp = prev.clone();
                 dp.push(format!("r: Result<&2, &2, B.Err, {d}>"));
-                o!(self, "def {mb}.d_{fn_}({}) -> Result<&2, &2, B.Err, {mb}.View>:", join(&dp));
-                o!(self, "  match r:");
-                o!(self, "    case Fail{{e}}:");
-                o!(self, "      Fail{{e}}");
-                o!(self, "    case Done{{{fn_}}}:");
+                o!(self.lines, "def {mb}.d_{fn_}({}) -> Result<&2, &2, B.Err, {mb}.View>:", join(&dp));
+                o!(self.lines, "  match r:");
+                o!(self.lines, "    case Fail{{e}}:");
+                o!(self.lines, "      Fail{{e}}");
+                o!(self.lines, "    case Done{{{fn_}}}:");
                 let mut exprs = fields[..i].to_vec();
                 exprs.push(if *mand { fn_.clone() } else { format!("Some{{{fn_}}}") });
-                o!(self, "      {}", nxt(i + 1, &exprs));
-                o!(self);
+                o!(self.lines, "      {}", nxt(i + 1, &exprs));
+                o!(self.lines);
                 let mut vp = prev;
                 vp.push("m: Maybe<&2, B.Bytes()>".into());
-                o!(self, "def {mb}.v_{fn_}({}) -> Result<&2, &2, B.Err, {mb}.View>:", join(&vp));
-                o!(self, "  match m:");
-                o!(self, "    case None{{}}:");
+                o!(self.lines, "def {mb}.v_{fn_}({}) -> Result<&2, &2, B.Err, {mb}.View>:", join(&vp));
+                o!(self.lines, "  match m:");
+                o!(self.lines, "    case None{{}}:");
                 if *mand {
-                    o!(self, "      Fail{{B.Invalid{{{iid}}}}}");
+                    o!(self.lines, "      Fail{{B.Invalid{{{iid}}}}}");
                 } else {
                     let mut exprs = fields[..i].to_vec();
                     exprs.push("None{}".into());
-                    o!(self, "      {}", nxt(i + 1, &exprs));
+                    o!(self.lines, "      {}", nxt(i + 1, &exprs));
                 }
-                o!(self, "    case Some{{bs}}:");
+                o!(self.lines, "    case Some{{bs}}:");
                 let exact = format!("Fr.View.exact({d}, G.{})", self.types[*tn].read("Ap.Cur{0n, Ap.unpack(bs)}"));
                 let mut args = vec!["ies".to_string()];
                 args.extend_from_slice(&fields[..i]);
                 args.push(exact);
-                o!(self, "      {mb}.d_{fn_}({})", join(&args));
-                o!(self);
+                o!(self.lines, "      {mb}.d_{fn_}({})", join(&args));
+                o!(self.lines);
             }
-            o!(self, "def {mb}.v_prelude(r: Result<&2, &2, B.Err, List<&2, Fr.Ie>>) -> Result<&2, &2, B.Err, {mb}.View>:");
-            o!(self, "  match r:");
-            o!(self, "    case Fail{{e}}:");
-            o!(self, "      Fail{{e}}");
-            o!(self, "    case Done{{+ies}}:");
-            o!(self, "      {}", nxt(0, &[]));
-            o!(self);
-            o!(self, "def {mb}.view(ies: List<&2, Fr.Ie>) -> Result<&2, &2, B.Err, {mb}.View>:");
-            o!(self, "  {mb}.v_prelude(Fr.View.prelude({mb}.known(), ies))");
-            o!(self);
+            o!(self.lines, "def {mb}.v_prelude(r: Result<&2, &2, B.Err, List<&2, Fr.Ie>>) -> Result<&2, &2, B.Err, {mb}.View>:");
+            o!(self.lines, "  match r:");
+            o!(self.lines, "    case Fail{{e}}:");
+            o!(self.lines, "      Fail{{e}}");
+            o!(self.lines, "    case Done{{+ies}}:");
+            o!(self.lines, "      {}", nxt(0, &[]));
+            o!(self.lines);
+            o!(self.lines, "def {mb}.view(ies: List<&2, Fr.Ie>) -> Result<&2, &2, B.Err, {mb}.View>:");
+            o!(self.lines, "  {mb}.v_prelude(Fr.View.prelude({mb}.known(), ies))");
+            o!(self.lines);
         }
-        o!(self, "# Whether the view of the message a PDU kind and procedure code name accepts a container (for the tests).");
+        o!(self.lines, "# Whether the view of the message a PDU kind and procedure code name accepts a container (for the tests).");
         let lines = self.dispatch("View.check", "ies: List<&2, Fr.Ie>", "Maybe<&2, Bool>", |b| format!("Some{{Bool.not(Result.is_fail(&2, &2, B.Err, {b}.View, {b}.view(ies)))}}"), "None{}");
         self.lines.extend(lines);
         finish(&self.lines)
@@ -1015,13 +1044,13 @@ impl Gen {
     fn emit_types(&mut self) -> Result<String> {
         self.lines.clear();
         for l in ["import Base", "import ../../bytes.bend as B", "import ../../aper.bend as Ap", "import ../frame.bend as Fr", ""] {
-            o!(self, "{l}");
+            o!(self.lines, "{l}");
         }
-        o!(self, "# GENERATED by tools/ngap-gen/gen.py from TS 38.413 V17.15.0; do not edit.");
-        o!(self, "# Every type of the milestone message set (tiers M and R): its datatype,");
-        o!(self, "# `read`, `write`, `after` and `valid`, on the APER primitives, after the");
-        o!(self, "# procedure codes and IE ids they use (TS 38.413 §9.4.7).");
-        o!(self);
+        o!(self.lines, "# GENERATED by tools/ngap-gen/gen.py from TS 38.413 V17.15.0; do not edit.");
+        o!(self.lines, "# Every type of the milestone message set (tiers M and R): its datatype,");
+        o!(self.lines, "# `read`, `write`, `after` and `valid`, on the APER primitives, after the");
+        o!(self.lines, "# procedure codes and IE ids they use (TS 38.413 §9.4.7).");
+        o!(self.lines);
         self.emit_constants()?;
         self.emit_all()?;
         self.emit_dispatch();

@@ -2,7 +2,7 @@
 //!
 //! The spec marks every ASN.1 block with "-- ASN1START" and "-- ASN1STOP" lines. Each block
 //! is one module and is written to OUT_DIR/<ModuleName>.asn, without the marker lines. The
-//! input is untrusted: every decompressed part is bounded.
+//! input is untrusted: every decompressed part, and the paragraph text taken from it, is bounded.
 
 use quick_xml::events::Event;
 use quick_xml::name::{Namespace, ResolveResult};
@@ -71,14 +71,18 @@ fn paragraphs(xml: &[u8]) -> Result<Vec<String>> {
     // (is w:p, is w:t) of each open element, and the depth of w:body while it is open.
     let mut stack: Vec<(bool, bool)> = Vec::new();
     let mut body: Option<usize> = None;
+    // A nested paragraph's text is also its ancestors': bound the copies, not just the input.
+    let mut budget = 4 * MAX_BYTES as usize;
     let err = |e: quick_xml::Error| format!("word/document.xml: {e}");
     loop {
         let (ns, ev) = reader.read_resolved_event().map_err(err)?;
         let w = matches!(ns, ResolveResult::Bound(Namespace(n)) if n == W);
-        let push = |paras: &mut Vec<String>, open: &[usize], s: &str| {
+        let mut push = |paras: &mut Vec<String>, open: &[usize], s: &str| -> Result<()> {
+            budget = budget.checked_sub(s.len() * open.len()).ok_or("word/document.xml: more paragraph text than the limit")?;
             for &i in open {
                 paras[i].push_str(s);
             }
+            Ok(())
         };
         match ev {
             Event::Start(ref e) | Event::Empty(ref e) => {
@@ -93,9 +97,9 @@ fn paragraphs(xml: &[u8]) -> Result<Vec<String>> {
                     paras.push(String::new());
                 }
                 match (w, name) {
-                    (true, "tab") => push(&mut paras, &open, "\t"),
-                    (true, "br" | "cr") => push(&mut paras, &open, "\n"),
-                    (true, "noBreakHyphen") => push(&mut paras, &open, "-"),
+                    (true, "tab") => push(&mut paras, &open, "\t")?,
+                    (true, "br" | "cr") => push(&mut paras, &open, "\n")?,
+                    (true, "noBreakHyphen") => push(&mut paras, &open, "-")?,
                     _ => {}
                 }
                 if matches!(ev, Event::Start(_)) {
@@ -114,10 +118,10 @@ fn paragraphs(xml: &[u8]) -> Result<Vec<String>> {
                 }
             }
             Event::Text(t) if stack.last().is_some_and(|s| s.1) => {
-                push(&mut paras, &open, &t.xml10_content());
+                push(&mut paras, &open, &t.xml10_content())?;
             }
             Event::CData(t) if stack.last().is_some_and(|s| s.1) => {
-                push(&mut paras, &open, &t.xml10_content());
+                push(&mut paras, &open, &t.xml10_content())?;
             }
             Event::GeneralRef(r) if stack.last().is_some_and(|s| s.1) => {
                 let c = match r.resolve_char_ref().map_err(|e| format!("word/document.xml: {e}"))? {
@@ -131,7 +135,7 @@ fn paragraphs(xml: &[u8]) -> Result<Vec<String>> {
                         other => return Err(format!("word/document.xml: unknown entity &{other};")),
                     },
                 };
-                push(&mut paras, &open, c.encode_utf8(&mut [0; 4]));
+                push(&mut paras, &open, c.encode_utf8(&mut [0; 4]))?;
             }
             Event::Eof => break,
             _ => {}

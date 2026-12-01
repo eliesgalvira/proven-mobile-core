@@ -94,11 +94,6 @@ def Exts.show(ies: List<&2, Fr.Ie>) -> String:
   "[" ++ Ies.show(ies) ++ "]"
 "#;
 
-macro_rules! o {
-    ($l:ident) => { $l.push(String::new()) };
-    ($l:ident, $($fmt:tt)+) => { $l.push(format!($($fmt)+)) };
-}
-
 pub fn show(g: &Gen) -> Result<String> {
     let mut l = vec![HEADER.to_string()];
     for &t in &g.topo {
@@ -202,7 +197,7 @@ pub fn show(g: &Gen) -> Result<String> {
                 o!(l, "  \"[\" ++ {b}.show_ies(ies) ++ \"]\"");
                 o!(l);
             }
-            K::Pending | K::Pseudo { .. } => return Err(format!("{}: not a generated type", ty.name)),
+            K::Pending | K::Pseudo { .. } => unreachable!("sort places described types only"),
         }
         o!(l, "def {b}.show_end(+v: {d}, ok: Bool) -> String:");
         o!(l, "  match ok:");

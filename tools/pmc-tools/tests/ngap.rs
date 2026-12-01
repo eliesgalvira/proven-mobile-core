@@ -13,6 +13,15 @@ fn model() -> Model {
     Model::load(asn()).unwrap()
 }
 
+/// The generator on the pinned modules with one definition replaced.
+fn gen_with(old: &str, new: &str) -> Result<Gen, String> {
+    let mut texts = Model::read(asn()).unwrap();
+    let ies = texts.iter_mut().find(|(f, _)| f.ends_with("NGAP-IEs.asn")).unwrap();
+    assert_eq!(ies.1.matches(old).count(), 1, "{old}");
+    ies.1 = ies.1.replace(old, new);
+    Gen::from_model(Model::from_texts(&texts)?)
+}
+
 fn render(m: &Model, name: &str) -> String {
     m.render(m.find(name).unwrap()).unwrap()
 }
@@ -60,6 +69,24 @@ fn tiers_grow_and_reach_the_transfers_through_containing() {
     assert_eq!(sizes, [223, 234, 412, 590]);
     let m_only = m.closure(&["PDUSessionResourceSetupRequest"], 'M').unwrap();
     assert!(m_only.iter().any(|n| n == "PDUSessionResourceSetupRequestTransfer"));
+}
+
+#[test]
+fn the_generator_refuses_bounds_it_would_get_wrong() {
+    let err = |old, new| gen_with(old, new).err().unwrap_or_default();
+    assert!(err("RAN-UE-NGAP-ID ::= INTEGER (0..4294967295)", "RAN-UE-NGAP-ID ::= INTEGER (0..30|40, ...)").contains("union"));
+    assert!(err("RAN-UE-NGAP-ID ::= INTEGER (0..4294967295)", "RAN-UE-NGAP-ID ::= INTEGER (0..100) (0..7)").contains("more than one value constraint"));
+    assert!(err("PLMNIdentity ::= OCTET STRING (SIZE(3))", "PLMNIdentity ::= SEQUENCE { ... }").contains("no root components"));
+}
+
+#[test]
+fn a_named_containing_type_brings_in_what_it_holds() {
+    let roots: Vec<&str> = MESSAGES.iter().chain(TRANSFERS.iter()).copied().collect();
+    assert!(!model().closure(&roots, 'R').unwrap().iter().any(|n| n == "TimeToWait"));
+    let mut g = gen_with("NAS-PDU ::= OCTET STRING", "NAS-PDU ::= OCTET STRING (CONTAINING TimeToWait)").unwrap();
+    assert!(g.topo.iter().any(|&t| g.types[t].name == "TimeToWait"));
+    let show = g.files().unwrap().pop().unwrap().1;
+    assert!(show.contains("def NAS_PDU.show(v: G.NAS_PDU()) -> String:\n  TimeToWait.show_rd("), "NAS-PDU prints what it holds");
 }
 
 #[test]

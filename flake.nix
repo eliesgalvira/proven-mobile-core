@@ -85,13 +85,16 @@
         '';
       });
 
+      # The pinned NGAP ASN.1, the generator's input.
+      asn = lib.fileset.fileFilter (f: f.hasExt "asn") ./tools/ngap-gen/asn;
+
       # The repository's tools; its tests read the pinned NGAP ASN.1.
       pmc-tools = pkgs.rustPlatform.buildRustPackage {
         pname = "pmc-tools";
         version = "0.1.0";
         src = lib.fileset.toSource {
           root = ./.;
-          fileset = lib.fileset.unions [ ./tools/pmc-tools/Cargo.toml ./tools/pmc-tools/Cargo.lock ./tools/pmc-tools/src ./tools/pmc-tools/tests ./tools/ngap-gen/asn ];
+          fileset = lib.fileset.unions [ ./tools/pmc-tools/Cargo.toml ./tools/pmc-tools/Cargo.lock ./tools/pmc-tools/src ./tools/pmc-tools/tests asn ];
         };
         buildAndTestSubdir = "tools/pmc-tools";
         cargoRoot = "tools/pmc-tools";
@@ -134,7 +137,8 @@
       # The NGAP oracle needs pycrate's APER runtime only; cryptomobile (unfree) and pysctp are dropped.
       devShells.${system}.default = pkgs.mkShell {
         # pkgs.clang goes before lean, whose release bundles a clang without system headers.
-        packages = [ bend pkgs.clang lean pkgs.cargo pkgs.rustc pkgs.clippy pkgs.nushell pmc-tools (pkgs.python3.withPackages (p: [ (p.pycrate.overridePythonAttrs (o: { dependencies = [ p.lxml ]; })) ])) ];
+        # pmc-tools skips its tests here, so a failing test does not lock you out of the shell that fixes it.
+        packages = [ bend pkgs.clang lean pkgs.cargo pkgs.rustc pkgs.clippy pkgs.nushell (pmc-tools.overrideAttrs { doCheck = false; }) (pkgs.python3.withPackages (p: [ (p.pycrate.overridePythonAttrs (o: { dependencies = [ p.lxml ]; })) ])) ];
         BEND_NO_TELEMETRY = "1";
       };
       checks.${system} = {
@@ -142,7 +146,7 @@
         edge-sctp = pkgs.testers.runNixOSTest (import ./e2e/edge-sctp.nix { inherit edgeTests; });
         # Regenerating kernel/ngap/gen/ from the pinned ASN.1 changes no byte.
         ngap-gen = pkgs.runCommand "ngap-gen-current" { } ''
-          ${pmc-tools}/bin/pmc-tools ngap check ${lib.fileset.toSource { root = ./tools/ngap-gen/asn; fileset = lib.fileset.fileFilter (f: f.hasExt "asn") ./tools/ngap-gen/asn; }} ${lib.fileset.toSource { root = ./kernel/ngap/gen; fileset = ./kernel/ngap/gen; }}
+          ${pmc-tools}/bin/pmc-tools ngap check ${lib.fileset.toSource { root = ./tools/ngap-gen/asn; fileset = asn; }} ${lib.fileset.toSource { root = ./kernel/ngap/gen; fileset = ./kernel/ngap/gen; }}
           touch $out
         '';
       };

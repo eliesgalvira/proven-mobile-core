@@ -64,8 +64,8 @@ pub fn lex(text: &str) -> Result<Toks, Error> {
             let word = text[start..end].to_string();
             out.push((if c == b'&' { Tok::Field(word) } else { Tok::Word(word) }, line));
             i = end;
-        } else if c.is_ascii_digit() {
-            let end = i + s[i..].iter().take_while(|b| b.is_ascii_digit()).count();
+        } else if c.is_ascii_digit() || c == b'-' && s.get(i + 1).is_some_and(u8::is_ascii_digit) {
+            let end = i + 1 + s[i + 1..].iter().take_while(|b| b.is_ascii_digit()).count();
             let n = text[i..end].parse().map_err(|_| format!("line {line}: number {} out of range", &text[i..end]))?;
             out.push((Tok::Num(n), line));
             i = end;
@@ -621,6 +621,12 @@ mod tests {
     fn a_hyphenated_name_stops_before_a_comment() {
         let toks: Vec<Tok> = lex("id-X--note\n").unwrap().into_iter().map(|t| t.0).collect();
         assert_eq!(toks, [Tok::Word("id-X".into())]);
+    }
+
+    #[test]
+    fn numbers_may_be_negative() {
+        let toks: Vec<Tok> = lex("(-5..-1)").unwrap().into_iter().map(|t| t.0).collect();
+        assert_eq!(toks, [Tok::Sym("("), Tok::Num(-5), Tok::Sym(".."), Tok::Num(-1), Tok::Sym(")")]);
     }
 
     #[test]
