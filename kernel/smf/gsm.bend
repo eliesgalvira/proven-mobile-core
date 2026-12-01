@@ -254,9 +254,10 @@ def Gsm.tells_gnb(+ue: S.Ue, +ctx: Sec.Nas.Ctx, +s: S.Session, +acts: List<&2, N
 
 # Some action tells the UE's gNB to release session s of the UE keyed key,
 # the PDU Session Release Command inside, sealed under keys at some
-# downlink COUNT.
-def Gsm.told_gnb(+ue: S.Ue, +key: U32, +keys: Sec.Nas.Keys, +s: S.Session, +acts: List<&2, N.Act>) -> Type:
-  Sigma<&2, &2, Sec.Nas.Count, c => Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {acts == List.append(&2, N.Act, pre, N.PduRelease{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), S.Session.psi(s), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), c, Gsm.release_plain(S.Session.psi(s)))} <> post) : List<&2, N.Act>}>>>
+# downlink COUNT; or, the UE's NAS context having no COUNT left to seal it
+# at, some action releases the UE (N.Out.spent).
+def Gsm.told_gnb(+ue: S.Ue, +key: U32, +keys: Sec.Nas.Keys, +s: S.Session, +acts: List<&2, N.Act>) -> Data:
+  Either<&2, &2, Sigma<&2, &2, Sec.Nas.Count, c => Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {acts == List.append(&2, N.Act, pre, N.PduRelease{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), S.Session.psi(s), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), c, Gsm.release_plain(S.Session.psi(s)))} <> post) : List<&2, N.Act>}>>>, Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {acts == List.append(&2, N.Act, pre, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ngap.nas_cause(G.CauseNas.unspecified())} <> post) : List<&2, N.Act>}>>>
 
 # What a procedure does while the UE's NAS context runs through it: the
 # context it leaves, and its outcome with that context not yet written.
@@ -274,13 +275,17 @@ def Gsm.then(r: Gsm.Item(), rest: Maybe<&2, Sec.Nas.Ctx> -> Gsm.Item()) -> Gsm.I
     case (c, +o):
       Gsm.after(o, rest(c))
 
-# The context left, written to the UE's phase.
+# The context left, written to the UE's phase, or the UE released if it
+# has no room left (N.Out.spent).
+def Gsm.ctx_left(+key: U32, +ue: S.Ue, +x: Sec.Nas.Ctx, +room: Bool) -> N.GOut():
+  (S.Rephase{key, N.Out.left(S.Phase.with_ctx(S.Ue.phase(ue), x), room)}, N.Out.left_acts(key, ue, room))
+
 def Gsm.ctx_written(+key: U32, +ue: S.Ue, c: Maybe<&2, Sec.Nas.Ctx>) -> N.GOut():
   match c:
     case None{}:
       (S.Keep{}, [])
-    case Some{x}:
-      (S.Rephase{key, S.Phase.with_ctx(S.Ue.phase(ue), x)}, [])
+    case Some{+x}:
+      Gsm.ctx_left(key, ue, x, N.Out.room(x))
 
 def Gsm.Item.out(r: Gsm.Item()) -> N.GOut():
   match r:
@@ -634,7 +639,8 @@ def Gsm.switch_end(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, +nh: S.Nh, +released:
   match switched cfg:
     case (p <> more) Some{c}:
       +r = Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)
-      (S.Rephase{key, S.Registered{Gsm.Told.ctx(r), nh, None{}}}, N.SwitchAck{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ue.caps(ue), nh, p <> more, released, S.Cfg.sst(c)} <> List.append(&2, N.Act, Gsm.Told.acts(r), [N.TimerCancel{key}, N.Note{F.Info{}, "NGAP: Path Switch done"}]))
+      +room = N.Out.room(Gsm.Told.ctx(r))
+      (S.Rephase{key, N.Out.left(S.Registered{Gsm.Told.ctx(r), nh, None{}}, room)}, N.SwitchAck{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ue.caps(ue), nh, p <> more, released, S.Cfg.sst(c)} <> List.append(&2, N.Act, Gsm.Told.acts(r), N.TimerCancel{key} <> List.append(&2, N.Act, N.Out.left_acts(key, ue, room), [N.Note{F.Info{}, "NGAP: Path Switch done"}])))
     case _ _:
       Gsm.switch_failed(key, ue, List.append(&2, U32, released, switched))
 

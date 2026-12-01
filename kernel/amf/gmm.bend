@@ -414,10 +414,19 @@ def Gmm.tmsi(+ues: Tb.Table(S.Ue), words: B.Bytes()) -> Maybe<&2, U32>:
     case _:
       None{}
 
+def Gmm.accept_left(+st: S.State, +key: U32, +ue: S.Ue, k_amf: B.Bytes(), +k_gnb: B.Bytes(), accept: B.Bytes(), reg: B.Bytes(), tmsi: U32, c: Sec.Nas.Ctx, +acts: List<&2, N.Act>, room: Bool) -> N.GOut():
+  match room:
+    case True{}:
+      N.Out.also(Gmm.place(st, key, S.Ue.with_tmsi(S.Ue.with_reg(S.Ue.with_dl(ue, S.ContextSetup{S.Guard{0}, c, S.Nh.initial(k_amf, k_gnb), False{}, False{}}, accept), reg), tmsi)), List.append(&2, N.Act, acts, [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]))
+    case False{}:
+      N.Out.prepend_all(acts, Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified())))
+
+# The context the Accept leaves, or the UE released if it has no room left
+# (N.Out.spent).
 def Gmm.accept_told(+st: S.State, +key: U32, +ue: S.Ue, k_amf: B.Bytes(), +k_gnb: B.Bytes(), accept: B.Bytes(), reg: B.Bytes(), tmsi: U32, r: N.Told()) -> N.GOut():
   match r:
-    case (c, acts):
-      N.Out.also(Gmm.place(st, key, S.Ue.with_tmsi(S.Ue.with_reg(S.Ue.with_dl(ue, S.ContextSetup{S.Guard{0}, c, S.Nh.initial(k_amf, k_gnb), False{}, False{}}, accept), reg), tmsi)), List.append(&2, N.Act, acts, [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]))
+    case (+c, +acts):
+      Gmm.accept_left(st, key, ue, k_amf, k_gnb, accept, reg, tmsi, c, acts, N.Out.room(c))
 
 # Security Mode Complete: the Registration Request in its NAS message container
 # replaces the initial one; KgNB comes from the uplink COUNT of this message
@@ -653,7 +662,7 @@ def Gmm.again_in(+key: U32, +ue: S.Ue, +p: S.Phase, c: Maybe<&2, Sec.Nas.Ctx>) -
     case None{}:
       Gmm.plain_again(key, ue, p, Sec.Nas.is_protected(S.Ue.last_dl(ue)))
     case Some{x}:
-      N.Out.rephased(key, p, N.Out.seal(x, Gmm.protection(p), S.Ue.last_dl(ue), m => Gmm.dl(key, ue, m)))
+      N.Out.rephased(key, ue, p, N.Out.seal(x, Gmm.protection(p), S.Ue.last_dl(ue), m => Gmm.dl(key, ue, m)))
 
 def Gmm.again(+key: U32, +ue: S.Ue, +p: S.Phase) -> N.GOut():
   Gmm.again_in(key, ue, p, S.Phase.ctx(p))

@@ -321,12 +321,19 @@ def Nas.est_spec(+keys: N.Nas.Keys, +dl: N.Nas.Count, +msg: B.Bytes(), +u: N.Nas
             case False{}:
               Empty.absurd(Nas.Mono(N.Count{o, ls}, N.Nas.Unprotected.count(u)), P.Refute.fail_done(B.Err, N.Nas.Unprotected, B.Unsupported{sqn}, u, e))
 
+def Nas.in_spec(+keys: N.Nas.Keys, +dl: N.Nas.Count, +msg: B.Bytes(), +u: N.Nas.Unprotected, +o: U32, +ls: U32, +sqn: U32, ok: Bool, e: {N.Nas.u_count(keys, dl, msg, N.Nas.estimate.in(sqn, Some{N.Count{o, ls}}, ok)) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}) -> Nas.Mono(N.Count{o, ls}, N.Nas.Unprotected.count(u)):
+  match ok:
+    case True{}:
+      Nas.est_spec(keys, dl, msg, u, o, ls, sqn, U32.is_lt(ls, sqn), U32.is_eq(ls, sqn), U32.is_lt(o, 65535), {==}, {==}, {==}, e)
+    case False{}:
+      Empty.absurd(Nas.Mono(N.Count{o, ls}, N.Nas.Unprotected.count(u)), P.Refute.fail_done(B.Err, N.Nas.Unprotected, B.Invalid{sqn}, u, e))
+
 def Nas.sqn_spec(+keys: N.Nas.Keys, +dl: N.Nas.Count, +o: U32, +ls: U32, +msg: B.Bytes(), +u: N.Nas.Unprotected, r: B.Read(U32), e: {N.Nas.u_sqn(N.Ctx{keys, dl, Some{N.Count{o, ls}}}, msg, r) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}) -> Nas.Mono(N.Count{o, ls}, N.Nas.Unprotected.count(u)):
   match r:
     case Fail{err}:
       Empty.absurd(Nas.Mono(N.Count{o, ls}, N.Nas.Unprotected.count(u)), P.Refute.fail_done(B.Err, N.Nas.Unprotected, err, u, e))
     case Done{(+sqn, rest)}:
-      Nas.est_spec(keys, dl, msg, u, o, ls, sqn, U32.is_lt(ls, sqn), U32.is_eq(ls, sqn), U32.is_lt(o, 65535), {==}, {==}, {==}, e)
+      Nas.in_spec(keys, dl, msg, u, o, ls, sqn, Bool.and(U32.is_lt(sqn, 256), N.Nas.Count.valid(N.Count{o, ls})), e)
 
 def Nas.ul_last(+keys: N.Nas.Keys, +dl: N.Nas.Count, l: N.Nas.Count, +msg: B.Bytes(), +u: N.Nas.Unprotected, e: {N.Nas.unprotect(N.Ctx{keys, dl, Some{l}}, msg) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}) -> Nas.Mono(l, N.Nas.Unprotected.count(u)):
   match l:

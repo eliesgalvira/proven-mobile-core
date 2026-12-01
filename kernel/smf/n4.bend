@@ -87,7 +87,7 @@ def N4.delete(up_seid: B.Bytes(), seq: U32) -> B.Bytes():
 
 # A Session Deletion Request for the session is among the actions, at some
 # sequence number, and right after it its guard, timer key, starts for T1.
-def N4.deleted(+key: U32, +s: S.Session, +acts: List<&2, N.Act>) -> Type:
+def N4.deleted(+key: U32, +s: S.Session, +acts: List<&2, N.Act>) -> Data:
   Sigma<&2, &2, U32, seq => Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {acts == List.append(&2, N.Act, pre, N.Pfcp{Some{S.Session.ue(s)}, N4.delete(S.Session.up_seid(s), seq)} <> N.TimerStart{None{}, key, N4.t1_ms()} <> post) : List<&2, N.Act>}>>>
 
 # A Session Deletion Request for each session row the UPF knows, numbered

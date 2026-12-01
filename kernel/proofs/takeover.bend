@@ -495,6 +495,18 @@ def Tk.ok_prepend(+k: U32, +u: S.Ue, +ues: Tb.Table(S.Ue), +a: N.Act, +o: N.GOut
     case (tx, acts):
       h
 
+def Tk.ok_prepend_all(+k: U32, +u: S.Ue, +ues: Tb.Table(S.Ue), acts: List<&2, N.Act>, +o: N.GOut(), +h: Tk.Ok(k, u, ues, o)) -> Tk.Ok(k, u, ues, N.Out.prepend_all(acts, o)):
+  match acts:
+    case Nil{}:
+      h
+    case +a <> +more:
+      Tk.ok_prepend(k, u, ues, a, N.Out.prepend_all(more, o), Tk.ok_prepend_all(k, u, ues, more, o, h))
+
+def Tk.ok_before(+k: U32, +u: S.Ue, +ues: Tb.Table(S.Ue), +r: N.Told(), +o: N.GOut(), +h: Tk.Ok(k, u, ues, o)) -> Tk.Ok(k, u, ues, N.Out.before(r, o)):
+  match r:
+    case (c, +acts):
+      Tk.ok_prepend_all(k, u, ues, acts, o, h)
+
 def Tk.ok_also(+k: U32, +u: S.Ue, +ues: Tb.Table(S.Ue), +o: N.GOut(), +more: List<&2, N.Act>, +h: Tk.Ok(k, u, ues, o)) -> Tk.Ok(k, u, ues, N.Out.also(o, more)):
   match o:
     case (tx, acts):
@@ -929,8 +941,13 @@ def Tk.sp_del(+k: U32, +u: S.Ue, +key: U32, +h1: {U32.is_eq(k, key) == False{} :
 def Tk.sp_verified(+k: U32, +u: S.Ue, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +why: String, +h1: {U32.is_eq(k, key) == False{} : Bool}) -> {Tk.sp(k, u, N.Out.verified(key, ue, ctx, why)) == True{} : Bool}:
   Tk.sp_rephase(k, u, key, S.Phase.with_ctx(S.Ue.phase(ue), ctx), h1)
 
+def Tk.sp_rephased(+k: U32, +u: S.Ue, +key: U32, +ue: S.Ue, +p: S.Phase, +r: N.Told(), +h1: {U32.is_eq(k, key) == False{} : Bool}) -> {Tk.sp(k, u, N.Out.rephased(key, ue, p, r)) == True{} : Bool}:
+  match r:
+    case (+c, acts):
+      Tk.sp_rephase(k, u, key, N.Out.left(S.Phase.with_ctx(p, c), N.Out.room(c)), h1)
+
 def Tk.sp_dl(+k: U32, +u: S.Ue, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +plain: B.Bytes(), +h1: {U32.is_eq(k, key) == False{} : Bool}) -> {Tk.sp(k, u, N.Out.dl(key, ue, ctx, plain)) == True{} : Bool}:
-  Tk.sp_rephase(k, u, key, S.Phase.with_ctx(S.Ue.phase(ue), Sec.Nas.Protected.ctx(Sec.Nas.protect(ctx, Sec.Ciphered{}, plain))), h1)
+  Tk.sp_rephased(k, u, key, ue, S.Ue.phase(ue), N.Out.told_dl(key, ue, ctx, plain), h1)
 
 # 5GSM (Ws): phase changes of the UE named, and sessions.
 
@@ -942,7 +959,7 @@ def Ws.written(+key: U32, +ue: S.Ue, +c: Maybe<&2, Sec.Nas.Ctx>, +k: U32, +u: S.
     case None{}:
       {==}
     case Some{+x}:
-      Tk.sp_rephase(k, u, key, S.Phase.with_ctx(S.Ue.phase(ue), x), hk)
+      Tk.sp_rephase(k, u, key, N.Out.left(S.Phase.with_ctx(S.Ue.phase(ue), x), N.Out.room(x)), hk)
 
 def Ws.owed(+key: U32, +psi: U32, +t: Gsm.Tell, +k: U32, +u: S.Ue, +hk: {U32.is_eq(k, key) == False{} : Bool}) -> {Tk.sp(k, u, Gsm.Gsm.owed(key, psi, t)) == True{} : Bool}:
   match t:
@@ -1442,17 +1459,28 @@ def W.plain(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +r: Result<
     case Done{Mm.Mm{mt, +fields, +opts}}:
       W.phase(st, key, ue, entropy, mt, fields, opts, S.Ue.phase(ue), k, u, eu, h2)
 
+def W.accept_left(+st: S.State, +key: U32, +ue: S.Ue, +k_amf: B.Bytes(), +k_gnb: B.Bytes(), +accept: B.Bytes(), +reg: B.Bytes(), +tmsi: U32, +c: Sec.Nas.Ctx, +acts: List<&2, N.Act>, +room: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}, +ht: {S.Maybe.same_u32(Some{tmsi}, S.Ue.tmsi(u)) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.accept_left(st, key, ue, k_amf, k_gnb, accept, reg, tmsi, c, acts, room)):
+  match room:
+    case True{}:
+      +ph : S.Phase = S.ContextSetup{S.Guard{0}, c, S.Nh.initial(k_amf, k_gnb), False{}, False{}}
+      +ue2 = S.Ue.with_tmsi(S.Ue.with_reg(S.Ue.with_dl(ue, ph, accept), reg), tmsi)
+      Tk.ok_also(k, u, S.State.ues(st), Gmm.Gmm.place(st, key, ue2), List.append(&2, N.Act, acts, [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]), Tk.place(k, u, st, key, ue2, eu, Tk.k1(k, key, ue, u, h2), Tk.h_tmsi(ue, ph, accept, reg, tmsi, u, Tk.k2(k, key, ue, u, h2), ht)))
+    case False{}:
+      Tk.ok_prepend_all(k, u, S.State.ues(st), acts, Gmm.Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified())), W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2))
+
+def W.accept_told(+st: S.State, +key: U32, +ue: S.Ue, +k_amf: B.Bytes(), +k_gnb: B.Bytes(), +accept: B.Bytes(), +reg: B.Bytes(), +tmsi: U32, +r: N.Told(), +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}, +ht: {S.Maybe.same_u32(Some{tmsi}, S.Ue.tmsi(u)) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.accept_told(st, key, ue, k_amf, k_gnb, accept, reg, tmsi, r)):
+  match r:
+    case (+c, +acts):
+      W.accept_left(st, key, ue, k_amf, k_gnb, accept, reg, tmsi, c, acts, N.Out.room(c), k, u, eu, h2, ht)
+
 def W.sm_complete(+st: S.State, +key: U32, +ue: S.Ue, +k_amf: B.Bytes(), +ctx: Sec.Nas.Ctx, +count: Sec.Nas.Count, +opts: List<&2, I.Ie>, +cfg: Maybe<&2, S.Cfg>, +m: Maybe<&2, U32>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}, +hm: {Tk.free(S.State.ues(st), m) == True{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.sm_complete(st, key, ue, k_amf, ctx, count, opts, cfg, m)):
   match cfg m:
     case Some{+c} Some{+tmsi}:
       +reg = I.Bytes.or(I.Opts.find(I.Iei.nas_message_container(), opts), S.Ue.reg(ue))
       +accept = Gmm.Gmm.registration_accept(c, tmsi)
-      +p : Sec.Nas.Protected = Sec.Nas.protect(ctx, Sec.Ciphered{}, accept)
       +k_gnb = Kd.kdf.k_gnb(k_amf, Sec.Nas.Count.value(count))
-      +ph : S.Phase = S.ContextSetup{S.Guard{0}, Sec.Nas.Protected.ctx(p), S.Nh.initial(k_amf, k_gnb), False{}, False{}}
-      +ue2 = S.Ue.with_tmsi(S.Ue.with_reg(S.Ue.with_dl(ue, ph, accept), reg), tmsi)
       ht = Tmsi.apart(tmsi, S.State.ues(st), k, u, P.Bool.not_true(S.Ues.has_tmsi(tmsi, S.State.ues(st)), hm), eu)
-      Tk.ok_also(k, u, S.State.ues(st), Gmm.Gmm.place(st, key, ue2), [N.Ics{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), c, N.Ue.caps_of(Mm.Mm.read(reg)), k_gnb, Sec.Nas.Protected.msg(p)}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}], Tk.place(k, u, st, key, ue2, eu, Tk.k1(k, key, ue, u, h2), Tk.h_tmsi(ue, ph, accept, reg, tmsi, u, Tk.k2(k, key, ue, u, h2), ht)))
+      W.accept_told(st, key, ue, k_amf, k_gnb, accept, reg, tmsi, N.Out.seal(ctx, Sec.Ciphered{}, accept, nas => N.Ics{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), c, N.Ue.caps_of(Mm.Mm.read(reg)), k_gnb, nas}), k, u, eu, h2, ht)
     case Some{c} None{}:
       W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
     case None{} Some{t}:
@@ -1475,7 +1503,7 @@ def W.dereg_answer(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +switc
     case True{}:
       W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.deregister()), k, u, eu, h2)
     case False{}:
-      Tk.ok_prepend(k, u, S.State.ues(st), Gmm.Gmm.dl(key, ue, Sec.Nas.Protected.msg(Sec.Nas.protect(ctx, Sec.Ciphered{}, Gmm.Gmm.deregistration_accept()))), Gmm.Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.deregister())), W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.deregister()), k, u, eu, h2))
+      Tk.ok_before(k, u, S.State.ues(st), N.Out.told_dl(key, ue, ctx, Gmm.Gmm.deregistration_accept()), Gmm.Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.deregister())), W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.deregister()), k, u, eu, h2))
 
 def W.deregister(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +kind: U32, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.deregister(st, key, ue, ctx, kind)):
   W.dereg_answer(st, key, ue, ctx, Bool.not(U32.is_eq(U32.and(kind, 8), 0)), k, u, eu, h2)

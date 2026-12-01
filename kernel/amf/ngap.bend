@@ -576,7 +576,8 @@ def Acts.nas(+k: U32, acts: List<&2, Act>) -> List<&2, B.Bytes()>:
       Acts.nas_to(k, Act.nas(a), Acts.nas(k, more))
 
 # Messages sealed in turn under keys, the first at COUNT c, each at the COUNT
-# after the one before: the COUNT after the last, or none if one is not.
+# after the one before and each at a COUNT with room (Sec.Nas.Count.room):
+# the COUNT after the last, or none if one is not.
 def Fresh.then(ok: Bool, later: Unit -> Maybe<&2, Sec.Nas.Count>) -> Maybe<&2, Sec.Nas.Count>:
   match ok:
     case True{}:
@@ -589,7 +590,7 @@ def Fresh.run(msgs: List<&2, B.Bytes()>, +keys: Sec.Nas.Keys, +c: Sec.Nas.Count)
     case Nil{}:
       Some{c}
     case +m <> more:
-      Fresh.then(Sec.Nas.sealed(keys, c, m), u => Fresh.run(more, keys, Sec.Nas.Count.next(c)))
+      Fresh.then(Bool.and(Sec.Nas.Count.room(c), Sec.Nas.sealed(keys, c, m)), u => Fresh.run(more, keys, Sec.Nas.Count.next(c)))
 
 def Fresh.at(m: Maybe<&2, Sec.Nas.Count>, +d: Sec.Nas.Count) -> Bool:
   match m:
@@ -837,10 +838,44 @@ def Told() -> Data:
 # downlink COUNT, the context it leaves holding the next (TS 24.501
 # §4.4.3.1), the message in the action mk builds. A procedure tells a UE
 # only through it, so the COUNT a message takes is the one the context it
-# was given holds (nas_sec.downlink_fresh).
-def Out.seal(ctx: Sec.Nas.Ctx, prot: Sec.Nas.Protection, plain: B.Bytes(), mk: B.Bytes() -> Act) -> Told():
-  +p : Sec.Nas.Protected = Sec.Nas.protect(ctx, prot, plain)
-  (Sec.Nas.Protected.ctx(p), [mk(Sec.Nas.Protected.msg(p))])
+# was given holds (nas_sec.downlink_fresh). It seals only at a COUNT with
+# room (Sec.Nas.Count.room); under a context with none it seals nothing,
+# and the outcome that writes that context releases the UE (Out.kept).
+def Out.seal_if(ctx: Sec.Nas.Ctx, prot: Sec.Nas.Protection, plain: B.Bytes(), mk: B.Bytes() -> Act, room: Bool) -> Told():
+  match room:
+    case True{}:
+      +p : Sec.Nas.Protected = Sec.Nas.protect(ctx, prot, plain)
+      (Sec.Nas.Protected.ctx(p), [mk(Sec.Nas.Protected.msg(p))])
+    case False{}:
+      (ctx, [])
+
+def Out.seal(+ctx: Sec.Nas.Ctx, prot: Sec.Nas.Protection, plain: B.Bytes(), mk: B.Bytes() -> Act) -> Told():
+  Out.seal_if(ctx, prot, plain, mk, Sec.Nas.Count.room(Sec.Nas.Ctx.dl(ctx)))
+
+# A context with no room left can seal no message again without leaving
+# the 24-bit COUNT or using one twice under its keys, so the UE is
+# released: UE Context Release Command, its guard started.
+def Out.spent(+key: U32, +ue: S.Ue) -> List<&2, Act>:
+  [Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), Ngap.nas_cause(G.CauseNas.unspecified())}, TimerStart{Some{key}, key, Ue.guard_ms()}]
+
+# The phase q a step leaves holding a context it sealed under, or the UE
+# released when that context has no room left (room).
+def Out.left(q: S.Phase, room: Bool) -> S.Phase:
+  match room:
+    case True{}:
+      q
+    case False{}:
+      S.Releasing{S.Guard{0}}
+
+def Out.left_acts(+key: U32, +ue: S.Ue, room: Bool) -> List<&2, Act>:
+  match room:
+    case True{}:
+      []
+    case False{}:
+      Out.spent(key, ue)
+
+def Out.room(c: Sec.Nas.Ctx) -> Bool:
+  Sec.Nas.Count.room(Sec.Nas.Ctx.dl(c))
 
 # More told after what was told, under the context it left.
 def Out.told_after(+acts: List<&2, Act>, r: Told()) -> Told():
@@ -857,14 +892,16 @@ def Out.then(r: Told(), rest: Sec.Nas.Ctx -> Told()) -> Told():
 def Out.told_dl(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, plain: B.Bytes()) -> Told():
   Out.seal(ctx, Sec.Ciphered{}, plain, m => DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), m})
 
-# What was told, the context it leaves written to the phase p.
-def Out.rephased(+key: U32, p: S.Phase, r: Told()) -> GOut():
+# What was told, the context it leaves written to the phase p, or the UE
+# released, in front of it, if that context has no room left.
+def Out.rephased(+key: U32, +ue: S.Ue, p: S.Phase, r: Told()) -> GOut():
   match r:
-    case (c, acts):
-      (S.Rephase{key, S.Phase.with_ctx(p, c)}, acts)
+    case (+c, acts):
+      +room = Out.room(c)
+      (S.Rephase{key, Out.left(S.Phase.with_ctx(p, c), room)}, List.append(&2, Act, Out.left_acts(key, ue, room), acts))
 
 def Out.written(+key: U32, +ue: S.Ue, r: Told()) -> GOut():
-  Out.rephased(key, S.Ue.phase(ue), r)
+  Out.rephased(key, ue, S.Ue.phase(ue), r)
 
 # What was told in front of an outcome, the context it leaves dropped.
 def Out.prepend_all(acts: List<&2, Act>, o: GOut()) -> GOut():
