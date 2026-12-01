@@ -249,7 +249,7 @@ def phase_of(p: S.Phase) -> String:
       "registered"
     case S.Switching{g, ctx, nh, released}:
       "switching"
-    case S.Handover{ctx, nh, source, leg}:
+    case S.Handover{ctx, nh, source, leg, owed}:
       "handover"
     case S.Created{}:
       "created"

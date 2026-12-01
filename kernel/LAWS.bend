@@ -2261,10 +2261,13 @@ law amf.handover.guarded:
 # sessions handed to Sw.Sw.sessions, which repoints those the target admitted
 # with an IPv4 tunnel and deletes the others at the UPF; the context put on
 # the target; the source told to release the UE; PDU Session Release Command
-# to the UE for each session not admitted, in DL NAS Transport through the
-# target (§4.3.4.2, Gs.Gsm.releases), the context holding the NAS context
-# they leave; the guard stopped; a log line; and the guards of the session
-# rows gone stopped (N.Step.of).
+# to the UE through the target for each session it was owed the release of
+# (St.Phase.owe), then for each session not repointed, sealed in turn (Gs.Gsm.releases_held):
+# in a PDU Session Resource Release Command where the target admitted the
+# session, and so holds resources for it, in DL NAS Transport where it did
+# not (§4.3.4.2); the context holding the NAS context they leave; the guard
+# stopped; a log line; and the guards of the session rows gone stopped
+# (N.Step.of).
 law amf.handover.notify_releases:
   for +st: St.State
   for +entropy: B.Bytes()
@@ -2286,19 +2289,20 @@ law amf.handover.notify_releases:
   for +source: U32
   for +s: U32
   for +ts: List<&2, St.Tunnel>
+  for +owed: List<&2, U32>
   for +sp: B.Digits()
   for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 11, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
   for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
   for +ev: {GV.HandoverNotify.view(ies) == Done{GV.HandoverNotify.View{amf, ran, uli}} : Result<&2, &2, B.Err, GV.HandoverNotify.View>}
   for +eid: {Ng.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}
   for +eg: {Tb.Table.get(St.Ue, k, St.State.ues(st)) == Some{ue} : Maybe<&2, St.Ue>}
-  for +eph: {St.Ue.phase(ue) == St.Handover{ctx, nh, source, St.Acked{assoc, ran, s, ts}} : St.Phase}
+  for +eph: {St.Ue.phase(ue) == St.Handover{ctx, nh, source, St.Acked{assoc, ran, s, ts}, owed} : St.Phase}
   for +es: {St.Ue.supi(ue) == Some{sp} : Maybe<&2, B.Digits()>}
   for +eo: {U32.is_eq(St.Ue.assoc(ue), assoc) == False{} : Bool}
   for +ef: {St.Ues.ran_free(k, assoc, ran, St.State.ues(st)) == True{} : Bool}
   for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
-  {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)))) == Some{St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases(k, assoc, s, ran, Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})} : Maybe<&2, St.Ue>}
-  & {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Ng.Out.join(Sw.Sw.sessions(ts, St.Sessions.of_ue(k, St.State.sessions(st)), St.State.pfcp_seq(st)), (St.Put{k, St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases(k, assoc, s, ran, Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})}, [])), Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), Ho.Ho.radio(G.CauseRadioNetwork.successful_handover())} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases(k, assoc, s, ran, Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), ctx)), [Ng.TimerCancel{k}, Ng.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}]))) : Ng.Step()}
+  {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)))) == Some{St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, List.append(&2, U32, owed, Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st)))), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})} : Maybe<&2, St.Ue>}
+  & {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Ng.Out.join(Sw.Sw.sessions(ts, St.Sessions.of_ue(k, St.State.sessions(st)), St.State.pfcp_seq(st)), (St.Put{k, St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, List.append(&2, U32, owed, Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st)))), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})}, [])), Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), Ho.Ho.radio(G.CauseRadioNetwork.successful_handover())} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, List.append(&2, U32, owed, Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st)))), ctx)), [Ng.TimerCancel{k}, Ng.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}]))) : Ng.Step()}
 
 # TS 38.413 §8.3.3: the side an N2 handover released, the source after
 # Handover Notify or the target after a cancel or the guard firing, answers

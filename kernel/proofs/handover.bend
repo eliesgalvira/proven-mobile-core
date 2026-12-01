@@ -94,6 +94,8 @@ def Hp.same_still(+tx: S.Tx, +ues: Tb.Table(S.Ue), +j: U32, +e: {Hp.still(tx) ==
       Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.Put{key, ue}, ues))) == True{} : Bool}, P.Refute.bool(e))
     case S.Del{key}:
       Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.Del{key}, ues))) == True{} : Bool}, P.Refute.bool(e))
+    case S.Owe{key, psi}:
+      Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.Owe{key, psi}, ues))) == True{} : Bool}, P.Refute.bool(e))
     case S.PutSession{key, s}:
       Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.PutSession{key, s}, ues))) == True{} : Bool}, P.Refute.bool(e))
     case S.Revar{key, v}:
@@ -154,13 +156,13 @@ def Hp.required(+st: S.State, +k: U32, +assoc: U32, +r: Result<&2, &2, B.Err, V.
   PW.Hw.required(o => {Hp.fine(k, o) == True{} : Bool}, st, assoc, r, {==}, {==}, amf => ran => key => ue => c => ek => eo => {==}, amf => ran => +key => ue => ctx => nh => t => cfg => cause => container => i => more => ek => eo => ne => rel => eph => Hp.second(U32.is_eq(key, k)))
 
 def Hp.ack(+st: S.State, +k: U32, +assoc: U32, +stream: U32, +r: Result<&2, &2, B.Err, V.HandoverRequestAcknowledge.View>) -> {Hp.fine(k, Ho.Ho.ack_of_view(st, assoc, stream, r)) == True{} : Bool}:
-  PW.Hw.ack(o => {Hp.fine(k, o) == True{} : Bool}, st, assoc, stream, r, {==}, {==}, amf => ran => admitted => container => +key => ue => ctx => nh => source => t => ek => ep => eph => Hp.second(U32.is_eq(key, k)))
+  PW.Hw.ack(o => {Hp.fine(k, o) == True{} : Bool}, st, assoc, stream, r, {==}, {==}, amf => ran => admitted => container => +key => ue => ctx => nh => source => +owed => t => ek => ep => eph => Hp.second(U32.is_eq(key, k)))
 
 def Hp.failure(+st: S.State, +assoc: U32, +r: Result<&2, &2, B.Err, V.HandoverFailure.View>) -> {Hp.calm(Ho.Ho.failure_of_view(st, assoc, r)) == True{} : Bool}:
-  PW.Hw.failure(o => {Hp.calm(o) == True{} : Bool}, st, assoc, r, {==}, {==}, amf => cause => key => ue => ctx => nh => source => t => ek => ep => eph => {==})
+  PW.Hw.failure(o => {Hp.calm(o) == True{} : Bool}, st, assoc, r, {==}, {==}, amf => cause => key => ue => ctx => nh => source => +owed => t => ek => ep => eph => {==})
 
 def Hp.cancel(+st: S.State, +assoc: U32, +r: Result<&2, &2, B.Err, V.HandoverCancel.View>) -> {Hp.calm(Ho.Ho.cancel_of_view(st, assoc, r)) == True{} : Bool}:
-  PW.Hw.cancel(o => {Hp.calm(o) == True{} : Bool}, st, assoc, r, {==}, {==}, amf => ran => key => ue => ek => eo => en => {==}, amf => ran => key => ue => ctx => nh => source => leg => ek => eo => eph => {==})
+  PW.Hw.cancel(o => {Hp.calm(o) == True{} : Bool}, st, assoc, r, {==}, {==}, amf => ran => key => ue => ek => eo => en => {==}, amf => ran => key => ue => ctx => nh => source => +owed => leg => ek => eo => eph => {==})
 
 def Hp.status(+st: S.State, +assoc: U32, +r: Result<&2, &2, B.Err, V.UplinkRANStatusTransfer.View>) -> {Hp.calm(Ho.Ho.status_of_view(st, assoc, r)) == True{} : Bool}:
   PW.Hw.status(o => {Hp.calm(o) == True{} : Bool}, st, assoc, r, {==}, {==}, {==}, amf => ran => container => key => ue => t => r2 => s => ek => eo => {==})
@@ -218,7 +220,7 @@ def Hp.oo_required(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32,
   PW.Rt.view(V.HandoverRequired.View, x => {K.Kernel.state(x) == st : S.State}, st, entropy, assoc, stream, len, bytes, 0, 12, crit, value, ies, c, i => V.HandoverRequired.view(i), r => Ho.Ho.required_of_view(st, assoc, r), Done{V.HandoverRequired.View{amf, ran, kind, cause, id, direct, items, container}}, ep, ei, {==}, eup, {==}, ev, PW.Hw.required_found(o => Hp.Kept(st, o), st, assoc, amf, ran, kind, cause, id, items, container, {==}, key => ue => cx => ek => eo2 => {==}, +key => +ue => ctx => nh => t => cfg => cause2 => container2 => i => more => +ek => +eo2 => ne => rel => eph => Empty.absurd(Hp.Kept(st, Ho.Ho.prepare(key, ue, ctx, nh, t, cfg, cause2, container2, i <> more)), Hp.no_owner(st, assoc, ran, amf, k, key, ue, eid, eo, ek, eo2))))
 
 def Hp.oo_cancel(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +amf: B.Bytes(), +ran: B.Bytes(), +k: U32, +cause: G.Cause, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +eo: {N.Owner.of(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran) == None{} : Maybe<&2, S.Ue>}, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 10, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ev: {V.HandoverCancel.view(ies) == Done{V.HandoverCancel.View{amf, ran, cause}} : Result<&2, &2, B.Err, V.HandoverCancel.View>}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : S.State}:
-  PW.Rt.view(V.HandoverCancel.View, x => {K.Kernel.state(x) == st : S.State}, st, entropy, assoc, stream, len, bytes, 0, 10, crit, value, ies, c, i => V.HandoverCancel.view(i), r => Ho.Ho.cancel_of_view(st, assoc, r), Done{V.HandoverCancel.View{amf, ran, cause}}, ep, ei, {==}, eup, {==}, ev, PW.Hw.cancel_found(o => Hp.Kept(st, o), st, assoc, amf, ran, {==}, key => ue => ek => eo2 => en => {==}, +key => +ue => +ctx => +nh => +source => +leg => +ek => +eo2 => eph => Empty.absurd(Hp.Kept(st, Ho.Ho.cancel_phase(key, ue, S.Handover{ctx, nh, source, leg})), Hp.no_owner(st, assoc, ran, amf, k, key, ue, eid, eo, ek, eo2))))
+  PW.Rt.view(V.HandoverCancel.View, x => {K.Kernel.state(x) == st : S.State}, st, entropy, assoc, stream, len, bytes, 0, 10, crit, value, ies, c, i => V.HandoverCancel.view(i), r => Ho.Ho.cancel_of_view(st, assoc, r), Done{V.HandoverCancel.View{amf, ran, cause}}, ep, ei, {==}, eup, {==}, ev, PW.Hw.cancel_found(o => Hp.Kept(st, o), st, assoc, amf, ran, {==}, key => ue => ek => eo2 => en => {==}, +key => +ue => +ctx => +nh => +source => +owed => +leg => +ek => +eo2 => eph => Empty.absurd(Hp.Kept(st, Ho.Ho.cancel_phase(key, ue, S.Handover{ctx, nh, source, leg, owed})), Hp.no_owner(st, assoc, ran, amf, k, key, ue, eid, eo, ek, eo2))))
 
 def Hp.oo_status(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +amf: B.Bytes(), +ran: B.Bytes(), +k: U32, +status: G.RANStatusTransfer_TransparentContainer, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +eo: {N.Owner.of(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran) == None{} : Maybe<&2, S.Ue>}, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 49, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ev: {V.UplinkRANStatusTransfer.view(ies) == Done{V.UplinkRANStatusTransfer.View{amf, ran, status}} : Result<&2, &2, B.Err, V.UplinkRANStatusTransfer.View>}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : S.State}:
   PW.Rt.view(V.UplinkRANStatusTransfer.View, x => {K.Kernel.state(x) == st : S.State}, st, entropy, assoc, stream, len, bytes, 0, 49, crit, value, ies, c, i => V.UplinkRANStatusTransfer.view(i), r => Ho.Ho.status_of_view(st, assoc, r), Done{V.UplinkRANStatusTransfer.View{amf, ran, status}}, ep, ei, {==}, eup, {==}, ev, PW.Hw.status_found(o => Hp.Kept(st, o), st, assoc, amf, ran, status, {==}, {==}, key => ue => t => r => s => ek => eo2 => {==}))
@@ -229,13 +231,13 @@ def Hp.Unk(+st: S.State, +assoc: U32, +o: N.GOut()) -> Type:
 # The target's answers name a context; with no handover pending to the
 # association they come from, the context is not found.
 def Hp.oo_ack(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +amf: B.Bytes(), +ran: B.Bytes(), +k: U32, +admitted: G.PDUSessionResourceAdmittedList(), +failed: Maybe<&2, G.PDUSessionResourceFailedToSetupListHOAck()>, +back: B.Bytes(), +diag: Maybe<&2, G.CriticalityDiagnostics>, +npn: Maybe<&2, G.NPN_AccessInformation>, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {Ho.Ho.pending(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc) == None{} : Maybe<&2, S.Ue>}, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{1, 13, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ev: {V.HandoverRequestAcknowledge.view(ies) == Done{V.HandoverRequestAcknowledge.View{amf, ran, admitted, failed, back, diag, npn}} : Result<&2, &2, B.Err, V.HandoverRequestAcknowledge.View>}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, N.Ngap.unknown_ue(assoc)) : N.Step()}:
-  PW.Rt.view(V.HandoverRequestAcknowledge.View, x => {x == (st, N.Ngap.unknown_ue(assoc)) : N.Step()}, st, entropy, assoc, stream, len, bytes, 1, 13, crit, value, ies, c, i => V.HandoverRequestAcknowledge.view(i), r => Ho.Ho.ack_of_view(st, assoc, stream, r), Done{V.HandoverRequestAcknowledge.View{amf, ran, admitted, failed, back, diag, npn}}, ep, ei, {==}, eup, {==}, ev, PW.Hw.ack_found(o => Hp.Unk(st, assoc, o), st, assoc, stream, amf, ran, admitted, back, {==}, +key => +ue => ctx => nh => source => t => +ek => +ep2 => eph => Empty.absurd(Hp.Unk(st, assoc, Ho.Ho.ack_phase(assoc, stream, key, ue, ran, admitted, back, S.Handover{ctx, nh, source, S.Asked{t}})), Hp.no_target(st, assoc, amf, k, key, ue, eid, en, ek, ep2))))
+  PW.Rt.view(V.HandoverRequestAcknowledge.View, x => {x == (st, N.Ngap.unknown_ue(assoc)) : N.Step()}, st, entropy, assoc, stream, len, bytes, 1, 13, crit, value, ies, c, i => V.HandoverRequestAcknowledge.view(i), r => Ho.Ho.ack_of_view(st, assoc, stream, r), Done{V.HandoverRequestAcknowledge.View{amf, ran, admitted, failed, back, diag, npn}}, ep, ei, {==}, eup, {==}, ev, PW.Hw.ack_found(o => Hp.Unk(st, assoc, o), st, assoc, stream, amf, ran, admitted, back, {==}, +key => +ue => ctx => nh => source => +owed => t => +ek => +ep2 => eph => Empty.absurd(Hp.Unk(st, assoc, Ho.Ho.ack_phase(assoc, stream, key, ue, ran, admitted, back, S.Handover{ctx, nh, source, S.Asked{t}, owed})), Hp.no_target(st, assoc, amf, k, key, ue, eid, en, ek, ep2))))
 
 def Hp.oo_failure(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +amf: B.Bytes(), +k: U32, +cause: G.Cause, +diag: Maybe<&2, G.CriticalityDiagnostics>, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {Ho.Ho.pending(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc) == None{} : Maybe<&2, S.Ue>}, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{2, 13, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ev: {V.HandoverFailure.view(ies) == Done{V.HandoverFailure.View{amf, cause, diag}} : Result<&2, &2, B.Err, V.HandoverFailure.View>}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, N.Ngap.unknown_ue(assoc)) : N.Step()}:
-  PW.Rt.view(V.HandoverFailure.View, x => {x == (st, N.Ngap.unknown_ue(assoc)) : N.Step()}, st, entropy, assoc, stream, len, bytes, 2, 13, crit, value, ies, c, i => V.HandoverFailure.view(i), r => Ho.Ho.failure_of_view(st, assoc, r), Done{V.HandoverFailure.View{amf, cause, diag}}, ep, ei, {==}, eup, {==}, ev, PW.Hw.failure_found(o => Hp.Unk(st, assoc, o), st, assoc, amf, cause, {==}, +key => +ue => ctx => nh => source => t => +ek => +ep2 => eph => Empty.absurd(Hp.Unk(st, assoc, Ho.Ho.failure_phase(assoc, key, ue, cause, S.Handover{ctx, nh, source, S.Asked{t}})), Hp.no_target(st, assoc, amf, k, key, ue, eid, en, ek, ep2))))
+  PW.Rt.view(V.HandoverFailure.View, x => {x == (st, N.Ngap.unknown_ue(assoc)) : N.Step()}, st, entropy, assoc, stream, len, bytes, 2, 13, crit, value, ies, c, i => V.HandoverFailure.view(i), r => Ho.Ho.failure_of_view(st, assoc, r), Done{V.HandoverFailure.View{amf, cause, diag}}, ep, ei, {==}, eup, {==}, ev, PW.Hw.failure_found(o => Hp.Unk(st, assoc, o), st, assoc, amf, cause, {==}, +key => +ue => ctx => nh => source => +owed => t => +ek => +ep2 => eph => Empty.absurd(Hp.Unk(st, assoc, Ho.Ho.failure_phase(assoc, key, ue, cause, S.Handover{ctx, nh, source, S.Asked{t}, owed})), Hp.no_target(st, assoc, amf, k, key, ue, eid, en, ek, ep2))))
 
 def Hp.oo_notify(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +amf: B.Bytes(), +ran: B.Bytes(), +k: U32, +uli: G.UserLocationInformation, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {Ho.Ho.pending(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc) == None{} : Maybe<&2, S.Ue>}, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 11, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ev: {V.HandoverNotify.view(ies) == Done{V.HandoverNotify.View{amf, ran, uli}} : Result<&2, &2, B.Err, V.HandoverNotify.View>}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, N.Ngap.unknown_ue(assoc)) : N.Step()}:
-  PW.Rt.view(V.HandoverNotify.View, x => {x == (st, N.Ngap.unknown_ue(assoc)) : N.Step()}, st, entropy, assoc, stream, len, bytes, 0, 11, crit, value, ies, c, i => V.HandoverNotify.view(i), r => Ho.Ho.notify_of_view(st, assoc, r), Done{V.HandoverNotify.View{amf, ran, uli}}, ep, ei, {==}, eup, {==}, ev, PW.Hw.notify_found(o => Hp.Unk(st, assoc, o), st, assoc, amf, ran, {==}, +key => +ue => ctx => nh => source => t => r => s => ts => sp => +ek => +ep2 => eph => es => Empty.absurd(Hp.Unk(st, assoc, Ho.Ho.complete(st, assoc, key, ue, ctx, nh, r, s, ts, True{})), Hp.no_target(st, assoc, amf, k, key, ue, eid, en, ek, ep2))))
+  PW.Rt.view(V.HandoverNotify.View, x => {x == (st, N.Ngap.unknown_ue(assoc)) : N.Step()}, st, entropy, assoc, stream, len, bytes, 0, 11, crit, value, ies, c, i => V.HandoverNotify.view(i), r => Ho.Ho.notify_of_view(st, assoc, r), Done{V.HandoverNotify.View{amf, ran, uli}}, ep, ei, {==}, eup, {==}, ev, PW.Hw.notify_found(o => Hp.Unk(st, assoc, o), st, assoc, amf, ran, {==}, +key => +ue => ctx => nh => source => +owed => t => r => s => ts => sp => +ek => +ep2 => eph => es => Empty.absurd(Hp.Unk(st, assoc, Ho.Ho.complete(st, assoc, key, ue, ctx, nh, owed, r, s, ts, True{})), Hp.no_target(st, assoc, amf, k, key, ue, eid, en, ek, ep2))))
 
 def Hp.oo_state(+st: S.State, +assoc: U32, +o: N.Step(), +e: {o == (st, N.Ngap.unknown_ue(assoc)) : N.Step()}) -> {K.Kernel.state(o) == st : S.State}:
   se = Equal.sym(N.Step(), o, (st, N.Ngap.unknown_ue(assoc)), e)
@@ -276,14 +278,14 @@ def Hp.owned_get(+st: S.State, +assoc: U32, +ran: B.Bytes(), +amf: B.Bytes(), +k
   eg = PL.Lv.owned_get(st, assoc, key, ran, ue, eo)
   (%kk : {Tb.Table.get(S.Ue, _, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}; eg)
 
-def Hp.cancel_go(+st: S.State, +assoc: U32, +ran: B.Bytes(), +amf: B.Bytes(), +k: U32, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +leg: S.Leg, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +eo: {N.Owner.of(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc, ran) == Some{ue} : Maybe<&2, S.Ue>}) -> Hp.Settled(st, k, Ho.Ho.cancel_phase(key, ue, S.Handover{ctx, nh, source, leg})):
+def Hp.cancel_go(+st: S.State, +assoc: U32, +ran: B.Bytes(), +amf: B.Bytes(), +k: U32, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +owed: List<&2, U32>, +leg: S.Leg, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +eo: {N.Owner.of(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc, ran) == Some{ue} : Maybe<&2, S.Ue>}) -> Hp.Settled(st, k, Ho.Ho.cancel_phase(key, ue, S.Handover{ctx, nh, source, leg, owed})):
   kk = Equal.sym(U32, key, k, Hp.same_key(amf, k, key, eid, ek))
   +x : N.Act = N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), k, Ho.Ho.cancel_ack(k, S.Ue.ran_id(ue))}
-  (%kk : Hp.Settled(st, k, Ho.Ho.cancel_phase(_, ue, S.Handover{ctx, nh, source, leg})); Hp.rephased_none(st, k, ue, S.Registered{ctx, nh, Some{S.Leg.side(leg)}}, x <> List.append(&2, N.Act, Ho.Ho.drop(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.handover_cancelled())), [N.TimerCancel{k}, N.Note{F.Info{}, "NGAP: Handover Cancel; the target released"}]), Hp.owned_get(st, assoc, ran, amf, k, key, ue, eid, ek, eo), {==}))
+  (%kk : Hp.Settled(st, k, Ho.Ho.cancel_phase(_, ue, S.Handover{ctx, nh, source, leg, owed})); Hp.rephased_none(st, k, ue, S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(k, ue, owed, ctx)), nh, Some{S.Leg.side(leg)}}, x <> List.append(&2, N.Act, Ho.Ho.drop(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.handover_cancelled())), [N.TimerCancel{k}, N.Note{F.Info{}, "NGAP: Handover Cancel; the target released"}]), Hp.owned_get(st, assoc, ran, amf, k, key, ue, eid, ek, eo), {==}))
 
 def Hp.rc_cancel(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +amf: B.Bytes(), +ran: B.Bytes(), +k: U32, +u: S.Ue, +cause: G.Cause, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 10, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ev: {V.HandoverCancel.view(ies) == Done{V.HandoverCancel.View{amf, ran, cause}} : Result<&2, &2, B.Err, V.HandoverCancel.View>}, +eo: {N.Owner.of(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran) == Some{u} : Maybe<&2, S.Ue>}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))))) == None{} : Maybe<&2, U32>}:
   sf = Equal.sym(N.GOut(), N.Ue.found(N.Ue.keyed(N.Ngap.ue_key(amf), (k2 => N.Owner.of(Tb.Table.get(S.Ue, k2, S.State.ues(st)), assoc, ran))), (S.Keep{}, N.Ngap.unknown_ue(assoc)), (+key => +ue => Ho.Ho.cancel_phase(key, ue, S.Ue.phase(ue)))), Ho.Ho.cancel_phase(k, u, S.Ue.phase(u)), PW.Walk.keyed_eq(N.Ngap.ue_key(amf), (k2 => N.Owner.of(Tb.Table.get(S.Ue, k2, S.State.ues(st)), assoc, ran)), k, u, (S.Keep{}, N.Ngap.unknown_ue(assoc)), (+key => +ue => Ho.Ho.cancel_phase(key, ue, S.Ue.phase(ue))), eid, eo))
-  PW.Rt.view(V.HandoverCancel.View, x => {S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(x)))) == None{} : Maybe<&2, U32>}, st, entropy, assoc, stream, len, bytes, 0, 10, crit, value, ies, c, i => V.HandoverCancel.view(i), r => Ho.Ho.cancel_of_view(st, assoc, r), Done{V.HandoverCancel.View{amf, ran, cause}}, ep, ei, {==}, eup, {==}, ev, (%sf : Hp.Settled(st, k, _); PW.Hw.cancel_phase(o => Hp.Settled(st, k, o), st, assoc, amf, ran, k, u, S.Ue.phase(u), eid, eo, {==}, +key => +ue => +ek => +eo2 => +en => Hp.kept_none(st, k, ue, S.Ue.phase(ue), Hp.owned_get(st, assoc, ran, amf, k, key, ue, eid, ek, eo2), {==}, en), +key => +ue => +ctx => +nh => +source => +leg => +ek => +eo2 => eph => Hp.cancel_go(st, assoc, ran, amf, k, key, ue, ctx, nh, source, leg, eid, ek, eo2))))
+  PW.Rt.view(V.HandoverCancel.View, x => {S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(x)))) == None{} : Maybe<&2, U32>}, st, entropy, assoc, stream, len, bytes, 0, 10, crit, value, ies, c, i => V.HandoverCancel.view(i), r => Ho.Ho.cancel_of_view(st, assoc, r), Done{V.HandoverCancel.View{amf, ran, cause}}, ep, ei, {==}, eup, {==}, ev, (%sf : Hp.Settled(st, k, _); PW.Hw.cancel_phase(o => Hp.Settled(st, k, o), st, assoc, amf, ran, k, u, S.Ue.phase(u), eid, eo, {==}, +key => +ue => +ek => +eo2 => +en => Hp.kept_none(st, k, ue, S.Ue.phase(ue), Hp.owned_get(st, assoc, ran, amf, k, key, ue, eid, ek, eo2), {==}, en), +key => +ue => +ctx => +nh => +source => +owed => +leg => +ek => +eo2 => eph => Hp.cancel_go(st, assoc, ran, amf, k, key, ue, ctx, nh, source, owed, leg, eid, ek, eo2))))
 
 # A Handover Required to a target released before it answered is refused.
 def Hp.rc_crossing(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +amf: B.Bytes(), +ran: B.Bytes(), +k: U32, +u: S.Ue, +kind: G.HandoverType(), +hcause: G.Cause, +id: G.TargetID, +direct: Maybe<&2, G.DirectForwardingPathAvailability()>, +items: G.PDUSessionResourceListHORqd(), +container: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +t: U32, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +er: {S.Ue.phase(u) == S.Registered{ctx, nh, Some{S.Side{t, None{}}}} : S.Phase}, +et: {Ho.Ho.target(st, Ho.Ho.intra_type(kind), Ho.Ho.node(id)) == Some{t} : Maybe<&2, U32>}, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 12, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ev: {V.HandoverRequired.view(ies) == Done{V.HandoverRequired.View{amf, ran, kind, hcause, id, direct, items, container}} : Result<&2, &2, B.Err, V.HandoverRequired.View>}, +eo: {N.Owner.of(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran) == Some{u} : Maybe<&2, S.Ue>}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ho.Ho.preparation_failure(k, u, Ho.Ho.radio(G.CauseRadioNetwork.ho_target_not_allowed())), N.Note{F.Warn{}, "NGAP: Handover Required refused"}]) : N.Step()}:
@@ -377,6 +379,9 @@ def So.tx_put(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32
 def So.tx_rephase(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32, +p: S.Phase, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {So.inv(st0, ues, ss) == True{} : Bool}, +h: {PL.Lv.homedw(st0, S.Rephase{key, p}, ues) == True{} : Bool}) -> {So.inv(st0, S.Ues.rephase(key, p, ues), ss) == True{} : Bool}:
   P.Bool.and_intro(S.Ues.unique(S.Ues.rephase(key, p, ues)), S.Ues.single(S.Ues.rephase(key, p, ues)), PL.Un.tx_rephase(st0, ep, key, p, ues, ss, So.parts(ues, e), h), So.rephase(key, p, ues, So.parts(ues, e), So.part2(ues, e), P.Bool.and_true_r(S.Phase.guarded(p), S.Ue.fits(p, Tb.Table.get(S.Ue, key, ues)), h)))
 
+def So.tx_owe(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32, +psi: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {So.inv(st0, ues, ss) == True{} : Bool}) -> {So.inv(st0, S.Ues.owe(key, psi, ues), ss) == True{} : Bool}:
+  Equal.trans(Bool, So.inv(st0, S.Ues.owe(key, psi, ues), ss), So.inv(st0, ues, ss), True{}, PT.Owe.and_eq(S.Ues.unique(S.Ues.owe(key, psi, ues)), S.Ues.unique(ues), S.Ues.single(S.Ues.owe(key, psi, ues)), S.Ues.single(ues), PT.Owe.unique(key, psi, ues), PT.Owe.single(key, psi, ues)), e)
+
 def So.tx_del(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {So.inv(st0, ues, ss) == True{} : Bool}) -> {So.inv(st0, S.Ues.del(key, ues), S.Sessions.drop_ue(key, ss)) == True{} : Bool}:
   P.Bool.and_intro(S.Ues.unique(S.Ues.del(key, ues)), S.Ues.single(S.Ues.del(key, ues)), PL.Un.tx_del(st0, ep, key, ues, ss, So.parts(ues, e)), So.sift(S.Except{key}, ues, So.part2(ues, e)))
 
@@ -395,7 +400,7 @@ def So.down(+st: S.State, +assoc: U32, +e: {Bool.and(S.Ues.unique(S.State.ues(st
       P.Bool.and_intro(S.Ues.unique(S.Ues.sift(S.Others{assoc}, ues)), S.Ues.single(S.Ues.sift(S.Others{assoc}, ues)), PK.Unique.sift(S.Others{assoc}, ues, So.parts(ues, e)), So.sift(S.Others{assoc}, ues, So.part2(ues, e)))
 
 def So.step(+st: S.State, +ev: F.Evt, +entropy: B.Bytes(), +e: {Bool.and(S.Ues.unique(S.State.ues(st)), S.Ues.single(S.State.ues(st))) == True{} : Bool}) -> {Bool.and(S.Ues.unique(S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy)))), S.Ues.single(S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy))))) == True{} : Bool}:
-  PL.Inv.step(~So.inv, ~PL.Inv.none, ~So.tx_put, ~So.tx_rephase, ~So.tx_del, ~So.tx_put_session, ~So.tx_revar, ~So.tx_del_session, ~(st0 => a => s => e1 => So.down(s, a, e1)), st, ev, entropy, {==}, e)
+  PL.Inv.step(~So.inv, ~PL.Inv.none, ~So.tx_put, ~So.tx_rephase, ~So.tx_owe, ~So.tx_del, ~So.tx_put_session, ~So.tx_revar, ~So.tx_del_session, ~(st0 => a => s => e1 => So.down(s, a, e1)), st, ev, entropy, {==}, e)
 
 # amf.handover.single_owner
 # -------------------------
@@ -418,7 +423,7 @@ def Hp.so_status(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +
 # The guard of a pending handover only rephases its context.
 def Hp.expired_calm(+st: S.State, +k: U32, +u: S.Ue, +t: U32, +p: S.Phase, +e: {S.Phase.pending(p) == Some{t} : Maybe<&2, U32>}) -> {Hp.calm(Gmm.Gmm.expired(st, k, u, p)) == True{} : Bool}:
   match p:
-    case S.Handover{+ctx, +nh, source, +leg}:
+    case S.Handover{+ctx, +nh, source, +leg, +owed}:
       {==}
     case S.Created{}:
       Empty.absurd({Hp.calm(Gmm.Gmm.expired(st, k, u, S.Created{})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
@@ -456,11 +461,11 @@ def Hp.moved_keep(+st: S.State, +k: U32, +t: U32, +acts: List<&2, N.Act>) -> Hp.
   +g = Tb.Table.get(S.Ue, k, S.State.ues(st))
   P.Bool.or_l(S.Ue.same_owner(g, g), S.Ue.on(g, t), Hp.same_refl(g))
 
-def Hp.complete_moved(+st: S.State, +assoc: U32, +k: U32, +t: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +r: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>, +eat: {U32.is_eq(assoc, t) == True{} : Bool}) -> Hp.Moved(st, k, t, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, r, s, ts, True{})):
+def Hp.complete_moved(+st: S.State, +assoc: U32, +k: U32, +t: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +r: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>, +eat: {U32.is_eq(assoc, t) == True{} : Bool}) -> Hp.Moved(st, k, t, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, owed, r, s, ts, True{})):
   +ues = S.State.ues(st)
   +g = Tb.Table.get(S.Ue, k, ues)
   +rows = S.Sessions.of_ue(k, S.State.sessions(st))
-  +told = Gsm.Gsm.releases(k, assoc, s, r, Sw.Sw.released(ts, rows), ctx)
+  +told = Gsm.Gsm.releases_held(k, assoc, s, r, Some{Sw.Sw.psis(ts)}, List.append(&2, U32, owed, Sw.Sw.released(ts, rows)), ctx)
   +ph : S.Phase = S.Registered{Gsm.Gsm.Told.ctx(told), nh, Some{S.Side{S.Ue.assoc(ue), Some{S.Ue.ran_id(ue)}}}}
   +v = S.Ue.moved(ue, assoc, r, s, ph)
   +a = Sw.Sw.sessions(ts, rows, S.State.pfcp_seq(st))
@@ -490,13 +495,13 @@ def Hp.eat(+st: S.State, +assoc: U32, +amf: B.Bytes(), +k: U32, +t: U32, +key: U
   eta : {U32.is_eq(t, assoc) == True{} : Bool} = (%ep2 : {S.Maybe.same_u32(_, Some{assoc}) == True{} : Bool}; h1)
   Equal.trans(Bool, U32.is_eq(assoc, t), U32.is_eq(t, assoc), True{}, P.U32.sym(assoc, t), eta)
 
-def Hp.notify_go(+st: S.State, +assoc: U32, +amf: B.Bytes(), +k: U32, +t: U32, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +r: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +epend: {S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(st))) == Some{t} : Maybe<&2, U32>}, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +ep: {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>}) -> Hp.Moved(st, k, t, Ho.Ho.complete(st, assoc, key, ue, ctx, nh, r, s, ts, True{})):
+def Hp.notify_go(+st: S.State, +assoc: U32, +amf: B.Bytes(), +k: U32, +t: U32, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +r: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +epend: {S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(st))) == Some{t} : Maybe<&2, U32>}, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +ep: {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>}) -> Hp.Moved(st, k, t, Ho.Ho.complete(st, assoc, key, ue, ctx, nh, owed, r, s, ts, True{})):
   kk = Equal.sym(U32, key, k, Hp.same_key(amf, k, key, eid, ek))
-  (%kk : Hp.Moved(st, k, t, Ho.Ho.complete(st, assoc, _, ue, ctx, nh, r, s, ts, True{})); Hp.complete_moved(st, assoc, k, t, ue, ctx, nh, r, s, ts, Hp.eat(st, assoc, amf, k, t, key, ue, eid, epend, ek, ep)))
+  (%kk : Hp.Moved(st, k, t, Ho.Ho.complete(st, assoc, _, ue, ctx, nh, owed, r, s, ts, True{})); Hp.complete_moved(st, assoc, k, t, ue, ctx, nh, owed, r, s, ts, Hp.eat(st, assoc, amf, k, t, key, ue, eid, epend, ek, ep)))
 
 def Hp.so_notify(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +amf: B.Bytes(), +ran: B.Bytes(), +uli: G.UserLocationInformation, +k: U32, +t: U32, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 11, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +ev: {V.HandoverNotify.view(ies) == Done{V.HandoverNotify.View{amf, ran, uli}} : Result<&2, &2, B.Err, V.HandoverNotify.View>}, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +epend: {S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(st))) == Some{t} : Maybe<&2, U32>}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {Bool.or(S.Ue.same_owner(Tb.Table.get(S.Ue, k, S.State.ues(st)), Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))))), S.Ue.on(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)))), t)) == True{} : Bool}:
   +g = Tb.Table.get(S.Ue, k, S.State.ues(st))
-  PW.Rt.view(V.HandoverNotify.View, x => {Bool.or(S.Ue.same_owner(g, Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(x)))), S.Ue.on(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(x))), t)) == True{} : Bool}, st, entropy, assoc, stream, len, bytes, 0, 11, crit, value, ies, c, i => V.HandoverNotify.view(i), r => Ho.Ho.notify_of_view(st, assoc, r), Done{V.HandoverNotify.View{amf, ran, uli}}, ep, ei, {==}, eup, {==}, ev, PW.Hw.notify_found(o => Hp.Moved(st, k, t, o), st, assoc, amf, ran, Hp.moved_keep(st, k, t, N.Ngap.unknown_ue(assoc)), +key => +ue => +ctx => +nh => source => t2 => +r => +s => +ts => sp => +ek => +ep2 => eph => es => Hp.notify_go(st, assoc, amf, k, t, key, ue, ctx, nh, r, s, ts, eid, epend, ek, ep2)))
+  PW.Rt.view(V.HandoverNotify.View, x => {Bool.or(S.Ue.same_owner(g, Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(x)))), S.Ue.on(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(x))), t)) == True{} : Bool}, st, entropy, assoc, stream, len, bytes, 0, 11, crit, value, ies, c, i => V.HandoverNotify.view(i), r => Ho.Ho.notify_of_view(st, assoc, r), Done{V.HandoverNotify.View{amf, ran, uli}}, ep, ei, {==}, eup, {==}, ev, PW.Hw.notify_found(o => Hp.Moved(st, k, t, o), st, assoc, amf, ran, Hp.moved_keep(st, k, t, N.Ngap.unknown_ue(assoc)), +key => +ue => +ctx => +nh => source => +owed => t2 => +r => +s => +ts => sp => +ek => +ep2 => eph => es => Hp.notify_go(st, assoc, amf, k, t, key, ue, ctx, nh, owed, r, s, ts, eid, epend, ek, ep2)))
 
 def L.amf.handover.single_owner(st, ev, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, uli, j, k, t):
   ({==}, (e0 => So.step(st, ev, entropy, e0), (ep => Hp.so_required(st, entropy, assoc, stream, len, bytes, crit, value, j, ep), (ep => Hp.so_ack(st, entropy, assoc, stream, len, bytes, crit, value, j, ep), (ep => Hp.so_failure(st, entropy, assoc, stream, len, bytes, crit, value, j, ep), (ep => Hp.so_cancel(st, entropy, assoc, stream, len, bytes, crit, value, j, ep), (ep => Hp.so_status(st, entropy, assoc, stream, len, bytes, crit, value, j, ep), (e => Hp.so_timer(st, entropy, k, t, j, e), +ep => +ei => +ev => +eid => +epend => PW.Rt.cases(x => {Bool.or(S.Ue.same_owner(Tb.Table.get(S.Ue, k, S.State.ues(st)), Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(x)))), S.Ue.on(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(x))), t)) == True{} : Bool}, st, entropy, assoc, stream, len, bytes, 0, 11, crit, value, ies, c, ep, ei, {==}, Hp.moved_keep(st, k, t, N.Ngap.unhandled(assoc)), +eup => Hp.so_notify(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, uli, k, t, ep, ei, ev, eid, epend, eup))))))))))
@@ -521,7 +526,7 @@ def Hp.timed_p(+p: S.Phase) -> {Bool.or(S.Phase.idle(p), Tb.Table.present(S.Guar
       {==}
     case S.Switching{guard, ctx, nh, released}:
       {==}
-    case S.Handover{ctx, nh, source, leg}:
+    case S.Handover{ctx, nh, source, leg, owed}:
       {==}
     case S.Releasing{guard}:
       {==}
@@ -535,11 +540,11 @@ def Hp.timed(+ues: Tb.Table(S.Ue)) -> {S.Ues.timed(ues) == True{} : Bool}:
 
 # The guard timers stay unique (state.ids.free), every step.
 def Hp.timed_step(+st: S.State, +ev: F.Evt, +entropy: B.Bytes(), +e: {Bool.and(S.Ids.free(S.State.ues(st), S.State.sessions(st)), S.Sessions.owned(S.State.sessions(st), S.State.ues(st))) == True{} : Bool}) -> {Bool.and(S.Ues.timed(S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy)))), S.Ids.free(S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy))), S.State.sessions(K.Kernel.state(K.Kernel.step(st, ev, entropy))))) == True{} : Bool}:
-  P.Bool.and_intro(S.Ues.timed(S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy)))), S.Ids.free(S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy))), S.State.sessions(K.Kernel.state(K.Kernel.step(st, ev, entropy)))), Hp.timed(S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy)))), PL.Inv.step(~PL.Id.inv, ~PL.Id.pre, ~PL.Id.tx_put, ~PL.Id.tx_rephase, ~PL.Id.tx_del, ~PL.Id.tx_put_session, ~PL.Id.tx_revar, ~PL.Id.tx_del_session, ~(st0 => a => s => e1 => PL.Id.down(s, a, e1)), st, ev, entropy, e, P.Bool.and_true_l(S.Ids.free(S.State.ues(st), S.State.sessions(st)), S.Sessions.owned(S.State.sessions(st), S.State.ues(st)), e)))
+  P.Bool.and_intro(S.Ues.timed(S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy)))), S.Ids.free(S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy))), S.State.sessions(K.Kernel.state(K.Kernel.step(st, ev, entropy)))), Hp.timed(S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy)))), PL.Inv.step(~PL.Id.inv, ~PL.Id.pre, ~PL.Id.tx_put, ~PL.Id.tx_rephase, ~PL.Id.tx_owe, ~PL.Id.tx_del, ~PL.Id.tx_put_session, ~PL.Id.tx_revar, ~PL.Id.tx_del_session, ~(st0 => a => s => e1 => PL.Id.down(s, a, e1)), st, ev, entropy, e, P.Bool.and_true_l(S.Ids.free(S.State.ues(st), S.State.sessions(st)), S.Sessions.owned(S.State.sessions(st), S.State.ues(st)), e)))
 
 def Hp.g_guard(+p: S.Phase, +t: U32, +e: {S.Phase.pending(p) == Some{t} : Maybe<&2, U32>}) -> {Tb.Table.present(S.Guard, S.Phase.guard(p)) == True{} : Bool}:
   match p:
-    case S.Handover{ctx, nh, source, leg}:
+    case S.Handover{ctx, nh, source, leg, owed}:
       {==}
     case S.Created{}:
       Empty.absurd({Tb.Table.present(S.Guard, S.Phase.guard(S.Created{})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
@@ -602,6 +607,8 @@ def Hp.g_tx(+st: S.State, +k: U32, +tx: S.Tx, +acts: List<&2, N.Act>, +e: {Bool.
       ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.Put{key, ue}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.Put{key, ue}, st))))) == True{} : Bool}, P.Refute.bool(e))
     case S.Del{key}:
       ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.Del{key}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.Del{key}, st))))) == True{} : Bool}, P.Refute.bool(e))
+    case S.Owe{key, psi}:
+      ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.Owe{key, psi}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.Owe{key, psi}, st))))) == True{} : Bool}, P.Refute.bool(e))
     case S.PutSession{key, s}:
       ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.PutSession{key, s}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.PutSession{key, s}, st))))) == True{} : Bool}, P.Refute.bool(e))
     case S.Revar{key, v}:
@@ -631,13 +638,13 @@ def Hp.g_ack(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len:
   PW.Rt.read(o => ({Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o))) == Tb.Table.get(S.Ue, k, S.State.ues(st)) : Maybe<&2, S.Ue>} -> Empty) -> {N.Acts.starts(k, K.Kernel.actions(o)) == True{} : Bool}, st, entropy, assoc, stream, len, bytes, 1, 13, crit, value, ep, {==}, ne => Empty.absurd({N.Acts.starts(k, N.Ngap.bad_pdu(assoc)) == True{} : Bool}, ne({==})), ne => Empty.absurd({N.Acts.starts(k, N.Ngap.unhandled(assoc)) == True{} : Bool}, ne({==})), +ies => Hp.g_step(st, k, Ho.Ho.ack_of_view(st, assoc, stream, V.HandoverRequestAcknowledge.view(ies)), Hp.ack(st, k, assoc, stream, V.HandoverRequestAcknowledge.view(ies))))
 
 # The guard of a pending handover ends it.
-def Hp.ho_expired_ends(+st: S.State, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +leg: S.Leg, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}) -> {S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Ho.Ho.expired(k, u, ctx, nh, leg)))))) == None{} : Maybe<&2, U32>}:
-  Hp.rephased_none(st, k, u, S.Registered{ctx, nh, Some{S.Leg.side(leg)}}, List.append(&2, N.Act, Ho.Ho.expiry(k, u, leg), [N.Note{F.Warn{}, "NGAP: N2 handover guard expired; the UE stays with its owner"}]), eg, {==})
+def Hp.ho_expired_ends(+st: S.State, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +leg: S.Leg, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}) -> {S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Ho.Ho.expired(k, u, ctx, nh, leg, owed)))))) == None{} : Maybe<&2, U32>}:
+  Hp.rephased_none(st, k, u, S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, Some{S.Leg.side(leg)}}, List.append(&2, N.Act, Ho.Ho.expiry(k, u, leg), [N.Note{F.Warn{}, "NGAP: N2 handover guard expired; the UE stays with its owner"}]), eg, {==})
 
 def Hp.expired_ends(+st: S.State, +k: U32, +u: S.Ue, +t: U32, +p: S.Phase, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +e: {S.Phase.pending(p) == Some{t} : Maybe<&2, U32>}) -> {S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, u, p)))))) == None{} : Maybe<&2, U32>}:
   match p:
-    case S.Handover{+ctx, +nh, source, +leg}:
-      Hp.ho_expired_ends(st, k, u, ctx, nh, leg, eg)
+    case S.Handover{+ctx, +nh, source, +leg, +owed}:
+      Hp.ho_expired_ends(st, k, u, ctx, nh, owed, leg, eg)
     case S.Created{}:
       Empty.absurd({S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, u, S.Created{})))))) == None{} : Maybe<&2, U32>}, P.Refute.none_some(U32, t, e))
     case S.Identifying{guard}:
@@ -818,6 +825,31 @@ def Hs.keeps_rephase(+t: U32, +key: U32, +p: S.Phase, +ues: Tb.Table(S.Ue), +x: 
     case False{}:
       Hs.rephase_other(t, Idle{}, key, p, ues, P.Bool.not_true(U32.is_eq(key, t), h), e)
 
+# A release owed changes no phase's pending handover, pair or NAS context.
+def Hs.owe_phase(+r: Rw, +p: S.Phase, +psi: U32) -> {Hs.holds(r, S.Phase.owe(p, psi)) == Hs.holds(r, p) : Bool}:
+  match r:
+    case Idle{}:
+      PT.Owe.blind(+q => S.Phase.idle(q), psi, c => n => so => l => o => {==}, p)
+    case From{+m, +key, +acts}:
+      PT.Owe.blind(+q => Bool.or(PL.Lv.chains(S.Phase.nh(q), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(q), S.Ue.mode_k_amf(m), key, acts))), psi, c => n => so => l => o => {==}, p)
+    case Fresh{+b, +msgs}:
+      PT.Owe.blind(+q => N.Fresh.holds(b, S.Phase.nas(q), msgs), psi, c => n => so => l => o => {==}, p)
+
+def Hs.owe_ue(+r: Rw, +u: S.Ue, +psi: U32) -> {Hs.holds(r, S.Ue.phase(S.Ue.with_phase(u, S.Phase.owe(S.Ue.phase(u), psi)))) == Hs.holds(r, S.Ue.phase(u)) : Bool}:
+  match u:
+    case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, +phase, last_dl}:
+      Hs.owe_phase(r, phase, psi)
+
+def Hs.owe(+t: U32, +r: Rw, +key: U32, +psi: U32, ues: Tb.Table(S.Ue), +e: {Hs.rows(t, r, ues) == True{} : Bool}) -> {Hs.rows(t, r, S.Ues.owe(key, psi, ues)) == True{} : Bool}:
+  match ues:
+    case Nil{}:
+      {==}
+    case (+k, +u) <> +more:
+      +x = Bool.not(U32.is_eq(k, t))
+      +er = PT.Owe.blind_row(w => Hs.holds(r, S.Ue.phase(w)), u, psi, U32.is_eq(k, key), Hs.owe_ue(r, u, psi))
+      +h0 : {Bool.or(x, Hs.holds(r, S.Ue.phase(S.Ue.owe_if(u, psi, U32.is_eq(k, key))))) == True{} : Bool} = (%Equal.sym(Bool, Hs.holds(r, S.Ue.phase(S.Ue.owe_if(u, psi, U32.is_eq(k, key)))), Hs.holds(r, S.Ue.phase(u)), er) : {Bool.or(x, _) == True{} : Bool}; P.Bool.and_true_l(Bool.or(x, Hs.holds(r, S.Ue.phase(u))), Hs.rows(t, r, more), e))
+      P.Bool.and_intro(Bool.or(x, Hs.holds(r, S.Ue.phase(S.Ue.owe_if(u, psi, U32.is_eq(k, key))))), Hs.rows(t, r, S.Ues.owe(key, psi, more)), h0, Hs.owe(t, r, key, psi, more, P.Bool.and_true_r(Bool.or(x, Hs.holds(r, S.Ue.phase(u))), Hs.rows(t, r, more), e)))
+
 # A transaction that makes no handover pending under t keeps every row under
 # t with none pending; one that idles t leaves none whatever the table.
 def Hs.keeps(+t: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +h: {PL.Lv.keeps(t, tx) == True{} : Bool}, +e: {Hs.rows(t, Idle{}, ues) == True{} : Bool}) -> {Hs.rows(t, Idle{}, PT.Tk.ues(tx, ues)) == True{} : Bool}:
@@ -828,6 +860,8 @@ def Hs.keeps(+t: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +h: {PL.Lv.keeps(t, tx) =
       P.Bool.and_intro(Bool.or(Bool.not(U32.is_eq(key, t)), S.Phase.idle(S.Ue.phase(u))), Hs.rows(t, Idle{}, S.Ues.sift(S.Clear{key, u}, ues)), P.Bool.or_swap(S.Phase.idle(S.Ue.phase(u)), Bool.not(U32.is_eq(key, t)), h), Hs.sift(t, Idle{}, S.Clear{key, u}, ues, e))
     case S.Del{+key}:
       Hs.sift(t, Idle{}, S.Except{key}, ues, e)
+    case S.Owe{+key, +psi}:
+      Hs.owe(t, Idle{}, key, psi, ues, e)
     case S.Both{+a, +b}:
       Hs.keeps(t, b, PT.Tk.ues(a, ues), P.Bool.and_true_r(PL.Lv.keeps(t, a), PL.Lv.keeps(t, b), h), Hs.keeps(t, a, ues, P.Bool.and_true_l(PL.Lv.keeps(t, a), PL.Lv.keeps(t, b), h), e))
     case S.Keep{}:
@@ -870,6 +904,8 @@ def Hs.idles(+t: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +h: {PL.Lv.idles(t, tx) =
       Hs.idles_both(t, a, b, ues, PL.Lv.idles(t, b), {==}, h, e2 => Hs.idles(t, b, PT.Tk.ues(a, ues), e2), e2 => Hs.idles(t, a, ues, e2))
     case S.Keep{}:
       Empty.absurd({Hs.rows(t, Idle{}, ues) == True{} : Bool}, P.Refute.bool(h))
+    case S.Owe{key, psi}:
+      Empty.absurd({Hs.rows(t, Idle{}, S.Ues.owe(key, psi, ues)) == True{} : Bool}, P.Refute.bool(h))
     case S.PutSession{key, s}:
       Empty.absurd({Hs.rows(t, Idle{}, ues) == True{} : Bool}, P.Refute.bool(h))
     case S.Revar{key, v}:
@@ -980,6 +1016,8 @@ def Hs.sx_idles(+t: U32, +tx: S.Tx, +e: {PW.Sx.only(tx) == True{} : Bool}) -> {P
       Empty.absurd({PL.Lv.idles(t, S.Put{key, ue}) == False{} : Bool}, P.Refute.bool(e))
     case S.Del{key}:
       Empty.absurd({PL.Lv.idles(t, S.Del{key}) == False{} : Bool}, P.Refute.bool(e))
+    case S.Owe{key, psi}:
+      {==}
     case S.PutSession{key, s}:
       Empty.absurd({PL.Lv.idles(t, S.PutSession{key, s}) == False{} : Bool}, P.Refute.bool(e))
     case S.Subs{subs}:
@@ -1249,6 +1287,8 @@ def Nc.tx(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +eu: {S.Ues.unique(S.St
       P.Bool.and_intro(Bool.or(Bool.not(U32.is_eq(key, k)), Hs.holds(From{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, S.Ue.phase(u))), Hs.rows(k, From{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, S.Ues.sift(S.Clear{key, u}, ues)), Nc.at(st, k, key, n, acts, U32.is_eq(key, k), {==}, Nc.put_if(st, key, n, acts, eu, PL.Lv.unpaired(st, key), {==}, hc, hw)), Hs.sift(k, From{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, S.Clear{key, u}, ues, e))
     case S.Del{+key}:
       Hs.sift(k, From{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, S.Except{key}, ues, e)
+    case S.Owe{+key, +psi}:
+      Hs.owe(k, From{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, key, psi, ues, e)
     case S.Both{+a, +b}:
       Nc.tx(st, k, acts, eu, b, PT.Tk.ues(a, ues), P.Bool.and_true_r(PL.Lv.homed(st, a, ues), PL.Lv.homed(st, b, PT.Tk.ues(a, ues)), h), P.Bool.and_true_r(PL.Lv.seeds(st, a, acts), PL.Lv.seeds(st, b, acts), hw), Nc.tx(st, k, acts, eu, a, ues, P.Bool.and_true_l(PL.Lv.homed(st, a, ues), PL.Lv.homed(st, b, PT.Tk.ues(a, ues)), h), P.Bool.and_true_l(PL.Lv.seeds(st, a, acts), PL.Lv.seeds(st, b, acts), hw), e))
     case S.Keep{}:
@@ -1476,8 +1516,8 @@ def L.amf.handover.released_side_completes(st, entropy, assoc, stream, len, byte
 # which puts the UE on the target with the NAS context the release commands
 # to it leave.
 
-def Hn.aimed(+ue: S.Ue, +assoc: U32, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +ran: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>, +sp: B.Digits(), +eph: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Acked{assoc, ran, s, ts}} : S.Phase}, +es: {S.Ue.supi(ue) == Some{sp} : Maybe<&2, B.Digits()>}, +eo: {U32.is_eq(S.Ue.assoc(ue), assoc) == False{} : Bool}) -> {Ho.Ho.aimed(ue, assoc) == True{} : Bool}:
-  seph = Equal.sym(S.Phase, S.Ue.phase(ue), S.Handover{ctx, nh, source, S.Acked{assoc, ran, s, ts}}, eph)
+def Hn.aimed(+ue: S.Ue, +assoc: U32, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +owed: List<&2, U32>, +ran: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>, +sp: B.Digits(), +eph: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Acked{assoc, ran, s, ts}, owed} : S.Phase}, +es: {S.Ue.supi(ue) == Some{sp} : Maybe<&2, B.Digits()>}, +eo: {U32.is_eq(S.Ue.assoc(ue), assoc) == False{} : Bool}) -> {Ho.Ho.aimed(ue, assoc) == True{} : Bool}:
+  seph = Equal.sym(S.Phase, S.Ue.phase(ue), S.Handover{ctx, nh, source, S.Acked{assoc, ran, s, ts}, owed}, eph)
   %seph : {Bool.and(S.Maybe.same_u32(S.Phase.pending(_), Some{assoc}), Bool.and(Tb.Table.present(B.Digits(), S.Ue.supi(ue)), Bool.not(U32.is_eq(S.Ue.assoc(ue), assoc)))) == True{} : Bool}
   ses = Equal.sym(Maybe<&2, B.Digits()>, S.Ue.supi(ue), Some{sp}, es)
   %ses : {Bool.and(U32.is_eq(assoc, assoc), Bool.and(Tb.Table.present(B.Digits(), _), Bool.not(U32.is_eq(S.Ue.assoc(ue), assoc)))) == True{} : Bool}
@@ -1487,27 +1527,27 @@ def Hn.aimed(+ue: S.Ue, +assoc: U32, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32,
   %ser : {Bool.and(_, True{}) == True{} : Bool}
   {==}
 
-def Hn.found(+st: S.State, +assoc: U32, +amf: B.Bytes(), +ran: B.Bytes(), +uli: G.UserLocationInformation, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +s: U32, +ts: List<&2, S.Tunnel>, +sp: B.Digits(), +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Acked{assoc, ran, s, ts}} : S.Phase}, +es: {S.Ue.supi(ue) == Some{sp} : Maybe<&2, B.Digits()>}, +eo: {U32.is_eq(S.Ue.assoc(ue), assoc) == False{} : Bool}, +ef: {S.Ues.ran_free(k, assoc, ran, S.State.ues(st)) == True{} : Bool}) -> {N.Step.of(st, Ho.Ho.notify_of_view(st, assoc, Done{V.HandoverNotify.View{amf, ran, uli}})) == N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, ran, s, ts, True{})) : N.Step()}:
-  +T : N.Step() = N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, ran, s, ts, True{}))
+def Hn.found(+st: S.State, +assoc: U32, +amf: B.Bytes(), +ran: B.Bytes(), +uli: G.UserLocationInformation, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +owed: List<&2, U32>, +s: U32, +ts: List<&2, S.Tunnel>, +sp: B.Digits(), +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Acked{assoc, ran, s, ts}, owed} : S.Phase}, +es: {S.Ue.supi(ue) == Some{sp} : Maybe<&2, B.Digits()>}, +eo: {U32.is_eq(S.Ue.assoc(ue), assoc) == False{} : Bool}, +ef: {S.Ues.ran_free(k, assoc, ran, S.State.ues(st)) == True{} : Bool}) -> {N.Step.of(st, Ho.Ho.notify_of_view(st, assoc, Done{V.HandoverNotify.View{amf, ran, uli}})) == N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, owed, ran, s, ts, True{})) : N.Step()}:
+  +T : N.Step() = N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, owed, ran, s, ts, True{}))
   +none : N.GOut() = (S.Keep{}, N.Ngap.unknown_ue(assoc))
   seid = Equal.sym(Maybe<&2, U32>, N.Ngap.ue_key(amf), Some{k}, eid)
   %seid : {N.Step.of(st, N.Ue.found(N.Ue.keyed(_, k2 => Ho.Ho.pending(Tb.Table.get(S.Ue, k2, S.State.ues(st)), assoc)), none, +key => +u => Ho.Ho.notify_phase(st, assoc, key, u, ran, S.Ue.phase(u)))) == T : N.Step()}
   seg = Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.State.ues(st)), Some{ue}, eg)
   %seg : {N.Step.of(st, N.Ue.found(N.Ue.with_key(k, Ho.Ho.pending(_, assoc)), none, +key => +u => Ho.Ho.notify_phase(st, assoc, key, u, ran, S.Ue.phase(u)))) == T : N.Step()}
-  sea = Equal.sym(Bool, Ho.Ho.aimed(ue, assoc), True{}, Hn.aimed(ue, assoc, ctx, nh, source, ran, s, ts, sp, eph, es, eo))
+  sea = Equal.sym(Bool, Ho.Ho.aimed(ue, assoc), True{}, Hn.aimed(ue, assoc, ctx, nh, source, owed, ran, s, ts, sp, eph, es, eo))
   %sea : {N.Step.of(st, N.Ue.found(N.Ue.with_key(k, N.Owner.check(ue, _)), none, +key => +u => Ho.Ho.notify_phase(st, assoc, key, u, ran, S.Ue.phase(u)))) == T : N.Step()}
-  seph = Equal.sym(S.Phase, S.Ue.phase(ue), S.Handover{ctx, nh, source, S.Acked{assoc, ran, s, ts}}, eph)
+  seph = Equal.sym(S.Phase, S.Ue.phase(ue), S.Handover{ctx, nh, source, S.Acked{assoc, ran, s, ts}, owed}, eph)
   %seph : {N.Step.of(st, Ho.Ho.notify_phase(st, assoc, k, ue, ran, _)) == T : N.Step()}
   sb = Equal.sym(Bool, B.bytes_eq(ran, ran), True{}, P.Bytes.eq_refl(ran))
-  %sb : {N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, ran, s, ts, Bool.and(_, S.Ues.ran_free(k, assoc, ran, S.State.ues(st))))) == T : N.Step()}
+  %sb : {N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, owed, ran, s, ts, Bool.and(_, S.Ues.ran_free(k, assoc, ran, S.State.ues(st))))) == T : N.Step()}
   sef = Equal.sym(Bool, S.Ues.ran_free(k, assoc, ran, S.State.ues(st)), True{}, ef)
-  %sef : {N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, ran, s, ts, Bool.and(True{}, _))) == T : N.Step()}
+  %sef : {N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, owed, ran, s, ts, Bool.and(True{}, _))) == T : N.Step()}
   {==}
 
-def Hn.of(+st: S.State, +assoc: U32, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +r: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>) -> {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, r, s, ts, True{}))))) == Some{S.Ue.moved(ue, assoc, r, s, S.Registered{Gsm.Gsm.Told.ctx(Gsm.Gsm.releases(k, assoc, s, r, Sw.Sw.released(ts, S.Sessions.of_ue(k, S.State.sessions(st))), ctx)), nh, Some{S.Side{S.Ue.assoc(ue), Some{S.Ue.ran_id(ue)}}}})} : Maybe<&2, S.Ue>}:
+def Hn.of(+st: S.State, +assoc: U32, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +r: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>) -> {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, owed, r, s, ts, True{}))))) == Some{S.Ue.moved(ue, assoc, r, s, S.Registered{Gsm.Gsm.Told.ctx(Gsm.Gsm.releases_held(k, assoc, s, r, Some{Sw.Sw.psis(ts)}, List.append(&2, U32, owed, Sw.Sw.released(ts, S.Sessions.of_ue(k, S.State.sessions(st)))), ctx)), nh, Some{S.Side{S.Ue.assoc(ue), Some{S.Ue.ran_id(ue)}}}})} : Maybe<&2, S.Ue>}:
   +ues = S.State.ues(st)
   +rows = S.Sessions.of_ue(k, S.State.sessions(st))
-  +told = Gsm.Gsm.releases(k, assoc, s, r, Sw.Sw.released(ts, rows), ctx)
+  +told = Gsm.Gsm.releases_held(k, assoc, s, r, Some{Sw.Sw.psis(ts)}, List.append(&2, U32, owed, Sw.Sw.released(ts, rows)), ctx)
   +v = S.Ue.moved(ue, assoc, r, s, S.Registered{Gsm.Gsm.Told.ctx(told), nh, Some{S.Side{S.Ue.assoc(ue), Some{S.Ue.ran_id(ue)}}}})
   +a = Sw.Sw.sessions(ts, rows, S.State.pfcp_seq(st))
   +b : N.GOut() = (S.Put{k, v}, [])
@@ -1520,15 +1560,15 @@ def Hn.of(+st: S.State, +assoc: U32, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh:
   g : {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, o)))) == Some{v} : Maybe<&2, S.Ue>} = (%sr : {Tb.Table.get(S.Ue, k, _) == Some{v} : Maybe<&2, S.Ue>}; (%se : {Tb.Table.get(S.Ue, k, PT.Tk.ues(_, ues)) == Some{v} : Maybe<&2, S.Ue>}; PPs.Mv.get_put(k, v, PT.Tk.ues(N.Out.tx(a), ues))))
   g
 
-def Hn.at(+st: S.State, +assoc: U32, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +ran: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>, +x: N.Step(), +e: {x == N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, ran, s, ts, True{})) : N.Step()}) -> {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(x))) == Some{S.Ue.moved(ue, assoc, ran, s, S.Registered{Gsm.Gsm.Told.ctx(Gsm.Gsm.releases(k, assoc, s, ran, Sw.Sw.released(ts, S.Sessions.of_ue(k, S.State.sessions(st))), ctx)), nh, Some{S.Side{S.Ue.assoc(ue), Some{S.Ue.ran_id(ue)}}}})} : Maybe<&2, S.Ue>}:
-  se = Equal.sym(N.Step(), x, N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, ran, s, ts, True{})), e)
-  %se : {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(_))) == Some{S.Ue.moved(ue, assoc, ran, s, S.Registered{Gsm.Gsm.Told.ctx(Gsm.Gsm.releases(k, assoc, s, ran, Sw.Sw.released(ts, S.Sessions.of_ue(k, S.State.sessions(st))), ctx)), nh, Some{S.Side{S.Ue.assoc(ue), Some{S.Ue.ran_id(ue)}}}})} : Maybe<&2, S.Ue>}
-  Hn.of(st, assoc, k, ue, ctx, nh, ran, s, ts)
+def Hn.at(+st: S.State, +assoc: U32, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +ran: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>, +x: N.Step(), +e: {x == N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, owed, ran, s, ts, True{})) : N.Step()}) -> {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(x))) == Some{S.Ue.moved(ue, assoc, ran, s, S.Registered{Gsm.Gsm.Told.ctx(Gsm.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, List.append(&2, U32, owed, Sw.Sw.released(ts, S.Sessions.of_ue(k, S.State.sessions(st)))), ctx)), nh, Some{S.Side{S.Ue.assoc(ue), Some{S.Ue.ran_id(ue)}}}})} : Maybe<&2, S.Ue>}:
+  se = Equal.sym(N.Step(), x, N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, owed, ran, s, ts, True{})), e)
+  %se : {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(_))) == Some{S.Ue.moved(ue, assoc, ran, s, S.Registered{Gsm.Gsm.Told.ctx(Gsm.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, List.append(&2, U32, owed, Sw.Sw.released(ts, S.Sessions.of_ue(k, S.State.sessions(st)))), ctx)), nh, Some{S.Side{S.Ue.assoc(ue), Some{S.Ue.ran_id(ue)}}}})} : Maybe<&2, S.Ue>}
+  Hn.of(st, assoc, k, ue, ctx, nh, owed, ran, s, ts)
 
-def L.amf.handover.notify_releases(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, uli, k, ue, ctx, nh, source, s, ts, sp, ep, ei, ev, eid, eg, eph, es, eo, ef, eup):
-  +T = N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, ran, s, ts, True{}))
-  +e = PW.Rt.view(V.HandoverNotify.View, x => {x == T : N.Step()}, st, entropy, assoc, stream, len, bytes, 0, 11, crit, value, ies, c, i => V.HandoverNotify.view(i), r => Ho.Ho.notify_of_view(st, assoc, r), Done{V.HandoverNotify.View{amf, ran, uli}}, ep, ei, {==}, eup, {==}, ev, Hn.found(st, assoc, amf, ran, uli, k, ue, ctx, nh, source, s, ts, sp, eid, eg, eph, es, eo, ef))
-  (Hn.at(st, assoc, k, ue, ctx, nh, ran, s, ts, K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), e), e)
+def L.amf.handover.notify_releases(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, uli, k, ue, ctx, nh, source, s, ts, owed, sp, ep, ei, ev, eid, eg, eph, es, eo, ef, eup):
+  +T = N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, owed, ran, s, ts, True{}))
+  +e = PW.Rt.view(V.HandoverNotify.View, x => {x == T : N.Step()}, st, entropy, assoc, stream, len, bytes, 0, 11, crit, value, ies, c, i => V.HandoverNotify.view(i), r => Ho.Ho.notify_of_view(st, assoc, r), Done{V.HandoverNotify.View{amf, ran, uli}}, ep, ei, {==}, eup, {==}, ev, Hn.found(st, assoc, amf, ran, uli, k, ue, ctx, nh, source, owed, s, ts, sp, eid, eg, eph, es, eo, ef))
+  (Hn.at(st, assoc, k, ue, ctx, nh, owed, ran, s, ts, K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), e), e)
 
 # amf.handover.reset_released_side
 # --------------------------------

@@ -241,7 +241,10 @@ def Side.unanswered(m: Maybe<&2, Side>, +a: U32) -> Bool:
 # gNB's UE Context Release Complete), so no context waits forever. The N2
 # handover's guard is never retried, so its phase holds no retry count. A UE
 # in N2 handover stays with its owner, the source, until the target's
-# Handover Notify; it holds the {NH, NCC} sent to the target. A registered UE keeps
+# Handover Notify; it holds the {NH, NCC} sent to the target, and the PDU
+# session identities it is owed the release of: those of the sessions dropped
+# after their Accept while the handover is pending, released once its route
+# is fixed (Phase.owe). A registered UE keeps
 # the side its last N2 handover released until it leaves Registered or that
 # side's association is re-initialised. Created
 # is a context the InitialUEMessage has just made, before its first procedure
@@ -256,7 +259,7 @@ type Phase is Data:
   ContextSetup{guard: Guard, ctx: N.Nas.Ctx, nh: Nh, response: Bool, complete: Bool}
   Registered{ctx: N.Nas.Ctx, nh: Nh, released: Maybe<&2, Side>}
   Switching{guard: Guard, ctx: N.Nas.Ctx, nh: Nh, released: List<&2, U32>}
-  Handover{ctx: N.Nas.Ctx, nh: Nh, source: U32, leg: Leg}
+  Handover{ctx: N.Nas.Ctx, nh: Nh, source: U32, leg: Leg, owed: List<&2, U32>}
   Releasing{guard: Guard}
 
 def Phase.guard(p: Phase) -> Maybe<&2, Guard>:
@@ -275,7 +278,7 @@ def Phase.guard(p: Phase) -> Maybe<&2, Guard>:
       None{}
     case Switching{guard, ctx, nh, released}:
       Some{guard}
-    case Handover{ctx, nh, source, leg}:
+    case Handover{ctx, nh, source, leg, owed}:
       Some{Guard{0}}
     case Releasing{guard}:
       Some{guard}
@@ -326,7 +329,7 @@ def Phase.ctx(p: Phase) -> Maybe<&2, N.Nas.Ctx>:
 # no NAS message goes to it while its handover is pending.
 def Phase.nas(p: Phase) -> Maybe<&2, N.Nas.Ctx>:
   match p:
-    case Handover{ctx, nh, source, leg}:
+    case Handover{ctx, nh, source, leg, owed}:
       Some{ctx}
     case other:
       Phase.ctx(other)
@@ -344,10 +347,48 @@ def Phase.with_ctx(p: Phase, c: N.Nas.Ctx) -> Phase:
     case other:
       other
 
+# A session dropped after its Accept while the UE's N2 handover is pending is
+# owed to the UE, once: its PDU Session Release Command goes when the
+# handover's route is fixed (TS 23.502 §4.9.1.3.1), not through a source the
+# target may already have taken the UE from. Any other phase owes nothing,
+# as the UE is told at once or has no context left to tell.
+def Owed.has(+psi: U32, owed: List<&2, U32>) -> Bool:
+  match owed:
+    case Nil{}:
+      False{}
+    case +p <> more:
+      Bool.or(U32.is_eq(p, psi), Owed.has(psi, more))
+
+def Owed.add_if(+psi: U32, +owed: List<&2, U32>, held: Bool) -> List<&2, U32>:
+  match held:
+    case True{}:
+      owed
+    case False{}:
+      List.append(&2, U32, owed, [psi])
+
+# The identity added last, unless it is owed already.
+def Owed.add(+psi: U32, +owed: List<&2, U32>) -> List<&2, U32>:
+  Owed.add_if(psi, owed, Owed.has(psi, owed))
+
+def Phase.owe(p: Phase, +psi: U32) -> Phase:
+  match p:
+    case Handover{ctx, nh, source, leg, +owed}:
+      Handover{ctx, nh, source, leg, Owed.add(psi, owed)}
+    case other:
+      other
+
+# The phase owes the UE the release of session psi.
+def Phase.owes(p: Phase, +psi: U32) -> Bool:
+  match p:
+    case Handover{ctx, nh, source, leg, owed}:
+      Owed.has(psi, owed)
+    case _:
+      False{}
+
 # The target of the N2 handover pending, if any.
 def Phase.pending(p: Phase) -> Maybe<&2, U32>:
   match p:
-    case Handover{ctx, nh, source, leg}:
+    case Handover{ctx, nh, source, leg, owed}:
       Some{Leg.target(leg)}
     case _:
       None{}
@@ -361,7 +402,7 @@ def Phase.nh(p: Phase) -> Maybe<&2, Nh>:
       Some{nh}
     case Switching{guard, ctx, nh, released}:
       Some{nh}
-    case Handover{ctx, nh, source, leg}:
+    case Handover{ctx, nh, source, leg, owed}:
       Some{nh}
     case _:
       None{}
@@ -390,7 +431,7 @@ def Phase.idle(p: Phase) -> Bool:
 # read while the target takes it over.
 def Phase.secured(p: Phase) -> Bool:
   match p:
-    case Handover{ctx, nh, source, leg}:
+    case Handover{ctx, nh, source, leg, owed}:
       True{}
     case other:
       Tb.Table.present(N.Nas.Ctx, Phase.ctx(other))
@@ -399,7 +440,7 @@ def Phase.secured(p: Phase) -> Bool:
 # from and not its target.
 def Phase.owned_by(p: Phase, +a: U32) -> Bool:
   match p:
-    case Handover{ctx, nh, +source, leg}:
+    case Handover{ctx, nh, +source, leg, owed}:
       Bool.and(U32.is_eq(a, source), Bool.not(U32.is_eq(Leg.target(leg), source)))
     case _:
       True{}
@@ -524,6 +565,13 @@ def Ue.nas(m: Maybe<&2, Ue>) -> Maybe<&2, N.Nas.Ctx>:
       None{}
     case Some{u}:
       Phase.nas(Ue.phase(u))
+
+def Ue.owes(m: Maybe<&2, Ue>, +psi: U32) -> Bool:
+  match m:
+    case None{}:
+      False{}
+    case Some{u}:
+      Phase.owes(Ue.phase(u), psi)
 
 def Ue.mode_k_amf(m: Maybe<&2, Ue>) -> Maybe<&2, B.Bytes()>:
   match m:
@@ -991,6 +1039,20 @@ def Ues.rephase(+key: U32, +p: Phase, ues: Tb.Table(Ue)) -> Tb.Table(Ue):
     case (+k, u) <> more:
       (k, Ue.rephase_if(u, p, U32.is_eq(k, key))) <> Ues.rephase(key, p, more)
 
+def Ue.owe_if(+u: Ue, +psi: U32, hit: Bool) -> Ue:
+  match hit:
+    case True{}:
+      Ue.with_phase(u, Phase.owe(Ue.phase(u), psi))
+    case False{}:
+      u
+
+def Ues.owe(+key: U32, +psi: U32, ues: Tb.Table(Ue)) -> Tb.Table(Ue):
+  match ues:
+    case Nil{}:
+      []
+    case (+k, +u) <> more:
+      (k, Ue.owe_if(u, psi, U32.is_eq(k, key))) <> Ues.owe(key, psi, more)
+
 # Sessions
 # --------
 # The session indexes (UE IPv4, uplink TEID, the PDU session identity of a
@@ -1230,7 +1292,7 @@ def State.fresh(+st: State) -> Maybe<&2, U32>:
 # ------------
 # A procedure answers with what to change, applied by one interpreter: a
 # context put (evicting the contexts it conflicts with, and their sessions) or
-# rephased in place,
+# rephased in place, a release owed to it,
 # a context and its sessions forgotten, a session put (evicting likewise),
 # changed in place or forgotten, the subscribers replaced, the N4 link moved,
 # an AMF-UE-NGAP-ID given and PFCP sequence numbers consumed.
@@ -1239,6 +1301,7 @@ type Tx is Data:
   Keep{}
   Put{key: U32, ue: Ue}
   Rephase{key: U32, phase: Phase}
+  Owe{key: U32, psi: U32}
   Del{key: U32}
   PutSession{key: U32, s: Session}
   Revar{key: U32, v: SVar}
@@ -1262,6 +1325,10 @@ def Tx.apply(tx: Tx, st: State) -> State:
       match st:
         case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           State{config, subs, assocs, Ues.rephase(key, phase, ues), sessions, pfcp_seq, next_ue, n4}
+    case Owe{key, psi}:
+      match st:
+        case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+          State{config, subs, assocs, Ues.owe(key, psi, ues), sessions, pfcp_seq, next_ue, n4}
     case Del{+key}:
       match st:
         case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:

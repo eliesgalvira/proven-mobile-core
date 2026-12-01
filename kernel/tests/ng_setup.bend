@@ -164,7 +164,7 @@ def with_ues(st: S.State, ues: List<&2, Sigma<&2, &2, U32, _ => S.Ue>>, sessions
 # A context in N2 handover from its owner to association t.
 def in_handover(+assoc: U32, ran: B.Bytes(), t: U32) -> S.Ue:
   +ctx : Sec.Nas.Ctx = Sec.Ctx{Sec.Keys{A.key32(), A.key32(), Sec.Nea0{}, Sec.Nia2{}, 1}, Sec.Count{0, 0}, None{}}
-  S.Ue{assoc, ran, 1, Some{[48, 48, 49]}, None{}, [], 0, S.Handover{ctx, S.Nh{A.key32(), A.key32(), 1}, assoc, S.Asked{t}}, []}
+  S.Ue{assoc, ran, 1, Some{[48, 48, 49]}, None{}, [], 0, S.Handover{ctx, S.Nh{A.key32(), A.key32(), 1}, assoc, S.Asked{t}, []}, []}
 
 def main() -> IO(Unit):
   do IO<Unit>:

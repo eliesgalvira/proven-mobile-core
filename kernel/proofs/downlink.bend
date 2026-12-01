@@ -187,6 +187,8 @@ def Fq.tx(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +tx: S.Tx, +ues: Tb.Tab
       Fq.tx(st, k, acts, c, u1, m1, P.Bool.and_true_r(PF.Fs.sealed(st, a, acts), PF.Fs.sealed(st, c, acts), hs), Fq.now_rows(k, b, ms, m1, u1, r1), Fq.now_wit(k, b, ms, m1, u1, r1))
     case S.Keep{}:
       (e, wi)
+    case S.Owe{+key, +psi}:
+      (PH.Hs.owe(k, PH.Fresh{PF.Fs.ctx(st, k), Fq.msgs_if(w, N.Acts.nas(k, acts))}, key, psi, ues, e), wi)
     case S.PutSession{key, s}:
       (e, wi)
     case S.Revar{key, v}:
@@ -224,6 +226,8 @@ def Fq.mode_off(+k: U32, +tx: S.Tx, +w: Bool, +e: {Fq.mode(k, tx, w) == False{} 
       (P.Bool.or_false_l(U32.is_eq(key, k), w, e), P.Bool.or_false_r(U32.is_eq(key, k), w, e))
     case S.Rephase{+key, p}:
       (P.Bool.or_false_l(U32.is_eq(key, k), w, e), P.Bool.or_false_r(U32.is_eq(key, k), w, e))
+    case S.Owe{key, psi}:
+      ({==}, e)
     case S.Del{+key}:
       (P.Bool.or_false_l(U32.is_eq(key, k), w, e), P.Bool.or_false_r(U32.is_eq(key, k), w, e))
     case S.Both{+a, +c}:

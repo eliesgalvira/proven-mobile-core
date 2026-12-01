@@ -49,6 +49,13 @@ def Sw.admitted(items: G.PDUSessionResourceAdmittedList()) -> List<&2, S.Tunnel>
     case G.PDUSessionResourceAdmittedItem{psi, transfer, x} <> more:
       Sw.ack_tunnel(psi, G.HandoverRequestAcknowledgeTransfer.read(Ap.Cur{0n, Ap.unpack(transfer)}), Sw.admitted(more))
 
+def Sw.psis(ts: List<&2, S.Tunnel>) -> List<&2, U32>:
+  match ts:
+    case Nil{}:
+      []
+    case S.Tunnel{psi, teid, addr} <> more:
+      psi <> Sw.psis(more)
+
 def Sw.find(+psi: U32, ts: List<&2, S.Tunnel>) -> Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>:
   match ts:
     case Nil{}:

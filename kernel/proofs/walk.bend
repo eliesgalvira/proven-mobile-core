@@ -454,11 +454,11 @@ def It.told_then(-P: N.GOut() -> Type, join: It.Join(P), +r: N.Told(), +o: N.GOu
     case (+c, +acts):
       join((S.Keep{}, acts), o, ht, ho)
 
-# A session given up under the context c.
-def It.give_up_in(-P: N.GOut() -> Type, join: It.Join(P), +key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +t: Gsm.Tell, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>, ht: @x:Sec.Nas.Ctx -> P((S.Keep{}, Gsm.Gsm.Told.acts(Gsm.Gsm.told(key, ue, x, S.Session.psi(s), t)))), hd: P(Up.N4.deletions([(skey, s)], seq))) -> P(Gsm.Gsm.Item.out(Gsm.Gsm.give_up_in(key, ue, skey, s, t, seq, c))):
+# A session given up under the context c, or owed to its UE.
+def It.give_up_in(-P: N.GOut() -> Type, join: It.Join(P), +key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +t: Gsm.Tell, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>, ht: @x:Sec.Nas.Ctx -> P((S.Keep{}, Gsm.Gsm.Told.acts(Gsm.Gsm.told(key, ue, x, S.Session.psi(s), t)))), hw: P(Gsm.Gsm.owed(key, S.Session.psi(s), t)), hd: P(Up.N4.deletions([(skey, s)], seq))) -> P(Gsm.Gsm.Item.out(Gsm.Gsm.give_up_in(key, ue, skey, s, t, seq, c))):
   match c:
     case None{}:
-      hd
+      join(Gsm.Gsm.owed(key, S.Session.psi(s), t), Up.N4.deletions([(skey, s)], seq), hw, hd)
     case Some{+x}:
       It.told_then(P, join, Gsm.Gsm.told(key, ue, x, S.Session.psi(s), t), Up.N4.deletions([(skey, s)], seq), ht(x), hd)
 
@@ -634,7 +634,7 @@ def Pw.phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf
       Pw.identified(Q, st, assoc, stream, amf, ran, items, ts, key, ue, ctx, nh, S.Ue.supi(ue), ek, eg, {==}, released, ep, fail, go)
     case S.Switching{guard, ctx, nh, released}:
       fail(Ps.Ps.unknown())
-    case S.Handover{ctx, nh, source, leg}:
+    case S.Handover{ctx, nh, source, leg, owed}:
       fail(Ps.Ps.unknown())
     case S.Releasing{guard}:
       fail(Ps.Ps.unknown())
@@ -710,7 +710,7 @@ def Hw.required_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.B
       fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), ek, eo)
     case S.Releasing{guard}:
       fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), ek, eo)
-    case S.Handover{ctx, nh, source, leg}:
+    case S.Handover{ctx, nh, source, leg, owed}:
       fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), ek, eo)
 
 def Hw.required_found(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +ran: B.Bytes(), +kind: G.HandoverType(), +cause: G.Cause, +id: G.TargetID, +items: G.PDUSessionResourceListHORqd(), +container: B.Bytes(), none: Hw.Unknown(Q, assoc), fail: Hw.RFail(Q, st, assoc, amf, ran), go: Hw.RGo(Q, st, assoc, amf, ran)) -> Q(N.Ue.found(Ho.Ho.by_owner(st, assoc, ran, amf), (S.Keep{}, N.Ngap.unknown_ue(assoc)), +key => +ue => Ho.Ho.required_phase(st, key, ue, kind, cause, id, items, container, S.Ue.phase(ue)))):
@@ -729,7 +729,7 @@ def Hw.CIdle(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +
   @key:U32 -> @ue:S.Ue -> {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>} -> {N.Owner.of(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc, ran) == Some{ue} : Maybe<&2, S.Ue>} -> {S.Phase.pending(S.Ue.phase(ue)) == None{} : Maybe<&2, U32>} -> Q((S.Keep{}, [N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), key, Ho.Ho.cancel_ack(key, S.Ue.ran_id(ue))}, N.Note{F.Warn{}, "NGAP: Handover Cancel with no handover pending"}]))
 
 def Hw.CGo(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +ran: B.Bytes()) -> Type:
-  @key:U32 -> @ue:S.Ue -> @ctx:Sec.Nas.Ctx -> @nh:S.Nh -> @source:U32 -> @leg:S.Leg -> {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>} -> {N.Owner.of(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc, ran) == Some{ue} : Maybe<&2, S.Ue>} -> {S.Ue.phase(ue) == S.Handover{ctx, nh, source, leg} : S.Phase} -> Q(Ho.Ho.cancel_phase(key, ue, S.Handover{ctx, nh, source, leg}))
+  @key:U32 -> @ue:S.Ue -> @ctx:Sec.Nas.Ctx -> @nh:S.Nh -> @source:U32 -> @owed:List<&2, U32> -> @leg:S.Leg -> {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>} -> {N.Owner.of(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc, ran) == Some{ue} : Maybe<&2, S.Ue>} -> {S.Ue.phase(ue) == S.Handover{ctx, nh, source, leg, owed} : S.Phase} -> Q(Ho.Ho.cancel_phase(key, ue, S.Handover{ctx, nh, source, leg, owed}))
 
 # A phase with no handover pending, the context's.
 def Hw.idle(+ue: S.Ue, +p: S.Phase, +eph: {S.Ue.phase(ue) == p : S.Phase}, +en: {S.Phase.pending(p) == None{} : Maybe<&2, U32>}) -> {S.Phase.pending(S.Ue.phase(ue)) == None{} : Maybe<&2, U32>}:
@@ -738,8 +738,8 @@ def Hw.idle(+ue: S.Ue, +p: S.Phase, +eph: {S.Ue.phase(ue) == p : S.Phase}, +en: 
 
 def Hw.cancel_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +ran: B.Bytes(), +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +eo: {N.Owner.of(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc, ran) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == p : S.Phase}, idle: Hw.CIdle(Q, st, assoc, amf, ran), go: Hw.CGo(Q, st, assoc, amf, ran)) -> Q(Ho.Ho.cancel_phase(key, ue, p)):
   match p:
-    case S.Handover{+ctx, +nh, +source, +leg}:
-      go(key, ue, ctx, nh, source, leg, ek, eo, eph)
+    case S.Handover{+ctx, +nh, +source, +leg, +owed}:
+      go(key, ue, ctx, nh, source, owed, leg, ek, eo, eph)
     case S.Created{}:
       idle(key, ue, ek, eo, Hw.idle(ue, S.Created{}, eph, {==}))
     case S.Identifying{guard}:
@@ -777,7 +777,7 @@ def Hw.SGo(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +ra
 
 def Hw.status_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +ran: B.Bytes(), +container: G.RANStatusTransfer_TransparentContainer, +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +eo: {N.Owner.of(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc, ran) == Some{ue} : Maybe<&2, S.Ue>}, warn: Hw.Warn(Q), go: Hw.SGo(Q, st, assoc, amf, ran, container)) -> Q(Ho.Ho.status_phase(key, container, p)):
   match p:
-    case S.Handover{ctx, nh, source, leg}:
+    case S.Handover{ctx, nh, source, leg, owed}:
       match leg:
         case S.Asked{t}:
           warn
@@ -813,14 +813,14 @@ def Hw.status(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +r: Result<&2, &2
 # Handover Request Acknowledge to a target asked: Handover Command.
 
 def Hw.AGo(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +admitted: G.PDUSessionResourceAdmittedList(), +container: B.Bytes()) -> Type:
-  @key:U32 -> @ue:S.Ue -> @ctx:Sec.Nas.Ctx -> @nh:S.Nh -> @source:U32 -> @t:U32 -> {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>} -> {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>} -> {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Asked{t}} : S.Phase} -> Q(Ho.Ho.ack_phase(assoc, stream, key, ue, ran, admitted, container, S.Handover{ctx, nh, source, S.Asked{t}}))
+  @key:U32 -> @ue:S.Ue -> @ctx:Sec.Nas.Ctx -> @nh:S.Nh -> @source:U32 -> @owed:List<&2, U32> -> @t:U32 -> {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>} -> {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>} -> {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Asked{t}, owed} : S.Phase} -> Q(Ho.Ho.ack_phase(assoc, stream, key, ue, ran, admitted, container, S.Handover{ctx, nh, source, S.Asked{t}, owed}))
 
 def Hw.ack_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +admitted: G.PDUSessionResourceAdmittedList(), +container: B.Bytes(), +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +ep: {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == p : S.Phase}, none: Hw.Unknown(Q, assoc), go: Hw.AGo(Q, st, assoc, stream, amf, ran, admitted, container)) -> Q(Ho.Ho.ack_phase(assoc, stream, key, ue, ran, admitted, container, p)):
   match p:
-    case S.Handover{+ctx, +nh, +source, leg}:
+    case S.Handover{+ctx, +nh, +source, leg, owed}:
       match leg:
         case S.Asked{+t}:
-          go(key, ue, ctx, nh, source, t, ek, ep, eph)
+          go(key, ue, ctx, nh, source, owed, t, ek, ep, eph)
         case S.Acked{t, r, s, ts}:
           none
     case S.Created{}:
@@ -853,14 +853,14 @@ def Hw.ack(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +r: Re
 # Handover Failure from a target asked: Handover Preparation Failure.
 
 def Hw.FGo(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +cause: G.Cause) -> Type:
-  @key:U32 -> @ue:S.Ue -> @ctx:Sec.Nas.Ctx -> @nh:S.Nh -> @source:U32 -> @t:U32 -> {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>} -> {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>} -> {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Asked{t}} : S.Phase} -> Q(Ho.Ho.failure_phase(assoc, key, ue, cause, S.Handover{ctx, nh, source, S.Asked{t}}))
+  @key:U32 -> @ue:S.Ue -> @ctx:Sec.Nas.Ctx -> @nh:S.Nh -> @source:U32 -> @owed:List<&2, U32> -> @t:U32 -> {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>} -> {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>} -> {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Asked{t}, owed} : S.Phase} -> Q(Ho.Ho.failure_phase(assoc, key, ue, cause, S.Handover{ctx, nh, source, S.Asked{t}, owed}))
 
 def Hw.failure_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +cause: G.Cause, +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +ep: {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == p : S.Phase}, none: Hw.Unknown(Q, assoc), go: Hw.FGo(Q, st, assoc, amf, cause)) -> Q(Ho.Ho.failure_phase(assoc, key, ue, cause, p)):
   match p:
-    case S.Handover{+ctx, +nh, +source, leg}:
+    case S.Handover{+ctx, +nh, +source, leg, owed}:
       match leg:
         case S.Asked{+t}:
-          go(key, ue, ctx, nh, source, t, ek, ep, eph)
+          go(key, ue, ctx, nh, source, owed, t, ek, ep, eph)
         case S.Acked{t, r, s, ts}:
           none
     case S.Created{}:
@@ -894,14 +894,14 @@ def Hw.failure(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +r: Result<&2, &
 # gave, still free on it: the UE, its SUPI verified, moves.
 
 def Hw.NGo(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +ran: B.Bytes()) -> Type:
-  @key:U32 -> @ue:S.Ue -> @ctx:Sec.Nas.Ctx -> @nh:S.Nh -> @source:U32 -> @t:U32 -> @r:B.Bytes() -> @s:U32 -> @ts:List<&2, S.Tunnel> -> @sp:B.Digits() -> {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>} -> {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>} -> {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Acked{t, r, s, ts}} : S.Phase} -> {S.Ue.supi(ue) == Some{sp} : Maybe<&2, B.Digits()>} -> Q(Ho.Ho.complete(st, assoc, key, ue, ctx, nh, r, s, ts, True{}))
+  @key:U32 -> @ue:S.Ue -> @ctx:Sec.Nas.Ctx -> @nh:S.Nh -> @source:U32 -> @owed:List<&2, U32> -> @t:U32 -> @r:B.Bytes() -> @s:U32 -> @ts:List<&2, S.Tunnel> -> @sp:B.Digits() -> {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>} -> {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>} -> {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Acked{t, r, s, ts}, owed} : S.Phase} -> {S.Ue.supi(ue) == Some{sp} : Maybe<&2, B.Digits()>} -> Q(Ho.Ho.complete(st, assoc, key, ue, ctx, nh, owed, r, s, ts, True{}))
 
-def Hw.complete(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +ran: B.Bytes(), +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +t: U32, +r: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>, +sp: B.Digits(), +ok: Bool, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +ep: {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Acked{t, r, s, ts}} : S.Phase}, +es: {S.Ue.supi(ue) == Some{sp} : Maybe<&2, B.Digits()>}, none: Hw.Unknown(Q, assoc), go: Hw.NGo(Q, st, assoc, amf, ran)) -> Q(Ho.Ho.complete(st, assoc, key, ue, ctx, nh, r, s, ts, ok)):
+def Hw.complete(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +ran: B.Bytes(), +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +owed: List<&2, U32>, +t: U32, +r: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>, +sp: B.Digits(), +ok: Bool, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +ep: {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Acked{t, r, s, ts}, owed} : S.Phase}, +es: {S.Ue.supi(ue) == Some{sp} : Maybe<&2, B.Digits()>}, none: Hw.Unknown(Q, assoc), go: Hw.NGo(Q, st, assoc, amf, ran)) -> Q(Ho.Ho.complete(st, assoc, key, ue, ctx, nh, owed, r, s, ts, ok)):
   match ok:
     case False{}:
       none
     case True{}:
-      go(key, ue, ctx, nh, source, t, r, s, ts, sp, ek, ep, eph, es)
+      go(key, ue, ctx, nh, source, owed, t, r, s, ts, sp, ek, ep, eph, es)
 
 # A context that waits on an association, as the one a target's answer is
 # for, has its SUPI verified.
@@ -919,23 +919,23 @@ def Walk.second(-A: Type, -B: Type, pr: A & B) -> B:
     case (a, b):
       b
 
-def Hw.notify_supi(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +ran: B.Bytes(), +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +t: U32, +r: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>, +supi: Maybe<&2, B.Digits()>, +es: {S.Ue.supi(ue) == supi : Maybe<&2, B.Digits()>}, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +ep: {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Acked{t, r, s, ts}} : S.Phase}, none: Hw.Unknown(Q, assoc), go: Hw.NGo(Q, st, assoc, amf, ran)) -> Q(Ho.Ho.complete(st, assoc, key, ue, ctx, nh, r, s, ts, Bool.and(B.bytes_eq(r, ran), S.Ues.ran_free(key, assoc, r, S.State.ues(st))))):
+def Hw.notify_supi(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +ran: B.Bytes(), +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +owed: List<&2, U32>, +t: U32, +r: B.Bytes(), +s: U32, +ts: List<&2, S.Tunnel>, +supi: Maybe<&2, B.Digits()>, +es: {S.Ue.supi(ue) == supi : Maybe<&2, B.Digits()>}, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +ep: {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Acked{t, r, s, ts}, owed} : S.Phase}, none: Hw.Unknown(Q, assoc), go: Hw.NGo(Q, st, assoc, amf, ran)) -> Q(Ho.Ho.complete(st, assoc, key, ue, ctx, nh, owed, r, s, ts, Bool.and(B.bytes_eq(r, ran), S.Ues.ran_free(key, assoc, r, S.State.ues(st))))):
   match supi:
     case None{}:
       ea = Walk.second({Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, {Ho.Ho.aimed(ue, assoc) == True{} : Bool}, Walk.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc, ue, ep))
       en : {Tb.Table.present(B.Digits(), None{}) == True{} : Bool} = (%es : {Tb.Table.present(B.Digits(), _) == True{} : Bool}; Walk.waits_supi(ue, assoc, S.Phase.pending(S.Ue.phase(ue)), ea))
-      Empty.absurd(Q(Ho.Ho.complete(st, assoc, key, ue, ctx, nh, r, s, ts, Bool.and(B.bytes_eq(r, ran), S.Ues.ran_free(key, assoc, r, S.State.ues(st))))), P.Refute.bool(en))
+      Empty.absurd(Q(Ho.Ho.complete(st, assoc, key, ue, ctx, nh, owed, r, s, ts, Bool.and(B.bytes_eq(r, ran), S.Ues.ran_free(key, assoc, r, S.State.ues(st))))), P.Refute.bool(en))
     case Some{+sp}:
-      Hw.complete(Q, st, assoc, amf, ran, key, ue, ctx, nh, source, t, r, s, ts, sp, Bool.and(B.bytes_eq(r, ran), S.Ues.ran_free(key, assoc, r, S.State.ues(st))), ek, ep, eph, es, none, go)
+      Hw.complete(Q, st, assoc, amf, ran, key, ue, ctx, nh, source, owed, t, r, s, ts, sp, Bool.and(B.bytes_eq(r, ran), S.Ues.ran_free(key, assoc, r, S.State.ues(st))), ek, ep, eph, es, none, go)
 
 def Hw.notify_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes(), +ran: B.Bytes(), +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +ep: {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == p : S.Phase}, none: Hw.Unknown(Q, assoc), go: Hw.NGo(Q, st, assoc, amf, ran)) -> Q(Ho.Ho.notify_phase(st, assoc, key, ue, ran, p)):
   match p:
-    case S.Handover{+ctx, +nh, +source, leg}:
+    case S.Handover{+ctx, +nh, +source, leg, owed}:
       match leg:
         case S.Asked{t}:
           none
         case S.Acked{+t, +r, +s, +ts}:
-          Hw.notify_supi(Q, st, assoc, amf, ran, key, ue, ctx, nh, source, t, r, s, ts, S.Ue.supi(ue), {==}, ek, ep, eph, none, go)
+          Hw.notify_supi(Q, st, assoc, amf, ran, key, ue, ctx, nh, source, owed, t, r, s, ts, S.Ue.supi(ue), {==}, ek, ep, eph, none, go)
     case S.Created{}:
       none
     case S.Identifying{guard}:

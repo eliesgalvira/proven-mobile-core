@@ -1,0 +1,169 @@
+import Base
+import ../bytes.bend as B
+import ../ngap/gen/types.bend as G
+import ../pfcp.bend as Pf
+import ../frame.bend as F
+import ../table.bend as Tb
+import ../state.bend as S
+import ../step.bend as K
+import ../smf/n4.bend as Up
+import ../amf/ngap.bend as N
+import ./lib/check.bend as C
+import ./lib/vec.bend as V
+import ./lib/amf.bend as A
+import ./lib/pfcp.bend as Pc
+import ./lib/handover.bend as H
+import ./vectors/capture-handover.bend as Capture
+
+# A PDU session dropped after its Accept while the UE is in N2 handover
+# (ticket 47). After the capture's Xn handover the UE is on gNB 2 with its
+# active session A (PDU session identity 1, which makes the handover
+# eligible), and session B (2) whose Accept went out in a PDU Session
+# Resource Setup Request still waits for gNB 2's answer. A Handover Required
+# from gNB 2 asks gNB 1; then B's guard fires. The UPF deletes B at once; the
+# UE is told once the handover's route is fixed, exactly once, under the next
+# downlink COUNT (TS 23.502 §4.9.1.3.1, §4.3.4.2; TS 24.501 §6.3.3.2).
+
+def ours(+pdu: B.Bytes()) -> B.Bytes():
+  H.with_ie(10, G.AMF_UE_NGAP_ID.write([1], 0n, []), pdu)
+
+# The first session copied as session psi, being set up at the gNB, its key,
+# address, TEID and sequence number moved on by psi.
+def setting(+psi: U32, ss: Tb.Table(S.Session)) -> Tb.Table(S.Session):
+  match ss:
+    case (+k, S.Session{S.SId{+ue, +p, +ip, +teid}, S.SVar{+up, +seq, ph}}) <> more:
+      (k, S.Session{S.SId{ue, p, ip, teid}, S.SVar{up, seq, ph}}) <> (U32.add(k, U32.add(psi, psi)), S.Session{S.SId{ue, psi, U32.add(ip, psi), U32.add(teid, psi)}, S.SVar{up, U32.add(seq, U32.mul(psi, 100)), S.Setting{S.Guard{0}, 1}}}) <> more
+    case _:
+      ss
+
+def with_setting(+st: S.State, +psi: U32) -> S.State:
+  match st:
+    case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      S.State{config, subs, assocs, ues, setting(psi, sessions), pfcp_seq, next_ue, n4}
+
+# The guard of session psi, its key.
+def guard_of(+psi: U32) -> U32:
+  U32.add(2, U32.add(psi, psi))
+
+def keep_if(+m: B.Bytes(), more: List<&2, B.Bytes()>, hit: Bool) -> List<&2, B.Bytes()>:
+  match hit:
+    case True{}:
+      m <> more
+    case False{}:
+      more
+
+# The NAS messages a step sends on an association in PDU Session Resource
+# Release Commands for session psi, and in DL NAS Transport.
+def n2_releases(+assoc: U32, +psi: U32, acts: List<&2, N.Act>) -> List<&2, B.Bytes()>:
+  match acts:
+    case Nil{}:
+      []
+    case N.PduRelease{+a, s, k, r, +p, +nas} <> more:
+      keep_if(nas, n2_releases(assoc, psi, more), Bool.and(U32.is_eq(a, assoc), U32.is_eq(p, psi)))
+    case x <> more:
+      n2_releases(assoc, psi, more)
+
+def dl_nas(+assoc: U32, acts: List<&2, N.Act>) -> List<&2, B.Bytes()>:
+  match acts:
+    case Nil{}:
+      []
+    case N.DlNas{+a, s, k, r, +nas} <> more:
+      keep_if(nas, dl_nas(assoc, more), U32.is_eq(a, assoc))
+    case x <> more:
+      dl_nas(assoc, more)
+
+# A protected message under NEA0 is PDU Session Release Command #26 for psi.
+def releases(+psi: U32, +nas: B.Bytes()) -> Bool:
+  B.bytes_eq(List.drop(&2, U32, nas, 7n), H.release_plain(psi))
+
+# The step's only NAS message to UE 1 is one release of psi, in the actions picked.
+def one_release(+psi: U32, picked: List<&2, B.Bytes()>, +o: N.Step()) -> Bool:
+  match picked:
+    case +m <> []:
+      Bool.and(releases(psi, m), Nat.is_eq(List.length(&2, B.Bytes(), N.Acts.nas(1, K.Kernel.actions(o))), 1n))
+    case _:
+      False{}
+
+def silent(+o: N.Step()) -> Bool:
+  Nat.is_eq(List.length(&2, B.Bytes(), N.Acts.nas(1, K.Kernel.actions(o))), 0n)
+
+def pfcps(o: N.Step()) -> Nat:
+  List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o)))
+
+# The UPF's answer to the Session Deletion Request a step sent.
+def deleted(+o: N.Step()) -> F.Evt:
+  Pc.pfcp_event(Up.N4.msg(Pf.Type.session_deletion_response(), Some{[0, 0, 0, 0, 0, 0, 0, 0]}, Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o))), [Up.N4.byte(Pf.Ie.cause(), 1)]))
+
+# B's guard fires while gNB 1 is asked.
+def dropped(+msgs: List<&2, V.Vec>, +st_b: S.State, +o_b: N.Step()) -> IO(Unit):
+  do IO<Unit>:
+    C.Check.report("B's guard fires during the handover: the Session Deletion Request, B no longer the UE's, nothing to the UE yet", Bool.and(Nat.is_eq(pfcps(o_b), 1n), Bool.and(silent(o_b), Bool.and(Pc.sphase_at(st_b, guard_of(2), "deleting"), A.phase_is(st_b, "handover")))))
+    +o_ack : N.Step() = H.step(st_b, H.on(1, ours(H.hex(msgs, 61n))))
+    C.Check.report("the target's acknowledgement then: the Handover Command, still nothing to the UE", Bool.and(silent(o_ack), A.phase_is(K.Kernel.state(o_ack), "handover")))
+
+# The handover cancelled: the release through the source.
+def cancelled(+msgs: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +o : N.Step() = H.step(st_b, H.on(2, H.hex(msgs, 63n)))
+    C.Check.report("Handover Cancel: Handover Cancel Acknowledge, then PDU Session Resource Release Command for B to gNB 2 with PDU Session Release Command #26 inside, once", Bool.and(B.bytes_eq(H.sent_on(2, K.Kernel.frames(o)), H.hex(msgs, 66n)), one_release(2, n2_releases(2, 2, K.Kernel.actions(o)), o)))
+    C.Check.report("Handover Cancel: sealed under the downlink COUNT the UE kept through the handover, the context left on the next (nas_sec.downlink_fresh)", A.fresh(st_b, 1, o))
+    C.Check.report("Handover Cancel: the UE registered on gNB 2, and nothing more to tell it on the next event", Bool.and(A.phase_is(K.Kernel.state(o), "registered"), silent(H.step(K.Kernel.state(o), F.TimerFired{1}))))
+
+# The guard of the handover fires, and the target's association goes down.
+def ended(+st_b: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +o_t : N.Step() = H.step(st_b, F.TimerFired{1})
+    C.Check.report("the preparation guard fires: Handover Preparation Failure to gNB 2, then B's release to gNB 2, fresh", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_t)), 2, 12), Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_t)), o_t), A.fresh(st_b, 1, o_t))))
+    +o_d : N.Step() = H.step(st_b, F.NgapAssocDown{1})
+    C.Check.report("the target's association goes down: B's release to gNB 2, fresh, the UE registered there", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_d)), o_d), Bool.and(A.fresh(st_b, 1, o_d), A.phase_is(K.Kernel.state(o_d), "registered"))))
+    +o_s : N.Step() = H.step(st_b, F.NgapAssocDown{2})
+    C.Check.report("the source's association goes down instead: the UE gone, nothing left to tell it", Bool.and(silent(o_s), Nat.is_eq(A.ue_count(K.Kernel.state(o_s)), 0n)))
+
+# The handover completes: the release through the target, whether the
+# UPF's answer to B's deletion comes before Notify or after.
+def notified(+msgs: List<&2, V.Vec>, +st_b: S.State, +del: F.Evt) -> IO(Unit):
+  do IO<Unit>:
+    +st_ack : S.State = H.after(st_b, H.on(1, ours(H.hex(msgs, 75n))))
+    +o : N.Step() = H.step(st_ack, H.on(1, ours(H.hex(msgs, 77n))))
+    C.Check.report("Handover Notify: B's release to the UE through gNB 1 in DL NAS Transport, as gNB 1 holds nothing of it, once, fresh", Bool.and(one_release(2, dl_nas(1, K.Kernel.actions(o)), o), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), n2_releases(1, 2, K.Kernel.actions(o))), 0n), A.fresh(st_ack, 1, o))))
+    +o_late : N.Step() = H.step(K.Kernel.state(o), del)
+    C.Check.report("the UPF's Session Deletion Response for B after Notify: B's row gone, nothing more to the UE", Bool.and(silent(o_late), Pc.sphase_at(K.Kernel.state(o_late), guard_of(2), "none")))
+    +st_early : S.State = H.after(H.after(st_b, del), H.on(1, ours(H.hex(msgs, 75n))))
+    +o2 : N.Step() = H.step(st_early, H.on(1, ours(H.hex(msgs, 77n))))
+    C.Check.report("the UPF's answer before Notify instead: B's row gone, and Notify still sends its release once, fresh", Bool.and(Pc.sphase_at(st_early, guard_of(2), "none"), Bool.and(one_release(2, dl_nas(1, K.Kernel.actions(o2)), o2), A.fresh(st_early, 1, o2))))
+
+def only(+bs: List<&2, B.Bytes()>) -> B.Bytes():
+  match bs:
+    case +m <> []:
+      m
+    case _:
+      []
+
+def consecutive(+b: List<&2, B.Bytes()>, +c: List<&2, B.Bytes()>) -> Bool:
+  Bool.and(Bool.and(releases(2, only(b)), releases(3, only(c))), U32.is_eq(U32.add(A.sqn(only(b)), 1), A.sqn(only(c))))
+
+# Two sessions dropped in one handover: each released once, in the order
+# dropped, under consecutive downlink COUNTs.
+def two(+msgs: List<&2, V.Vec>, +st: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +st1 : S.State = H.after(with_setting(with_setting(st, 2), 3), H.on(2, H.hex(msgs, 59n)))
+    +st2 : S.State = H.after(H.after(st1, F.TimerFired{guard_of(2)}), F.TimerFired{guard_of(3)})
+    +o : N.Step() = H.step(st2, H.on(2, H.hex(msgs, 63n)))
+    +b : List<&2, B.Bytes()> = n2_releases(2, 2, K.Kernel.actions(o))
+    +c : List<&2, B.Bytes()> = n2_releases(2, 3, K.Kernel.actions(o))
+    C.Check.report("two sessions dropped in one handover, then Handover Cancel: one release each to gNB 2, B's then C's, under consecutive downlink COUNTs, fresh", Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), N.Acts.nas(1, K.Kernel.actions(o))), 2n), Bool.and(consecutive(b, c), A.fresh(st2, 1, o))))
+
+def main() -> IO(Unit):
+  do IO<Unit>:
+    +msgs : List<&2, V.Vec> = V.Vec.items(V.Vec.field(Capture.data(), "messages"))
+    +o_ps : N.Step() = H.step(H.active(msgs), H.on(2, H.hex(msgs, 51n)))
+    +st : S.State = H.after(K.Kernel.state(o_ps), Pc.pfcp_event(Pc.with_seq(H.hex(msgs, 53n), Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o_ps))))))
+    +st1 : S.State = H.after(with_setting(st, 2), H.on(2, H.hex(msgs, 59n)))
+    C.Check.report("Handover Required with B being set up: gNB 1 asked for A alone", A.phase_is(st1, "handover"))
+    +o_b : N.Step() = H.step(st1, F.TimerFired{guard_of(2)})
+    +st_b : S.State = K.Kernel.state(o_b)
+    dropped(msgs, st_b, o_b)
+    cancelled(msgs, st_b)
+    ended(st_b)
+    notified(msgs, st_b, deleted(o_b))
+    two(msgs, st)

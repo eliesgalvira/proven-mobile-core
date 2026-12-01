@@ -309,12 +309,20 @@ def Gsm.told_then(r: N.Told(), +o: N.GOut()) -> Gsm.Item():
     case (c, acts):
       (Some{c}, N.Out.join((S.Keep{}, acts), o))
 
+# A release a UE holding no NAS context in force is owed (S.Phase.owe).
+def Gsm.owed(+key: U32, +psi: U32, t: Tell) -> N.GOut():
+  match t:
+    case Reply{sm}:
+      (S.Keep{}, [])
+    case Release{}:
+      (S.Owe{key, psi}, [])
+
 # A session given up: its UE told under the context c, when it holds one,
-# the session deleted at the UPF.
+# and owed its release otherwise; the session deleted at the UPF.
 def Gsm.give_up_in(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, t: Tell, +seq: U32, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
   match c:
     case None{}:
-      (None{}, Up.N4.deletions([(skey, s)], seq))
+      (None{}, N.Out.join(Gsm.owed(key, S.Session.psi(s), t), Up.N4.deletions([(skey, s)], seq)))
     case Some{x}:
       Gsm.told_then(Gsm.told(key, ue, x, S.Session.psi(s), t), Up.N4.deletions([(skey, s)], seq))
 
@@ -523,15 +531,35 @@ def Gsm.established(st: S.State, msg: Pf.Msg, m: Maybe<&2, Sigma<&2, &2, U32, _ 
     case Some{(skey, +s)}:
       Gsm.established_phase(st, skey, s, msg, S.Session.phase(s))
 
-# Sessions a handover released: PDU Session Release Command (#26) to the UE
-# for each, in DL NAS Transport through its new gNB, which never set them up
-# (TS 23.502 §4.3.4.2), protected in turn; with the NAS context they leave.
-def Gsm.releases(+key: U32, +assoc: U32, +stream: U32, +ran: B.Bytes(), psis: List<&2, U32>, ctx: Sec.Nas.Ctx) -> N.Told():
+# Sessions released to the UE through a gNB: PDU Session Release Command
+# (#26) for each, protected in turn, with the NAS context they leave; in a
+# PDU Session Resource Release Command where the gNB holds the session's
+# resources (all of them, or those held lists), in DL NAS Transport where it
+# holds none (TS 23.502 §4.3.4.2).
+def Gsm.release_in(+assoc: U32, +stream: U32, +key: U32, +ran: B.Bytes(), +psi: U32, held: Bool, m: B.Bytes()) -> N.Act:
+  match held:
+    case True{}:
+      N.PduRelease{assoc, stream, key, ran, psi, m}
+    case False{}:
+      N.DlNas{assoc, stream, key, ran, m}
+
+def Gsm.holds(+psi: U32, held: Maybe<&2, List<&2, U32>>) -> Bool:
+  match held:
+    case None{}:
+      True{}
+    case Some{psis}:
+      S.Owed.has(psi, psis)
+
+def Gsm.releases_held(+key: U32, +assoc: U32, +stream: U32, +ran: B.Bytes(), +held: Maybe<&2, List<&2, U32>>, psis: List<&2, U32>, ctx: Sec.Nas.Ctx) -> N.Told():
   match psis:
     case Nil{}:
       (ctx, [])
     case +p <> more:
-      N.Out.then(N.Out.seal(ctx, Sec.Ciphered{}, Gsm.release_plain(p), m => N.DlNas{assoc, stream, key, ran, m}), c => Gsm.releases(key, assoc, stream, ran, more, c))
+      N.Out.then(N.Out.seal(ctx, Sec.Ciphered{}, Gsm.release_plain(p), m => Gsm.release_in(assoc, stream, key, ran, p, Gsm.holds(p, held), m)), c => Gsm.releases_held(key, assoc, stream, ran, held, more, c))
+
+# Sessions a handover released, through its new gNB, which never set them up.
+def Gsm.releases(+key: U32, +assoc: U32, +stream: U32, +ran: B.Bytes(), psis: List<&2, U32>, ctx: Sec.Nas.Ctx) -> N.Told():
+  Gsm.releases_held(key, assoc, stream, ran, Some{[]}, psis, ctx)
 
 def Gsm.Told.ctx(r: N.Told()) -> Sec.Nas.Ctx:
   match r:
