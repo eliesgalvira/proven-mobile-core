@@ -100,9 +100,15 @@ def Ho.leg_drop(+key: U32, p: S.Phase, cause: G.Cause) -> List<&2, N.Act>:
 def Ho.by_owner(+st: S.State, +assoc: U32, +ran: B.Bytes(), +amf: B.Bytes()) -> Maybe<&2, N.Keyed()>:
   N.Ue.keyed(N.Ngap.ue_key(amf), k => N.Owner.of(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran))
 
-# The UE whose handover is pending to assoc, not its owner, with its SUPI verified.
+# The UE, owned by another association than assoc and with its SUPI
+# verified, waits on assoc (m); only such a context does a message from
+# assoc rephase (amf.takeover.authenticated).
+def Ho.waits(+ue: S.Ue, +assoc: U32, m: Maybe<&2, U32>) -> Bool:
+  Bool.and(S.Maybe.same_u32(m, Some{assoc}), Bool.and(Tb.Table.present(B.Digits(), S.Ue.supi(ue)), Bool.not(U32.is_eq(S.Ue.assoc(ue), assoc))))
+
+# The UE whose handover is pending to assoc.
 def Ho.aimed(+ue: S.Ue, +assoc: U32) -> Bool:
-  Bool.and(S.Maybe.same_u32(S.Phase.pending(S.Ue.phase(ue)), Some{assoc}), Bool.and(Tb.Table.present(B.Digits(), S.Ue.supi(ue)), Bool.not(U32.is_eq(S.Ue.assoc(ue), assoc))))
+  Ho.waits(ue, assoc, S.Phase.pending(S.Ue.phase(ue)))
 
 def Ho.pending(m: Maybe<&2, S.Ue>, +assoc: U32) -> Maybe<&2, S.Ue>:
   match m:
@@ -286,9 +292,11 @@ def Ho.expired(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +leg: S.Leg) ->
 # An association going down, or its NG Setup
 # ------------------------------------------
 # NG Setup re-initialises an association's UE contexts as its going down
-# does. A handover pending to it (Ho.aimed) ends, the UE staying with its
-# owner, which gets Handover Preparation Failure if the target never answered;
-# the target of a handover its own UE had pending is released.
+# does (TS 38.413 §8.7.1.1). A handover pending to it (Ho.aimed) ends, the UE
+# staying with its owner, which gets Handover Preparation Failure if the
+# target never answered; the target of a handover its own UE had pending is
+# released; a side a handover released on it can answer no more, so the UE
+# keeps it no longer (Ho.down_side).
 
 def Ho.lost(+k: U32, +u: S.Ue, leg: S.Leg) -> List<&2, N.Act>:
   match leg:
@@ -306,10 +314,19 @@ def Ho.down_leg(+k: U32, +u: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +leg: S.Leg, targ
     case False{} False{}:
       (S.Keep{}, [])
 
+def Ho.down_side(+k: U32, ctx: Sec.Nas.Ctx, nh: S.Nh, released: Bool) -> N.GOut():
+  match released:
+    case True{}:
+      (S.Rephase{k, S.Registered{ctx, nh, None{}}}, [])
+    case False{}:
+      (S.Keep{}, [])
+
 def Ho.down_row(+assoc: U32, +k: U32, +u: S.Ue, p: S.Phase) -> N.GOut():
   match p:
     case S.Handover{ctx, nh, source, +leg}:
       Ho.down_leg(k, u, ctx, nh, leg, Ho.aimed(u, assoc), U32.is_eq(S.Ue.assoc(u), assoc))
+    case S.Registered{ctx, nh, released}:
+      Ho.down_side(k, ctx, nh, Ho.waits(u, assoc, S.Side.assoc(released)))
     case _:
       (S.Keep{}, [])
 

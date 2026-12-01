@@ -2333,3 +2333,42 @@ law amf.handover.released_side_completes:
   for +er: {St.Phase.released(St.Ue.phase(ue), assoc, ran) == True{} : Bool}
   for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
   {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ng.Note{F.Info{}, "NGAP: UE Context Release Complete from the side a handover released"}]) : Ng.Step()}
+
+# TS 38.413 §8.7.1.1: an association going down, or its NG Setup, which
+# re-initialises its UE-related contexts as NG Reset does (this profile
+# negotiates no retention), leaves no answer from it on its way. A context
+# another association owns, with its SUPI verified, registered with the side
+# its last N2 handover released on that association, answered or not, keeps
+# its row, its NAS security context and its {NH, NCC}, and keeps no side:
+# a Handover Required may name that association again, which
+# amf.handover.responses_correlated refuses until then. A context
+# registered with a side on another association is left as it was. Keys
+# name one row each (amf.indexes.unique).
+law amf.handover.reset_released_side:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +t: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +v: GV.NGSetupRequest.View
+  for +k: U32
+  for +u: St.Ue
+  for +ctx: N.Nas.Ctx
+  for +nh: St.Nh
+  for +a: U32
+  for +r: Maybe<&2, B.Bytes()>
+  for +sp: B.Digits()
+  for +e: {St.Ues.unique(St.State.ues(st)) == True{} : Bool}
+  for +eu: {Tb.Table.get(St.Ue, k, St.State.ues(st)) == Some{u} : Maybe<&2, St.Ue>}
+  for +eo: {U32.is_eq(St.Ue.assoc(u), t) == False{} : Bool}
+  ({St.Ue.phase(u) == St.Registered{ctx, nh, Some{St.Side{t, r}}} : St.Phase} -> {St.Ue.supi(u) == Some{sp} : Maybe<&2, B.Digits()>} ->
+    {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapAssocDown{t}, entropy)))) == Some{St.Ue.with_phase(u, St.Registered{ctx, nh, None{}})} : Maybe<&2, St.Ue>}
+    & ({Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 21, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)} -> {GV.NGSetupRequest.view(ies) == Done{v} : Result<&2, &2, B.Err, GV.NGSetupRequest.View>} -> {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{t, stream, len, bytes}, entropy)))) == Some{St.Ue.with_phase(u, St.Registered{ctx, nh, None{}})} : Maybe<&2, St.Ue>}))
+  & ({St.Ue.phase(u) == St.Registered{ctx, nh, Some{St.Side{a, r}}} : St.Phase} -> {U32.is_eq(a, t) == False{} : Bool} ->
+    {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapAssocDown{t}, entropy)))) == Some{u} : Maybe<&2, St.Ue>}
+    & ({Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 21, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)} -> {GV.NGSetupRequest.view(ies) == Done{v} : Result<&2, &2, B.Err, GV.NGSetupRequest.View>} -> {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{t, stream, len, bytes}, entropy)))) == Some{u} : Maybe<&2, St.Ue>}))

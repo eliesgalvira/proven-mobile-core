@@ -4429,10 +4429,20 @@ def Lw.ho_down_leg(+st: S.State, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh
     case False{} False{}:
       {==}
 
+def Lw.ho_down_side(+st: S.State, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +b: Bool, +ec: {Lv.chain(st, k, Some{nh}) == True{} : Bool}, +more: Tb.Table(S.Ue), +w: PF.Fs.GotIf(S.Ues.unique(S.State.ues(st)), S.State.ues(st), (k, u) <> more), +epu: {S.Phase.nas(S.Ue.phase(u)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}) -> {Bool.and(Lv.okf(st, Ho.Ho.down_side(k, ctx, nh, b)), Lv.quiet(N.Out.tx(Ho.Ho.down_side(k, ctx, nh, b)))) == True{} : Bool}:
+  match b:
+    case True{}:
+      +q : S.Phase = S.Registered{ctx, nh, None{}}
+      Lw.dq(st, (S.Rephase{k, q}, []), Lv.leaf_ok(st, S.Rephase{k, q}, [], {==}, P.Bool.and_intro(Lv.chain(st, k, Some{nh}), True{}, ec, {==}), {==}, {==}, PF.Fs.row_ok(st, k, u, more, q, ctx, [], S.Ues.unique(S.State.ues(st)), {==}, w, epu, {==}, {==})), {==})
+    case False{}:
+      {==}
+
 def Lw.ho_down_row(+st: S.State, +assoc: U32, +k: U32, +u: S.Ue, +p: S.Phase, +eh: {Tb.Table.has(S.Ue, k, S.State.ues(st)) == True{} : Bool}, +ec: {Lv.chain(st, k, S.Phase.nh(p)) == True{} : Bool}, +more: Tb.Table(S.Ue), +w: PF.Fs.GotIf(S.Ues.unique(S.State.ues(st)), S.State.ues(st), (k, u) <> more), +epu: {S.Ue.phase(u) == p : S.Phase}) -> {Bool.and(Lv.okf(st, Ho.Ho.down_row(assoc, k, u, p)), Lv.quiet(N.Out.tx(Ho.Ho.down_row(assoc, k, u, p)))) == True{} : Bool}:
   match p:
     case S.Handover{+ctx, +nh, source, +leg}:
       Lw.ho_down_leg(st, k, u, ctx, nh, leg, Ho.Ho.aimed(u, assoc), U32.is_eq(S.Ue.assoc(u), assoc), eh, ec, more, w, (%Equal.sym(S.Phase, S.Ue.phase(u), S.Handover{ctx, nh, source, leg}, epu) : {S.Phase.nas(_) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}; {==}))
+    case S.Registered{+ctx, +nh, +released}:
+      Lw.ho_down_side(st, k, u, ctx, nh, Ho.Ho.waits(u, assoc, S.Side.assoc(released)), ec, more, w, (%Equal.sym(S.Phase, S.Ue.phase(u), S.Registered{ctx, nh, released}, epu) : {S.Phase.nas(_) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}; {==}))
     case S.Created{}:
       {==}
     case S.Identifying{guard}:
@@ -4442,8 +4452,6 @@ def Lw.ho_down_row(+st: S.State, +assoc: U32, +k: U32, +u: S.Ue, +p: S.Phase, +e
     case S.SecurityMode{guard, ctx, k_amf}:
       {==}
     case S.ContextSetup{guard, ctx, nh, response, complete}:
-      {==}
-    case S.Registered{ctx, nh, released}:
       {==}
     case S.Switching{guard, ctx, nh, released}:
       {==}

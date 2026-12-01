@@ -218,6 +218,13 @@ def Side.is(m: Maybe<&2, Side>, +a: U32, +r: B.Bytes()) -> Bool:
     case Some{Side{assoc, Some{ran}}}:
       Bool.and(U32.is_eq(assoc, a), B.bytes_eq(ran, r))
 
+def Side.assoc(m: Maybe<&2, Side>) -> Maybe<&2, U32>:
+  match m:
+    case Some{Side{assoc, ran}}:
+      Some{assoc}
+    case None{}:
+      None{}
+
 # Association a is a side released before it answered: an answer it sent may
 # still be on its way.
 def Side.unanswered(m: Maybe<&2, Side>, +a: U32) -> Bool:
@@ -235,7 +242,8 @@ def Side.unanswered(m: Maybe<&2, Side>, +a: U32) -> Bool:
 # handover's guard is never retried, so its phase holds no retry count. A UE
 # in N2 handover stays with its owner, the source, until the target's
 # Handover Notify; it holds the {NH, NCC} sent to the target. A registered UE keeps
-# the side its last N2 handover released until it leaves Registered. Created
+# the side its last N2 handover released until it leaves Registered or that
+# side's association is re-initialised. Created
 # is a context the InitialUEMessage has just made, before its first procedure
 # places it; no stored context is in it (amf.contexts.guarded). The SUPI a
 # SUCI de-conceals to stays in Authenticating, out of the SUPI index, until

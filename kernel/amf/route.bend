@@ -29,7 +29,8 @@ def Route.drop(st: S.State, +assoc: U32) -> N.Step():
 
 # An association's UE-related contexts re-initialised, when it goes down and
 # at its NG Setup, which does this as NG Reset does (TS 38.413 §8.7.1.1):
-# first the N2 handovers it takes part in end (Ho.Ho.down), then its UEs go.
+# first the N2 handovers it takes part in end and the sides they released on
+# it are forgotten (Ho.Ho.down), then its UEs go.
 def Route.reset(+st: S.State, +assoc: U32) -> N.Step():
   +s1 = N.Step.of(st, Ho.Ho.down(st, assoc))
   +s2 = Route.drop(N.Step.state(s1), assoc)

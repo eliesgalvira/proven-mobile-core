@@ -1794,7 +1794,7 @@ def W.ho_rephase_case(+ues: Tb.Table(S.Ue), +key: U32, +ue: S.Ue, +p: S.Phase, +
 def W.ho_found(+ues: Tb.Table(S.Ue), +key: U32, +ue: S.Ue, +assoc: U32, pr: {Tb.Table.get(S.Ue, key, ues) == Some{ue} : Maybe<&2, S.Ue>} & {Ho.Ho.aimed(ue, assoc) == True{} : Bool}) -> {Tb.Table.get(S.Ue, key, ues) == Some{ue} : Maybe<&2, S.Ue>} & {Tb.Table.present(B.Digits(), S.Ue.supi(ue)) == True{} : Bool}:
   match pr:
     case (+eg, +ea):
-      (eg, PW.Walk.aimed_supi(ue, assoc, ea))
+      (eg, PW.Walk.waits_supi(ue, assoc, S.Phase.pending(S.Ue.phase(ue)), ea))
 
 def W.ho_target_rephase(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +acts: List<&2, N.Act>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, pr: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>} & {Tb.Table.present(B.Digits(), S.Ue.supi(ue)) == True{} : Bool}, +ec: {S.Phase.secured(p) == True{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), (S.Rephase{key, p}, acts)):
   match pr:
@@ -1873,7 +1873,7 @@ def Tk.held(+u: S.Ue, m: Maybe<&2, S.Ue>) -> Bool:
 def Tk.Down(+k: U32, +u: S.Ue, +ues: Tb.Table(S.Ue)) -> Data:
   Either<&2, &2, {Tb.Table.get(S.Ue, k, ues) == Some{u} : Maybe<&2, S.Ue>}, {Tk.held(u, Tb.Table.get(S.Ue, k, ues)) == True{} : Bool}>
 
-def Tk.down_join(+k: U32, +u: S.Ue, +ues: Tb.Table(S.Ue), +a: N.GOut(), +b: N.GOut(), +h: Tk.Down(k, u, Tk.ues(N.Out.tx(b), Tk.ues(N.Out.tx(a), ues)))) -> Tk.Down(k, u, Tk.ues(N.Out.tx(N.Out.join(a, b)), ues)):
+def Tk.join_by(-D: Tb.Table(S.Ue) -> Type, +ues: Tb.Table(S.Ue), +a: N.GOut(), +b: N.GOut(), h: D(Tk.ues(N.Out.tx(b), Tk.ues(N.Out.tx(a), ues)))) -> D(Tk.ues(N.Out.tx(N.Out.join(a, b)), ues)):
   match a:
     case (ta, aa):
       match b:
@@ -1889,10 +1889,19 @@ def Tk.sp_leg(+k1: U32, +u1: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +leg: S.Leg, +t
     case False{} False{}:
       {==}
 
+def Tk.sp_side(+k1: U32, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +b: Bool, +k: U32, +w: S.Ue, +ne: {U32.is_eq(k, k1) == False{} : Bool}) -> {Tk.sp(k, w, Ho.Ho.down_side(k1, ctx, nh, b)) == True{} : Bool}:
+  match b:
+    case True{}:
+      Tk.sp_rephase(k, w, k1, S.Registered{ctx, nh, None{}}, ne)
+    case False{}:
+      {==}
+
 def Tk.sp_row(+assoc: U32, +k1: U32, +u1: S.Ue, +p: S.Phase, +k: U32, +w: S.Ue, +ne: {U32.is_eq(k, k1) == False{} : Bool}) -> {Tk.sp(k, w, Ho.Ho.down_row(assoc, k1, u1, p)) == True{} : Bool}:
   match p:
     case S.Handover{+ctx, +nh, source, +leg}:
       Tk.sp_leg(k1, u1, ctx, nh, leg, Ho.Ho.aimed(u1, assoc), U32.is_eq(S.Ue.assoc(u1), assoc), k, w, ne)
+    case S.Registered{+ctx, +nh, released}:
+      Tk.sp_side(k1, ctx, nh, Ho.Ho.waits(u1, assoc, S.Side.assoc(released)), k, w, ne)
     case S.Created{}:
       {==}
     case S.Identifying{guard}:
@@ -1902,8 +1911,6 @@ def Tk.sp_row(+assoc: U32, +k1: U32, +u1: S.Ue, +p: S.Phase, +k: U32, +w: S.Ue, 
     case S.SecurityMode{guard, ctx, k_amf}:
       {==}
     case S.ContextSetup{guard, ctx, nh, response, complete}:
-      {==}
-    case S.Registered{ctx, nh, released}:
       {==}
     case S.Switching{guard, ctx, nh, released}:
       {==}
@@ -1949,16 +1956,30 @@ def Tk.leg_self(+assoc: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +l
       +p : S.Phase = S.Registered{ctx, nh, None{}}
       +v = S.Ue.with_phase(u, p)
       sr = Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.Ues.rephase(k, p, x)), Some{v}, Rephase.self(k, p, u, x, eg))
-      Inr{(%sr : {Tk.held(u, _) == True{} : Bool}; P.Bool.and_intro(U32.is_eq(S.Ue.assoc(v), S.Ue.assoc(u)), S.Ue.secures(v, S.Ue.supi(u)), Tk.assoc_phase(u, p), W.secures_self(u, p, PW.Walk.aimed_supi(u, assoc, et), {==})))}
+      Inr{(%sr : {Tk.held(u, _) == True{} : Bool}; P.Bool.and_intro(U32.is_eq(S.Ue.assoc(v), S.Ue.assoc(u)), S.Ue.secures(v, S.Ue.supi(u)), Tk.assoc_phase(u, p), W.secures_self(u, p, PW.Walk.waits_supi(u, assoc, S.Phase.pending(S.Ue.phase(u)), et), {==})))}
     case False{} True{}:
       Inl{eg}
     case False{} False{}:
+      Inl{eg}
+
+# A side released on the association, of u's own row: forgotten, its context
+# kept Registered with its security context.
+def Tk.side_self(+assoc: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +m: Maybe<&2, U32>, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +b: Bool, +eb: {Ho.Ho.waits(u, assoc, m) == b : Bool}) -> Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.down_side(k, ctx, nh, b)), x)):
+  match b:
+    case True{}:
+      +p : S.Phase = S.Registered{ctx, nh, None{}}
+      +v = S.Ue.with_phase(u, p)
+      sr = Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.Ues.rephase(k, p, x)), Some{v}, Rephase.self(k, p, u, x, eg))
+      Inr{(%sr : {Tk.held(u, _) == True{} : Bool}; P.Bool.and_intro(U32.is_eq(S.Ue.assoc(v), S.Ue.assoc(u)), S.Ue.secures(v, S.Ue.supi(u)), Tk.assoc_phase(u, p), W.secures_self(u, p, PW.Walk.waits_supi(u, assoc, m, eb), {==})))}
+    case False{}:
       Inl{eg}
 
 def Tk.row_self(+assoc: U32, +k: U32, +u: S.Ue, +p: S.Phase, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}) -> Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.down_row(assoc, k, u, p)), x)):
   match p:
     case S.Handover{+ctx, +nh, source, +leg}:
       Tk.leg_self(assoc, k, u, ctx, nh, leg, x, eg, Ho.Ho.aimed(u, assoc), {==}, U32.is_eq(S.Ue.assoc(u), assoc))
+    case S.Registered{+ctx, +nh, +released}:
+      Tk.side_self(assoc, k, u, ctx, nh, S.Side.assoc(released), x, eg, Ho.Ho.waits(u, assoc, S.Side.assoc(released)), {==})
     case S.Created{}:
       Inl{eg}
     case S.Identifying{guard}:
@@ -1969,19 +1990,26 @@ def Tk.row_self(+assoc: U32, +k: U32, +u: S.Ue, +p: S.Phase, +x: Tb.Table(S.Ue),
       Inl{eg}
     case S.ContextSetup{guard, ctx, nh, response, complete}:
       Inl{eg}
-    case S.Registered{ctx, nh, released}:
-      Inl{eg}
     case S.Switching{guard, ctx, nh, released}:
       Inl{eg}
     case S.Releasing{guard}:
       Inl{eg}
 
-def Tk.downs_at(+assoc: U32, +k: U32, +u: S.Ue, +more: Tb.Table(S.Ue), +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +hc: {S.Ues.clear(k, u, more) == True{} : Bool}) -> Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, (k, u) <> more)), x)):
+# The sweep of a unique table's rows judged at the row under k: what its own
+# row's handling makes of it (self), kept through every other row's, which
+# spares it (spared).
+def Tk.Self(-D: Tb.Table(S.Ue) -> Type, +assoc: U32, +k: U32, +u: S.Ue) -> Type:
+  @+y:Tb.Table(S.Ue) -> {Tb.Table.get(S.Ue, k, y) == Some{u} : Maybe<&2, S.Ue>} -> D(Tk.ues(N.Out.tx(Ho.Ho.down_row(assoc, k, u, S.Ue.phase(u))), y))
+
+def Tk.Spared(-D: Tb.Table(S.Ue) -> Type, +k: U32) -> Type:
+  @+y:Tb.Table(S.Ue) -> @+tx:S.Tx -> D(y) -> (@w:S.Ue -> {Tk.spares(k, w, tx) == True{} : Bool}) -> D(Tk.ues(tx, y))
+
+def Tk.downs_at(-D: Tb.Table(S.Ue) -> Type, +assoc: U32, +k: U32, +u: S.Ue, +more: Tb.Table(S.Ue), +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +hc: {S.Ues.clear(k, u, more) == True{} : Bool}, self: Tk.Self(D, assoc, k, u), spared: Tk.Spared(D, k)) -> D(Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, (k, u) <> more)), x)):
   +a = Ho.Ho.down_row(assoc, k, u, S.Ue.phase(u))
   +b = Ho.Ho.downs(assoc, more)
-  Tk.down_join(k, u, x, a, b, Tk.down_spared(k, u, N.Out.tx(b), Tk.ues(N.Out.tx(a), x), Tk.row_self(assoc, k, u, S.Ue.phase(u), x, eg), w => Tk.sp_downs(assoc, more, k, u, w, hc)))
+  Tk.join_by(D, x, a, b, spared(Tk.ues(N.Out.tx(a), x), N.Out.tx(b), self(x, eg), w => Tk.sp_downs(assoc, more, k, u, w, hc)))
 
-def Tk.downs_if(+assoc: U32, +k1: U32, +u1: S.Ue, +more: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +b: Bool, +eb: {U32.is_eq(k1, k) == b : Bool}, +er: {Tb.Table.hit(S.Ue, u1, Tb.Table.get(S.Ue, k, more), b) == Some{u} : Maybe<&2, S.Ue>}, +un: {Bool.and(S.Ues.clear(k1, u1, more), S.Ues.unique(more)) == True{} : Bool}, ih: @y:Tb.Table(S.Ue) -> {Tb.Table.get(S.Ue, k, y) == Some{u} : Maybe<&2, S.Ue>} -> {Tb.Table.get(S.Ue, k, more) == Some{u} : Maybe<&2, S.Ue>} -> Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, more)), y))) -> Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, (k1, u1) <> more)), x)):
+def Tk.downs_if(-D: Tb.Table(S.Ue) -> Type, +assoc: U32, +k1: U32, +u1: S.Ue, +more: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +b: Bool, +eb: {U32.is_eq(k1, k) == b : Bool}, +er: {Tb.Table.hit(S.Ue, u1, Tb.Table.get(S.Ue, k, more), b) == Some{u} : Maybe<&2, S.Ue>}, +un: {Bool.and(S.Ues.clear(k1, u1, more), S.Ues.unique(more)) == True{} : Bool}, ih: @y:Tb.Table(S.Ue) -> {Tb.Table.get(S.Ue, k, y) == Some{u} : Maybe<&2, S.Ue>} -> {Tb.Table.get(S.Ue, k, more) == Some{u} : Maybe<&2, S.Ue>} -> Tk.Self(D, assoc, k, u) -> Tk.Spared(D, k) -> D(Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, more)), y)), self: Tk.Self(D, assoc, k, u), spared: Tk.Spared(D, k)) -> D(Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, (k1, u1) <> more)), x)):
   match b:
     case True{}:
       +ek = P.U32.eq_of_is_eq(k1, k, eb)
@@ -1989,20 +2017,18 @@ def Tk.downs_if(+assoc: U32, +k1: U32, +u1: S.Ue, +more: Tb.Table(S.Ue), +k: U32
       hc : {S.Ues.clear(k, u, more) == True{} : Bool} = (%ek : {S.Ues.clear(_, u, more) == True{} : Bool}; (%eu : {S.Ues.clear(k1, _, more) == True{} : Bool}; P.Bool.and_true_l(S.Ues.clear(k1, u1, more), S.Ues.unique(more), un)))
       sk = Equal.sym(U32, k1, k, ek)
       su = Equal.sym(S.Ue, u1, u, eu)
-      (%sk : Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, (_, u1) <> more)), x)); (%su : Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, (k, _) <> more)), x)); Tk.downs_at(assoc, k, u, more, x, eg, hc)))
+      (%sk : D(Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, (_, u1) <> more)), x)); (%su : D(Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, (k, _) <> more)), x)); Tk.downs_at(D, assoc, k, u, more, x, eg, hc, self, spared)))
     case False{}:
       +a = Ho.Ho.down_row(assoc, k1, u1, S.Ue.phase(u1))
       +ne = Equal.trans(Bool, U32.is_eq(k, k1), U32.is_eq(k1, k), False{}, P.U32.sym(k, k1), eb)
-      Tk.down_join(k, u, x, a, Ho.Ho.downs(assoc, more), ih(Tk.ues(N.Out.tx(a), x), Tk.spared(k, u, N.Out.tx(a), x, eg, Tk.sp_row(assoc, k1, u1, S.Ue.phase(u1), k, u, ne)), er))
+      Tk.join_by(D, x, a, Ho.Ho.downs(assoc, more), ih(Tk.ues(N.Out.tx(a), x), Tk.spared(k, u, N.Out.tx(a), x, eg, Tk.sp_row(assoc, k1, u1, S.Ue.phase(u1), k, u, ne)), er, self, spared))
 
-# Ending the handovers of a unique table's rows keeps the row under k, or
-# rephases it once.
-def Tk.downs(+assoc: U32, +rows: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +er: {Tb.Table.get(S.Ue, k, rows) == Some{u} : Maybe<&2, S.Ue>}, +un: {S.Ues.unique(rows) == True{} : Bool}) -> Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, rows)), x)):
+def Tk.downs(-D: Tb.Table(S.Ue) -> Type, +assoc: U32, +rows: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +er: {Tb.Table.get(S.Ue, k, rows) == Some{u} : Maybe<&2, S.Ue>}, +un: {S.Ues.unique(rows) == True{} : Bool}, self: Tk.Self(D, assoc, k, u), spared: Tk.Spared(D, k)) -> D(Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, rows)), x)):
   match rows:
     case Nil{}:
-      Empty.absurd(Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, [])), x)), P.Refute.none_some(S.Ue, u, er))
+      Empty.absurd(D(Tk.ues(N.Out.tx(Ho.Ho.downs(assoc, [])), x)), P.Refute.none_some(S.Ue, u, er))
     case (+k1, +u1) <> +more:
-      Tk.downs_if(assoc, k1, u1, more, k, u, x, eg, U32.is_eq(k1, k), {==}, er, un, y => ey => em => Tk.downs(assoc, more, k, u, y, ey, em, P.Bool.and_true_r(S.Ues.clear(k1, u1, more), S.Ues.unique(more), un)))
+      Tk.downs_if(D, assoc, k1, u1, more, k, u, x, eg, U32.is_eq(k1, k), {==}, er, un, y => ey => em => sf => sd => Tk.downs(D, assoc, more, k, u, y, ey, em, P.Bool.and_true_r(S.Ues.clear(k1, u1, more), S.Ues.unique(more), un), sf, sd), self, spared)
 
 def Tk.drop_held(+assoc: U32, +ues: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +m: Maybe<&2, S.Ue>, +em: {Tb.Table.get(S.Ue, k, ues) == m : Maybe<&2, S.Ue>}, +e: {Tk.held(u, m) == True{} : Bool}, +ea: {U32.is_eq(S.Ue.assoc(u), assoc) == False{} : Bool}) -> {S.Ues.secured(S.Ue.supi(u), S.Ues.sift(S.Others{assoc}, ues)) == True{} : Bool}:
   match m:
@@ -2014,14 +2040,23 @@ def Tk.drop_held(+assoc: U32, +ues: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +m: Maybe
       sa = Equal.sym(Bool, U32.is_eq(S.Ue.assoc(w), assoc), False{}, (%ew : {U32.is_eq(_, assoc) == False{} : Bool}; ea))
       W.sec_get(S.Ue.supi(u), k, w, S.Ues.sift(S.Others{assoc}, ues), Sift.get(S.Others{assoc}, k, w, ues, em, (%sa : {Bool.not(_) == True{} : Bool}; {==})), P.Bool.and_true_r(same, S.Ue.secures(w, S.Ue.supi(u)), e))
 
+# Its contexts going spare u, of another association.
+def Tk.others_get(+assoc: U32, +ues: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, ues) == Some{u} : Maybe<&2, S.Ue>}, +ea: {U32.is_eq(S.Ue.assoc(u), assoc) == False{} : Bool}) -> {Tb.Table.get(S.Ue, k, S.Ues.sift(S.Others{assoc}, ues)) == Some{u} : Maybe<&2, S.Ue>}:
+  sa = Equal.sym(Bool, U32.is_eq(S.Ue.assoc(u), assoc), False{}, ea)
+  Sift.get(S.Others{assoc}, k, u, ues, eu, (%sa : {Bool.not(_) == True{} : Bool}; {==}))
+
+def Tk.drop_get(+s: S.State, +assoc: U32, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(s)) == Some{u} : Maybe<&2, S.Ue>}, +ea: {U32.is_eq(S.Ue.assoc(u), assoc) == False{} : Bool}) -> {Tb.Table.get(S.Ue, k, S.State.ues(N.Step.state(R.Route.drop(s, assoc)))) == Some{u} : Maybe<&2, S.Ue>}:
+  match s:
+    case S.State{config, subs, assocs, +ues, sessions, pfcp_seq, next_ue, n4}:
+      Tk.others_get(assoc, ues, k, u, eu, ea)
+
 # Its contexts going spare u, of another association, or what secures it.
 def Tk.drop(+s: S.State, +assoc: U32, +as: Tb.Table(B.Bytes()), +k: U32, +u: S.Ue, +h: Tk.Down(k, u, S.State.ues(s)), +ea: {U32.is_eq(S.Ue.assoc(u), assoc) == False{} : Bool}) -> Tk.Kept(k, u, S.State.ues(S.State.with_assocs(N.Step.state(R.Route.drop(s, assoc)), as))):
   match s:
     case S.State{config, subs, assocs, +ues, sessions, pfcp_seq, next_ue, n4}:
       match h:
         case Inl{+eu}:
-          sa = Equal.sym(Bool, U32.is_eq(S.Ue.assoc(u), assoc), False{}, ea)
-          Inl{Sift.get(S.Others{assoc}, k, u, ues, eu, (%sa : {Bool.not(_) == True{} : Bool}; {==}))}
+          Inl{Tk.others_get(assoc, ues, k, u, eu, ea)}
         case Inr{+e}:
           Inr{Tk.drop_held(assoc, ues, k, u, Tb.Table.get(S.Ue, k, ues), {==}, e, ea)}
 
@@ -2029,7 +2064,7 @@ def Tk.reset(+st: S.State, +assoc: U32, +as: Tb.Table(B.Bytes()), +k: U32, +u: S
   +o = Ho.Ho.down(st, assoc)
   +s1 = N.Step.state(N.Step.of(st, o))
   se = Equal.sym(Tb.Table(S.Ue), S.State.ues(s1), Tk.ues(N.Out.tx(o), S.State.ues(st)), Tk.render(st, o))
-  Tk.drop(s1, assoc, as, k, u, (%se : Tk.Down(k, u, _); Tk.downs(assoc, S.State.ues(st), k, u, S.State.ues(st), eu, eu, un)), ea)
+  Tk.drop(s1, assoc, as, k, u, (%se : Tk.Down(k, u, _); Tk.downs(y => Tk.Down(k, u, y), assoc, S.State.ues(st), k, u, S.State.ues(st), eu, eu, un, y => ey => Tk.row_self(assoc, k, u, S.Ue.phase(u), y, ey), y => tx => h => sp => Tk.down_spared(k, u, tx, y, h, sp))), ea)
 
 def L.amf.takeover.authenticated(st, entropy, assoc, stream, len, bytes, k, u, e, eu, ea, eg):
   +x = S.State.ues(K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)))

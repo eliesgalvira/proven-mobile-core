@@ -898,10 +898,11 @@ def Hw.complete(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes()
     case True{}:
       go(key, ue, ctx, nh, source, t, r, s, ts, sp, ek, ep, eph, es)
 
-# The context a target's answer is for has its SUPI verified.
-def Walk.aimed_supi(+ue: S.Ue, +assoc: U32, +e: {Ho.Ho.aimed(ue, assoc) == True{} : Bool}) -> {Tb.Table.present(B.Digits(), S.Ue.supi(ue)) == True{} : Bool}:
+# A context that waits on an association, as the one a target's answer is
+# for, has its SUPI verified.
+def Walk.waits_supi(+ue: S.Ue, +assoc: U32, +m: Maybe<&2, U32>, +e: {Ho.Ho.waits(ue, assoc, m) == True{} : Bool}) -> {Tb.Table.present(B.Digits(), S.Ue.supi(ue)) == True{} : Bool}:
   +rest = Bool.and(Tb.Table.present(B.Digits(), S.Ue.supi(ue)), Bool.not(U32.is_eq(S.Ue.assoc(ue), assoc)))
-  P.Bool.and_true_l(Tb.Table.present(B.Digits(), S.Ue.supi(ue)), Bool.not(U32.is_eq(S.Ue.assoc(ue), assoc)), P.Bool.and_true_r(S.Maybe.same_u32(S.Phase.pending(S.Ue.phase(ue)), Some{assoc}), rest, e))
+  P.Bool.and_true_l(Tb.Table.present(B.Digits(), S.Ue.supi(ue)), Bool.not(U32.is_eq(S.Ue.assoc(ue), assoc)), P.Bool.and_true_r(S.Maybe.same_u32(m, Some{assoc}), rest, e))
 
 def Walk.first(-A: Type, -B: Type, pr: A & B) -> A:
   match pr:
@@ -917,7 +918,7 @@ def Hw.notify_supi(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Byte
   match supi:
     case None{}:
       ea = Walk.second({Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, {Ho.Ho.aimed(ue, assoc) == True{} : Bool}, Walk.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc, ue, ep))
-      en : {Tb.Table.present(B.Digits(), None{}) == True{} : Bool} = (%es : {Tb.Table.present(B.Digits(), _) == True{} : Bool}; Walk.aimed_supi(ue, assoc, ea))
+      en : {Tb.Table.present(B.Digits(), None{}) == True{} : Bool} = (%es : {Tb.Table.present(B.Digits(), _) == True{} : Bool}; Walk.waits_supi(ue, assoc, S.Phase.pending(S.Ue.phase(ue)), ea))
       Empty.absurd(Q(Ho.Ho.complete(st, assoc, key, ue, ctx, nh, r, s, ts, Bool.and(B.bytes_eq(r, ran), S.Ues.ran_free(key, assoc, r, S.State.ues(st))))), P.Refute.bool(en))
     case Some{+sp}:
       Hw.complete(Q, st, assoc, amf, ran, key, ue, ctx, nh, source, t, r, s, ts, sp, Bool.and(B.bytes_eq(r, ran), S.Ues.ran_free(key, assoc, r, S.State.ues(st))), ek, ep, eph, es, none, go)

@@ -1529,3 +1529,84 @@ def L.amf.handover.notify_releases(st, entropy, assoc, stream, len, bytes, crit,
   +T = N.Step.of(st, Ho.Ho.complete(st, assoc, k, ue, ctx, nh, ran, s, ts, True{}))
   +e = PW.Rt.view(V.HandoverNotify.View, x => {x == T : N.Step()}, st, entropy, assoc, stream, len, bytes, 0, 11, crit, value, ies, c, i => V.HandoverNotify.view(i), r => Ho.Ho.notify_of_view(st, assoc, r), Done{V.HandoverNotify.View{amf, ran, uli}}, ep, ei, {==}, eup, {==}, ev, Hn.found(st, assoc, amf, ran, uli, k, ue, ctx, nh, source, s, ts, sp, eid, eg, eph, es, eo, ef))
   (Hn.at(st, assoc, k, ue, ctx, nh, ran, s, ts, K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), e), e)
+
+# amf.handover.reset_released_side
+# --------------------------------
+# An association's reset walks every row once (Ho.Ho.downs): the row under k
+# comes out as its own row's handling makes it (Ho.Ho.down_side), every other
+# row's sparing it; its owner is another association, so the association's
+# contexts going spare it too, and NG Setup then changes only the
+# associations set up.
+
+def Rs.waits(+u: S.Ue, +t: U32, +sp: B.Digits(), +es: {S.Ue.supi(u) == Some{sp} : Maybe<&2, B.Digits()>}, +eo: {U32.is_eq(S.Ue.assoc(u), t) == False{} : Bool}) -> {Ho.Ho.waits(u, t, Some{t}) == True{} : Bool}:
+  +rest = Bool.and(Tb.Table.present(B.Digits(), S.Ue.supi(u)), Bool.not(U32.is_eq(S.Ue.assoc(u), t)))
+  ss = Equal.sym(Maybe<&2, B.Digits()>, S.Ue.supi(u), Some{sp}, es)
+  so = Equal.sym(Bool, U32.is_eq(S.Ue.assoc(u), t), False{}, eo)
+  P.Bool.and_intro(S.Maybe.same_u32(Some{t}, Some{t}), rest, P.U32.is_eq_refl(t), P.Bool.and_intro(Tb.Table.present(B.Digits(), S.Ue.supi(u)), Bool.not(U32.is_eq(S.Ue.assoc(u), t)), (%ss : {Tb.Table.present(B.Digits(), _) == True{} : Bool}; {==}), (%so : {Bool.not(_) == True{} : Bool}; {==})))
+
+def Rs.waits_not(+u: S.Ue, +t: U32, +a: U32, +ea: {U32.is_eq(a, t) == False{} : Bool}) -> {Ho.Ho.waits(u, t, Some{a}) == False{} : Bool}:
+  sa = Equal.sym(Bool, U32.is_eq(a, t), False{}, ea)
+  (%sa : {Bool.and(_, Bool.and(Tb.Table.present(B.Digits(), S.Ue.supi(u)), Bool.not(U32.is_eq(S.Ue.assoc(u), t)))) == False{} : Bool}; {==})
+
+def Rs.forget(+k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +b: Bool, +eb: {b == True{} : Bool}, +y: Tb.Table(S.Ue), +ey: {Tb.Table.get(S.Ue, k, y) == Some{u} : Maybe<&2, S.Ue>}) -> {Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Ho.Ho.down_side(k, ctx, nh, b)), y)) == Some{S.Ue.with_phase(u, S.Registered{ctx, nh, None{}})} : Maybe<&2, S.Ue>}:
+  match b:
+    case True{}:
+      PT.Rephase.self(k, S.Registered{ctx, nh, None{}}, u, y, ey)
+    case False{}:
+      Empty.absurd({Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Ho.Ho.down_side(k, ctx, nh, False{})), y)) == Some{S.Ue.with_phase(u, S.Registered{ctx, nh, None{}})} : Maybe<&2, S.Ue>}, P.Refute.bool(eb))
+
+def Rs.keep(+k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +b: Bool, +eb: {b == False{} : Bool}, +y: Tb.Table(S.Ue), +ey: {Tb.Table.get(S.Ue, k, y) == Some{u} : Maybe<&2, S.Ue>}) -> {Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Ho.Ho.down_side(k, ctx, nh, b)), y)) == Some{u} : Maybe<&2, S.Ue>}:
+  match b:
+    case True{}:
+      Empty.absurd({Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Ho.Ho.down_side(k, ctx, nh, True{})), y)) == Some{u} : Maybe<&2, S.Ue>}, P.Refute.true_false(eb))
+    case False{}:
+      ey
+
+# The row under k after its own row's handling, u registered with side m.
+def Rs.self(+t: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +m: Maybe<&2, S.Side>, +eph: {S.Ue.phase(u) == S.Registered{ctx, nh, m} : S.Phase}, +w: S.Ue, +y: Tb.Table(S.Ue), +own: {Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Ho.Ho.down_side(k, ctx, nh, Ho.Ho.waits(u, t, S.Side.assoc(m)))), y)) == Some{w} : Maybe<&2, S.Ue>}) -> {Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Ho.Ho.down_row(t, k, u, S.Ue.phase(u))), y)) == Some{w} : Maybe<&2, S.Ue>}:
+  sp = Equal.sym(S.Phase, S.Ue.phase(u), S.Registered{ctx, nh, m}, eph)
+  (%sp : {Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Ho.Ho.down_row(t, k, u, _)), y)) == Some{w} : Maybe<&2, S.Ue>}; own)
+
+def Rs.assoc_phase(+u: S.Ue, +p: S.Phase, +t: U32, +eo: {U32.is_eq(S.Ue.assoc(u), t) == False{} : Bool}) -> {U32.is_eq(S.Ue.assoc(S.Ue.with_phase(u, p)), t) == False{} : Bool}:
+  match u:
+    case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
+      eo
+
+def Rs.assocs_ues(+x: S.State, +as: Tb.Table(B.Bytes())) -> {S.State.ues(S.State.with_assocs(x, as)) == S.State.ues(x) : Tb.Table(S.Ue)}:
+  match x:
+    case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      {==}
+
+# The row under k after t's reset, when its own row's handling makes it w.
+def Rs.reset(+st: S.State, +t: U32, +k: U32, +u: S.Ue, +w: S.Ue, +e: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +eo: {U32.is_eq(S.Ue.assoc(w), t) == False{} : Bool}, self: PT.Tk.Self(y => {Tb.Table.get(S.Ue, k, y) == Some{w} : Maybe<&2, S.Ue>}, t, k, u)) -> {Tb.Table.get(S.Ue, k, S.State.ues(N.Step.state(R.Route.reset(st, t)))) == Some{w} : Maybe<&2, S.Ue>}:
+  +o = Ho.Ho.down(st, t)
+  +s1 = N.Step.state(N.Step.of(st, o))
+  se = Equal.sym(Tb.Table(S.Ue), S.State.ues(s1), PT.Tk.ues(N.Out.tx(o), S.State.ues(st)), PT.Tk.render(st, o))
+  PT.Tk.drop_get(s1, t, k, w, (%se : {Tb.Table.get(S.Ue, k, _) == Some{w} : Maybe<&2, S.Ue>}; PT.Tk.downs(y => {Tb.Table.get(S.Ue, k, y) == Some{w} : Maybe<&2, S.Ue>}, t, S.State.ues(st), k, u, S.State.ues(st), eu, eu, e, self, y => tx => h => sp => PT.Tk.spared(k, w, tx, y, h, sp(w)))), eo)
+
+def Rs.forgotten(+st: S.State, +t: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +r: Maybe<&2, B.Bytes()>, +sp: B.Digits(), +e: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +eo: {U32.is_eq(S.Ue.assoc(u), t) == False{} : Bool}, +eph: {S.Ue.phase(u) == S.Registered{ctx, nh, Some{S.Side{t, r}}} : S.Phase}, +es: {S.Ue.supi(u) == Some{sp} : Maybe<&2, B.Digits()>}) -> {Tb.Table.get(S.Ue, k, S.State.ues(N.Step.state(R.Route.reset(st, t)))) == Some{S.Ue.with_phase(u, S.Registered{ctx, nh, None{}})} : Maybe<&2, S.Ue>}:
+  +w = S.Ue.with_phase(u, S.Registered{ctx, nh, None{}})
+  Rs.reset(st, t, k, u, w, e, eu, Rs.assoc_phase(u, S.Registered{ctx, nh, None{}}, t, eo), y => ey => Rs.self(t, k, u, ctx, nh, Some{S.Side{t, r}}, eph, w, y, Rs.forget(k, u, ctx, nh, Ho.Ho.waits(u, t, Some{t}), Rs.waits(u, t, sp, es, eo), y, ey)))
+
+def Rs.kept(+st: S.State, +t: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +a: U32, +r: Maybe<&2, B.Bytes()>, +e: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +eo: {U32.is_eq(S.Ue.assoc(u), t) == False{} : Bool}, +eph: {S.Ue.phase(u) == S.Registered{ctx, nh, Some{S.Side{a, r}}} : S.Phase}, +ea: {U32.is_eq(a, t) == False{} : Bool}) -> {Tb.Table.get(S.Ue, k, S.State.ues(N.Step.state(R.Route.reset(st, t)))) == Some{u} : Maybe<&2, S.Ue>}:
+  Rs.reset(st, t, k, u, u, e, eu, eo, y => ey => Rs.self(t, k, u, ctx, nh, Some{S.Side{a, r}}, eph, u, y, Rs.keep(k, u, ctx, nh, Ho.Ho.waits(u, t, Some{a}), Rs.waits_not(u, t, a, ea), y, ey)))
+
+# NG Setup from t whose view decodes: its contexts re-initialised, then only
+# the associations set up change.
+def Rs.setup(+st: S.State, +entropy: B.Bytes(), +t: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +v: V.NGSetupRequest.View, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 21, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +ev: {V.NGSetupRequest.view(ies) == Done{v} : Result<&2, &2, B.Err, V.NGSetupRequest.View>}) -> {S.State.ues(K.Kernel.state(K.Kernel.step(st, F.NgapData{t, stream, len, bytes}, entropy))) == S.State.ues(N.Step.state(R.Route.reset(st, t))) : Tb.Table(S.Ue)}:
+  +x = N.Step.state(R.Route.reset(st, t))
+  sep = Equal.sym(Result<&2, &2, B.Err, Fr.Pdu>, Fr.Pdu.read(bytes), Done{Fr.Pdu{0, 21, crit, value}}, ep)
+  %sep : {S.State.ues(K.Kernel.state(R.Route.of_pdu(st, t, stream, entropy, _))) == S.State.ues(x) : Tb.Table(S.Ue)}
+  sei = Equal.sym(Ap.Rd(List<&2, Fr.Ie>), Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}), Done{(ies, c)}, ei)
+  %sei : {S.State.ues(K.Kernel.state(R.Route.of_ies(st, t, stream, U32.to_nat(0), U32.to_nat(21), entropy, _))) == S.State.ues(x) : Tb.Table(S.Ue)}
+  sev = Equal.sym(Result<&2, &2, B.Err, V.NGSetupRequest.View>, V.NGSetupRequest.view(ies), Done{v}, ev)
+  %sev : {S.State.ues(K.Kernel.state(R.Route.setup(st, t, _))) == S.State.ues(x) : Tb.Table(S.Ue)}
+  Rs.assocs_ues(x, S.Assocs.set(t, N.NgSetup.node(v), S.State.assocs(x), N.NgSetup.supported_view(S.State.config(st), v)))
+
+def Rs.at_setup(+st: S.State, +entropy: B.Bytes(), +t: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +v: V.NGSetupRequest.View, +k: U32, +w: S.Ue, +h: {Tb.Table.get(S.Ue, k, S.State.ues(N.Step.state(R.Route.reset(st, t)))) == Some{w} : Maybe<&2, S.Ue>}, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 21, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +ev: {V.NGSetupRequest.view(ies) == Done{v} : Result<&2, &2, B.Err, V.NGSetupRequest.View>}) -> {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(K.Kernel.step(st, F.NgapData{t, stream, len, bytes}, entropy)))) == Some{w} : Maybe<&2, S.Ue>}:
+  sr = Equal.sym(Tb.Table(S.Ue), S.State.ues(K.Kernel.state(K.Kernel.step(st, F.NgapData{t, stream, len, bytes}, entropy))), S.State.ues(N.Step.state(R.Route.reset(st, t))), Rs.setup(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, ep, ei, ev))
+  (%sr : {Tb.Table.get(S.Ue, k, _) == Some{w} : Maybe<&2, S.Ue>}; h)
+
+def L.amf.handover.reset_released_side(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, k, u, ctx, nh, a, r, sp, e, eu, eo):
+  +w = S.Ue.with_phase(u, S.Registered{ctx, nh, None{}})
+  (+eph => +es => (Rs.forgotten(st, t, k, u, ctx, nh, r, sp, e, eu, eo, eph, es), ep => ei => ev => Rs.at_setup(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, k, w, Rs.forgotten(st, t, k, u, ctx, nh, r, sp, e, eu, eo, eph, es), ep, ei, ev)), +eph => +ea => (Rs.kept(st, t, k, u, ctx, nh, a, r, e, eu, eo, eph, ea), ep => ei => ev => Rs.at_setup(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, k, u, Rs.kept(st, t, k, u, ctx, nh, a, r, e, eu, eo, eph, ea), ep, ei, ev)))

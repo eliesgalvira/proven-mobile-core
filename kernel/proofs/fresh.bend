@@ -1607,10 +1607,19 @@ def Fs.down_leg_mute(+k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +leg: S.Le
     case False{} False{}:
       {==}
 
+def Fs.down_side_mute(+k: U32, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +b: Bool) -> {Fs.amute(N.Out.acts(Ho.Ho.down_side(k, ctx, nh, b))) == True{} : Bool}:
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
 def Fs.down_row_mute(+assoc: U32, +k: U32, +u: S.Ue, +p: S.Phase) -> {Fs.amute(N.Out.acts(Ho.Ho.down_row(assoc, k, u, p))) == True{} : Bool}:
   match p:
     case S.Handover{+ctx, +nh, source, +leg}:
       Fs.down_leg_mute(k, u, ctx, nh, leg, Ho.Ho.aimed(u, assoc), U32.is_eq(S.Ue.assoc(u), assoc))
+    case S.Registered{+ctx, +nh, released}:
+      Fs.down_side_mute(k, ctx, nh, Ho.Ho.waits(u, assoc, S.Side.assoc(released)))
     case S.Created{}:
       {==}
     case S.Identifying{guard}:
@@ -1620,8 +1629,6 @@ def Fs.down_row_mute(+assoc: U32, +k: U32, +u: S.Ue, +p: S.Phase) -> {Fs.amute(N
     case S.SecurityMode{guard, ctx, k_amf}:
       {==}
     case S.ContextSetup{guard, ctx, nh, response, complete}:
-      {==}
-    case S.Registered{ctx, nh, released}:
       {==}
     case S.Switching{guard, ctx, nh, released}:
       {==}
