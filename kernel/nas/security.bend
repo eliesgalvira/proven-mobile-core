@@ -68,22 +68,24 @@ def Nas.Count.value(c: Nas.Count) -> U32:
     case Count{overflow, sqn}:
       U32.or(U32.shln(overflow, 8n), sqn)
 
-def Nas.Count.carry(overflow: U32, wrapped: Bool) -> U32:
-  match wrapped:
-    case True{}:
-      U32.inc(overflow)
-    case False{}:
-      overflow
-
 def Nas.Count.same(a: Nas.Count, b: Nas.Count) -> Bool:
   match a b:
     case Count{o1, s1} Count{o2, s2}:
       Bool.and(U32.is_eq(o1, o2), U32.is_eq(s1, s2))
 
+def Nas.Count.step(overflow: U32, sqn: U32, last: Bool) -> Nas.Count:
+  match last:
+    case True{}:
+      Count{U32.inc(overflow), 0}
+    case False{}:
+      Count{overflow, U32.inc(sqn)}
+
+# The COUNT after c: the next sequence number, or after 255 the next overflow
+# with sequence number 0. Only a COUNT with room is moved on (Out.seal).
 def Nas.Count.next(c: Nas.Count) -> Nas.Count:
   match c:
     case Count{overflow, +sqn}:
-      Count{Nas.Count.carry(overflow, U32.is_eq(sqn, 255)), U32.and(255, U32.inc(sqn))}
+      Nas.Count.step(overflow, sqn, U32.is_eq(sqn, 255))
 
 # A COUNT inside the 24 bits: its 32-bit value is its zero extension.
 def Nas.Count.valid(c: Nas.Count) -> Bool:
@@ -346,13 +348,6 @@ def Nas.estimate.step(+overflow: U32, +sqn: U32, greater: Bool, same: Bool, room
             case False{}:
               Fail{B.Unsupported{sqn}}
 
-def Nas.Count.ul_valid(ul: Maybe<&2, Nas.Count>) -> Bool:
-  match ul:
-    case None{}:
-      True{}
-    case Some{c}:
-      Nas.Count.valid(c)
-
 def Nas.estimate.of(ul: Maybe<&2, Nas.Count>, +sqn: U32) -> Result<&2, &2, B.Err, Nas.Count>:
   match ul:
     case None{}:
@@ -360,20 +355,26 @@ def Nas.estimate.of(ul: Maybe<&2, Nas.Count>, +sqn: U32) -> Result<&2, &2, B.Err
     case Some{Count{+overflow, +last}}:
       Nas.estimate.step(overflow, sqn, U32.is_lt(last, sqn), U32.is_eq(last, sqn), U32.is_lt(overflow, 65535))
 
-def Nas.estimate.in(+sqn: U32, ul: Maybe<&2, Nas.Count>, ok: Bool) -> Result<&2, &2, B.Err, Nas.Count>:
+def Nas.estimate.in(+c: Nas.Count, ok: Bool) -> Result<&2, &2, B.Err, Nas.Count>:
   match ok:
     case True{}:
-      Nas.estimate.of(ul, sqn)
+      Done{c}
     case False{}:
-      Fail{B.Invalid{sqn}}
+      Fail{B.Invalid{Nas.Count.sqn(c)}}
+
+def Nas.estimate.valid(r: Result<&2, &2, B.Err, Nas.Count>) -> Result<&2, &2, B.Err, Nas.Count>:
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{+c}:
+      Nas.estimate.in(c, Nas.Count.valid(c))
 
 # TS 24.501 §4.4.3.1: the uplink COUNT of a received sequence number. A
 # repeated sequence number is a replay; a smaller one wraps into the next
-# overflow, unless the overflow counter is exhausted; the COUNT never leaves
-# the 24 bits (Nas.Count.valid), whatever the last one stored.
-def Nas.estimate(+ul: Maybe<&2, Nas.Count>, +sqn: U32) -> Result<&2, &2, B.Err, Nas.Count>:
-  Nas.estimate.in(sqn, ul, Bool.and(U32.is_lt(sqn, 256), Nas.Count.ul_valid(ul)))
-
+# overflow, unless the overflow counter is exhausted; a COUNT outside the 24
+# bits (Nas.Count.valid) is never taken, whatever the last one stored.
+def Nas.estimate(ul: Maybe<&2, Nas.Count>, +sqn: U32) -> Result<&2, &2, B.Err, Nas.Count>:
+  Nas.estimate.valid(Nas.estimate.of(ul, sqn))
 
 type Nas.Unprotected is Data:
   Unprotected{prot: Nas.Protection, plain: B.Bytes(), count: Nas.Count, ctx: Nas.Ctx}

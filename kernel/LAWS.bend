@@ -331,6 +331,39 @@ law nas_sec.count_monotonic:
   {N.Nas.Count.advanced(last, N.Nas.Unprotected.count(u)) == True{} : Bool}
   & {U32.is_eq(N.Nas.Count.sqn(last), N.Nas.Count.sqn(N.Nas.Unprotected.count(u))) == False{} : Bool}
 
+# TS 24.501 §4.4.3.1, TS 33.501 §6.4.3.1: a NAS COUNT is 24 bits, a 16-bit
+# overflow counter and an 8-bit sequence number, and its 32-bit input to
+# 128-NIA2 and 128-NEA2 is its zero extension (Nas.Count.value: 0x00 ||
+# overflow || sqn). A message is sealed only at a COUNT with room
+# (Nas.Count.room: inside the 24 bits and short of the last, 2^24 - 1;
+# nas_sec.downlink_fresh's run asks it of every message), and the COUNT
+# after one with room is advanced over it, the same overflow with a larger
+# sequence number or the next overflow, so it never wraps: together with
+# nas_sec.downlink_fresh, under one NAS security context no downlink COUNT is
+# used twice, across steps as well as within one, and none outside the 24
+# bits. The old successor took the last COUNT, overflow 65535 and sequence
+# number 255, to 0x01000000, outside them. The uplink estimate never takes a
+# COUNT outside them either. Under one K_AMF across contexts the same holds
+# only given that a new activation never reuses retired key material: each
+# context's keys come from a fresh 5G-AKA run (RAND, an advancing SQN), which
+# no law here can state without an assumption about entropy (TS 33.501
+# §6.1.3.2.0). The kernel definitions named are pinned by their unfoldings.
+law nas_sec.downlink_count_never_reused:
+  for +o: U32
+  for +s: U32
+  for +ctx: N.Nas.Ctx
+  for +msg: B.Bytes()
+  for +u: N.Nas.Unprotected
+  {N.Nas.Count.room(N.Count{o, s}) == Bool.and(U32.is_lt(s, 256), Bool.or(U32.is_lt(o, 65535), Bool.and(U32.is_eq(o, 65535), U32.is_lt(s, 255)))) : Bool}
+  & {N.Nas.Count.valid(N.Count{o, s}) == Bool.and(U32.is_lt(o, 65536), U32.is_lt(s, 256)) : Bool}
+  & {N.Nas.Count.value(N.Count{o, s}) == U32.or(U32.shln(o, 8n), s) : U32}
+  & ({N.Nas.Count.room(N.Count{o, s}) == True{} : Bool} -> {N.Nas.Count.advanced(N.Count{o, s}, N.Nas.Count.next(N.Count{o, s})) == True{} : Bool})
+  & ({U32.is_eq(s, 255) == True{} : Bool} -> {N.Nas.Count.next(N.Count{o, s}) == N.Count{U32.inc(o), 0} : N.Nas.Count})
+  & ({U32.is_eq(s, 255) == False{} : Bool} -> {N.Nas.Count.next(N.Count{o, s}) == N.Count{o, U32.inc(s)} : N.Nas.Count})
+  & {N.Nas.Count.room(N.Count{65535, 255}) == False{} : Bool}
+  & {N.Nas.Count.value(N.Nas.Count.next(N.Count{65535, 255})) == 16777216 : U32}
+  & ({N.Nas.unprotect(ctx, msg) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>} -> {N.Nas.Count.valid(N.Nas.Unprotected.count(u)) == True{} : Bool})
+
 # TS 24.501 §4.4.3.1, TS 33.501 §6.4.3: a 5G NAS security context keeps one
 # downlink NAS COUNT, which the AMF increases by one after each new or
 # retransmitted security protected message, so no two downlink messages under

@@ -321,19 +321,49 @@ def Nas.est_spec(+keys: N.Nas.Keys, +dl: N.Nas.Count, +msg: B.Bytes(), +u: N.Nas
             case False{}:
               Empty.absurd(Nas.Mono(N.Count{o, ls}, N.Nas.Unprotected.count(u)), P.Refute.fail_done(B.Err, N.Nas.Unprotected, B.Unsupported{sqn}, u, e))
 
-def Nas.in_spec(+keys: N.Nas.Keys, +dl: N.Nas.Count, +msg: B.Bytes(), +u: N.Nas.Unprotected, +o: U32, +ls: U32, +sqn: U32, ok: Bool, e: {N.Nas.u_count(keys, dl, msg, N.Nas.estimate.in(sqn, Some{N.Count{o, ls}}, ok)) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}) -> Nas.Mono(N.Count{o, ls}, N.Nas.Unprotected.count(u)):
+def Nas.pl(-A: Type, -B: Type, pr: A & B) -> A:
+  match pr:
+    case (a, b):
+      a
+
+def Nas.pr(-A: Type, -B: Type, pr: A & B) -> B:
+  match pr:
+    case (a, b):
+      b
+
+# The estimate's COUNT outside the 24 bits is never taken: what is taken is
+# what the estimate before that check gave.
+def Nas.in_ok(+keys: N.Nas.Keys, +dl: N.Nas.Count, +msg: B.Bytes(), +u: N.Nas.Unprotected, +c: N.Nas.Count, ok: Bool, e: {N.Nas.u_count(keys, dl, msg, N.Nas.estimate.in(c, ok)) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}) -> {N.Nas.u_count(keys, dl, msg, Done{c}) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>} & {ok == True{} : Bool}:
   match ok:
     case True{}:
-      Nas.est_spec(keys, dl, msg, u, o, ls, sqn, U32.is_lt(ls, sqn), U32.is_eq(ls, sqn), U32.is_lt(o, 65535), {==}, {==}, {==}, e)
+      (e, {==})
     case False{}:
-      Empty.absurd(Nas.Mono(N.Count{o, ls}, N.Nas.Unprotected.count(u)), P.Refute.fail_done(B.Err, N.Nas.Unprotected, B.Invalid{sqn}, u, e))
+      Empty.absurd({N.Nas.u_count(keys, dl, msg, Done{c}) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>} & {False{} == True{} : Bool}, P.Refute.fail_done(B.Err, N.Nas.Unprotected, B.Invalid{N.Nas.Count.sqn(c)}, u, e))
+
+def Nas.unvalid(+keys: N.Nas.Keys, +dl: N.Nas.Count, +msg: B.Bytes(), +u: N.Nas.Unprotected, r: Result<&2, &2, B.Err, N.Nas.Count>, e: {N.Nas.u_count(keys, dl, msg, N.Nas.estimate.valid(r)) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}) -> {N.Nas.u_count(keys, dl, msg, r) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}:
+  match r:
+    case Fail{err}:
+      Empty.absurd({N.Nas.u_count(keys, dl, msg, Fail{err}) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}, P.Refute.fail_done(B.Err, N.Nas.Unprotected, err, u, e))
+    case Done{+c}:
+      Nas.pl({N.Nas.u_count(keys, dl, msg, Done{c}) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}, {N.Nas.Count.valid(c) == True{} : Bool}, Nas.in_ok(keys, dl, msg, u, c, N.Nas.Count.valid(c), e))
+
+# What the estimate takes is inside the 24 bits.
+def Nas.valid_of(+keys: N.Nas.Keys, +dl: N.Nas.Count, +msg: B.Bytes(), +u: N.Nas.Unprotected, r: Result<&2, &2, B.Err, N.Nas.Count>, +e: {N.Nas.u_count(keys, dl, msg, N.Nas.estimate.valid(r)) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}) -> {N.Nas.Count.valid(N.Nas.Unprotected.count(u)) == True{} : Bool}:
+  match r:
+    case Fail{err}:
+      Empty.absurd({N.Nas.Count.valid(N.Nas.Unprotected.count(u)) == True{} : Bool}, P.Refute.fail_done(B.Err, N.Nas.Unprotected, err, u, e))
+    case Done{+c}:
+      +eu = Nas.pl({N.Nas.u_count(keys, dl, msg, Done{c}) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}, {N.Nas.Count.valid(c) == True{} : Bool}, Nas.in_ok(keys, dl, msg, u, c, N.Nas.Count.valid(c), e))
+      +ev = Nas.pr({N.Nas.u_count(keys, dl, msg, Done{c}) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}, {N.Nas.Count.valid(c) == True{} : Bool}, Nas.in_ok(keys, dl, msg, u, c, N.Nas.Count.valid(c), e))
+      +eq = Nas.open_spec(keys, dl, c, u, N.Nas.open(keys, N.Nas.uplink(), c, msg), eu)
+      (%Equal.sym(N.Nas.Count, N.Nas.Unprotected.count(u), c, eq) : {N.Nas.Count.valid(_) == True{} : Bool}; ev)
 
 def Nas.sqn_spec(+keys: N.Nas.Keys, +dl: N.Nas.Count, +o: U32, +ls: U32, +msg: B.Bytes(), +u: N.Nas.Unprotected, r: B.Read(U32), e: {N.Nas.u_sqn(N.Ctx{keys, dl, Some{N.Count{o, ls}}}, msg, r) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}) -> Nas.Mono(N.Count{o, ls}, N.Nas.Unprotected.count(u)):
   match r:
     case Fail{err}:
       Empty.absurd(Nas.Mono(N.Count{o, ls}, N.Nas.Unprotected.count(u)), P.Refute.fail_done(B.Err, N.Nas.Unprotected, err, u, e))
     case Done{(+sqn, rest)}:
-      Nas.in_spec(keys, dl, msg, u, o, ls, sqn, Bool.and(U32.is_lt(sqn, 256), N.Nas.Count.valid(N.Count{o, ls})), e)
+      Nas.est_spec(keys, dl, msg, u, o, ls, sqn, U32.is_lt(ls, sqn), U32.is_eq(ls, sqn), U32.is_lt(o, 65535), {==}, {==}, {==}, Nas.unvalid(keys, dl, msg, u, N.Nas.estimate.step(o, sqn, U32.is_lt(ls, sqn), U32.is_eq(ls, sqn), U32.is_lt(o, 65535)), e))
 
 def Nas.ul_last(+keys: N.Nas.Keys, +dl: N.Nas.Count, l: N.Nas.Count, +msg: B.Bytes(), +u: N.Nas.Unprotected, e: {N.Nas.unprotect(N.Ctx{keys, dl, Some{l}}, msg) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}) -> Nas.Mono(l, N.Nas.Unprotected.count(u)):
   match l:
@@ -353,3 +383,83 @@ def L.nas_sec.count_monotonic(ctx, msg, u, last, e, s):
   match ctx:
     case N.Ctx{keys, dl, ul}:
       Nas.ul_spec(keys, dl, ul, msg, u, last, e, s)
+
+# nas_sec.downlink_count_never_reused
+# -----------------------------------
+
+def Nas.cmp_lt(r: Cmp, h: {Cmp.is_lt(r) == True{} : Bool}) -> {r == LT{} : Cmp}:
+  match r:
+    case LT{}:
+      {==}
+    case EQ{}:
+      Empty.absurd({EQ{} == LT{} : Cmp}, P.Refute.bool(h))
+    case GT{}:
+      Empty.absurd({GT{} == LT{} : Cmp}, P.Refute.bool(h))
+
+# A word whose low bit is set is below another only if its higher bits are.
+def Nas.fin_set_lt(+yb: Bool, r: Cmp, h: {Cmp.is_lt(Word.cmp.fin(True{}, yb, r)) == True{} : Bool}) -> {Cmp.is_lt(r) == True{} : Bool}:
+  match yb r:
+    case _ LT{}:
+      {==}
+    case True{} EQ{}:
+      Empty.absurd({Cmp.is_lt(EQ{}) == True{} : Bool}, P.Refute.bool(h))
+    case False{} EQ{}:
+      Empty.absurd({Cmp.is_lt(EQ{}) == True{} : Bool}, P.Refute.bool(h))
+    case _ GT{}:
+      Empty.absurd({Cmp.is_lt(GT{}) == True{} : Bool}, P.Refute.bool(h))
+
+# A word below another is below its successor: it is not the last word.
+def Nas.lt_inc_word(+n: Nat, w: Word(n), y: Word(n), h: {Cmp.is_lt(Word.cmp(n, w, y)) == True{} : Bool}) -> {Cmp.is_lt(Word.cmp(n, w, Word.inc(n, w))) == True{} : Bool}:
+  match n:
+    case 0n:
+      Empty.absurd({Cmp.is_lt(Word.cmp(0n, w, Word.inc(0n, w))) == True{} : Bool}, P.Refute.bool(h))
+    case 1n+p:
+      match w y:
+        case WCon{False{}, +wt} WCon{yb, yt}:
+          (%Equal.sym(Cmp, Word.cmp(p, wt, wt), EQ{}, P.Word.cmp_refl(p, wt)) : {Cmp.is_lt(Word.cmp.fin(False{}, True{}, _)) == True{} : Bool}; {==})
+        case WCon{True{}, +wt} WCon{+yb, +yt}:
+          +ih = Nas.lt_inc_word(p, wt, yt, Nas.fin_set_lt(yb, Word.cmp(p, wt, yt), h))
+          (%Equal.sym(Cmp, Word.cmp(p, wt, Word.inc(p, wt)), LT{}, Nas.cmp_lt(Word.cmp(p, wt, Word.inc(p, wt)), ih)) : {Cmp.is_lt(Word.cmp.fin(True{}, False{}, _)) == True{} : Bool}; {==})
+
+def Nas.lt_inc(+x: U32, +y: U32, +h: {U32.is_lt(x, y) == True{} : Bool}) -> {U32.is_lt(x, U32.inc(x)) == True{} : Bool}:
+  match x y:
+    case U32{+wx} U32{wy}:
+      Nas.lt_inc_word(32n, wx, wy, h)
+
+def Nas.and_false(+x: Bool) -> {Bool.and(x, False{}) == False{} : Bool}:
+  match x:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+# A COUNT with room: the next is advanced over it.
+def Nas.next_adv(+o: U32, +s: U32, +b: Bool, +eb: {U32.is_eq(s, 255) == b : Bool}, +hr: {N.Nas.Count.room(N.Count{o, s}) == True{} : Bool}) -> {N.Nas.Count.advanced(N.Count{o, s}, N.Nas.Count.step(o, s, b)) == True{} : Bool}:
+  match b:
+    case True{}:
+      +es = P.U32.eq_of_is_eq(s, 255, eb)
+      +h255 : {N.Nas.Count.room(N.Count{o, 255}) == True{} : Bool} = (%es : {N.Nas.Count.room(N.Count{o, _}) == True{} : Bool}; hr)
+      +ho = P.Bool.or_true_l(U32.is_lt(o, 65535), Bool.and(U32.is_eq(o, 65535), False{}), Nas.and_false(U32.is_eq(o, 65535)), h255)
+      P.Bool.or_r(Bool.and(U32.is_eq(U32.inc(o), o), U32.is_lt(s, 0)), Bool.and(U32.is_eq(U32.inc(o), U32.inc(o)), U32.is_lt(o, 65535)), P.Bool.and_intro(U32.is_eq(U32.inc(o), U32.inc(o)), U32.is_lt(o, 65535), P.U32.is_eq_refl(U32.inc(o)), ho))
+    case False{}:
+      +hs = P.Bool.and_true_l(U32.is_lt(s, 256), Bool.or(U32.is_lt(o, 65535), Bool.and(U32.is_eq(o, 65535), U32.is_lt(s, 255))), hr)
+      P.Bool.or_l(Bool.and(U32.is_eq(o, o), U32.is_lt(s, U32.inc(s))), Bool.and(U32.is_eq(o, U32.inc(o)), U32.is_lt(o, 65535)), P.Bool.and_intro(U32.is_eq(o, o), U32.is_lt(s, U32.inc(s)), P.U32.is_eq_refl(o), Nas.lt_inc(s, 256, hs)))
+
+def Nas.next_is(+o: U32, +s: U32, +b: Bool, +eb: {U32.is_eq(s, 255) == b : Bool}) -> {N.Nas.Count.next(N.Count{o, s}) == N.Nas.Count.step(o, s, b) : N.Nas.Count}:
+  (%eb : {N.Nas.Count.step(o, s, U32.is_eq(s, 255)) == N.Nas.Count.step(o, s, _) : N.Nas.Count}; {==})
+
+# The uplink COUNT an accepted message gets is inside the 24 bits.
+def Nas.ul_sqn_valid(+keys: N.Nas.Keys, +dl: N.Nas.Count, ul: Maybe<&2, N.Nas.Count>, +msg: B.Bytes(), +u: N.Nas.Unprotected, r: B.Read(U32), e: {N.Nas.u_sqn(N.Ctx{keys, dl, ul}, msg, r) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}) -> {N.Nas.Count.valid(N.Nas.Unprotected.count(u)) == True{} : Bool}:
+  match r:
+    case Fail{err}:
+      Empty.absurd({N.Nas.Count.valid(N.Nas.Unprotected.count(u)) == True{} : Bool}, P.Refute.fail_done(B.Err, N.Nas.Unprotected, err, u, e))
+    case Done{(+sqn, rest)}:
+      Nas.valid_of(keys, dl, msg, u, N.Nas.estimate.of(ul, sqn), e)
+
+def Nas.ul_valid(+ctx: N.Nas.Ctx, +msg: B.Bytes(), +u: N.Nas.Unprotected, +e: {N.Nas.unprotect(ctx, msg) == Done{u} : Result<&2, &2, B.Err, N.Nas.Unprotected>}) -> {N.Nas.Count.valid(N.Nas.Unprotected.count(u)) == True{} : Bool}:
+  match ctx:
+    case N.Ctx{+keys, +dl, ul}:
+      Nas.ul_sqn_valid(keys, dl, ul, msg, u, B.u8(List.drop(&2, U32, msg, 6n)), e)
+
+def L.nas_sec.downlink_count_never_reused(o, s, ctx, msg, u):
+  ({==}, ({==}, ({==}, (hr => (%Equal.sym(N.Nas.Count, N.Nas.Count.next(N.Count{o, s}), N.Nas.Count.step(o, s, U32.is_eq(s, 255)), {==}) : {N.Nas.Count.advanced(N.Count{o, s}, _) == True{} : Bool}; Nas.next_adv(o, s, U32.is_eq(s, 255), {==}, hr)), (h => Nas.next_is(o, s, True{}, h), (h => Nas.next_is(o, s, False{}, h), ({==}, ({==}, e => Nas.ul_valid(ctx, msg, u, e)))))))))
