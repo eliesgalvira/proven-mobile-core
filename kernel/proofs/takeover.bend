@@ -1948,29 +1948,30 @@ def Tk.assoc_phase(+u: S.Ue, +p: S.Phase) -> {U32.is_eq(S.Ue.assoc(S.Ue.with_pha
     case S.Ue{+assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
       P.U32.is_eq_refl(assoc)
 
+# u's own row rephased Registered for the association it waited on: its
+# context keeps its owner and, its SUPI verified, secures it.
+def Tk.forgot(+assoc: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +m: Maybe<&2, U32>, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +ew: {Ho.Ho.waits(u, assoc, m) == True{} : Bool}) -> Tk.Down(k, u, S.Ues.rephase(k, S.Registered{ctx, nh, None{}}, x)):
+  +p : S.Phase = S.Registered{ctx, nh, None{}}
+  +v = S.Ue.with_phase(u, p)
+  sr = Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.Ues.rephase(k, p, x)), Some{v}, Rephase.self(k, p, u, x, eg))
+  Inr{(%sr : {Tk.held(u, _) == True{} : Bool}; P.Bool.and_intro(U32.is_eq(S.Ue.assoc(v), S.Ue.assoc(u)), S.Ue.secures(v, S.Ue.supi(u)), Tk.assoc_phase(u, p), W.secures_self(u, p, PW.Walk.waits_supi(u, assoc, m, ew), {==})))}
+
 # The handover of u's own row: when aimed at the association, its context
 # becomes Registered with its security context.
 def Tk.leg_self(+assoc: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +leg: S.Leg, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +t: Bool, +et: {Ho.Ho.aimed(u, assoc) == t : Bool}, +s: Bool) -> Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.down_leg(k, u, ctx, nh, leg, t, s)), x)):
   match t s:
     case True{} _:
-      +p : S.Phase = S.Registered{ctx, nh, None{}}
-      +v = S.Ue.with_phase(u, p)
-      sr = Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.Ues.rephase(k, p, x)), Some{v}, Rephase.self(k, p, u, x, eg))
-      Inr{(%sr : {Tk.held(u, _) == True{} : Bool}; P.Bool.and_intro(U32.is_eq(S.Ue.assoc(v), S.Ue.assoc(u)), S.Ue.secures(v, S.Ue.supi(u)), Tk.assoc_phase(u, p), W.secures_self(u, p, PW.Walk.waits_supi(u, assoc, S.Phase.pending(S.Ue.phase(u)), et), {==})))}
+      Tk.forgot(assoc, k, u, ctx, nh, S.Phase.pending(S.Ue.phase(u)), x, eg, et)
     case False{} True{}:
       Inl{eg}
     case False{} False{}:
       Inl{eg}
 
-# A side released on the association, of u's own row: forgotten, its context
-# kept Registered with its security context.
+# A side released on the association, of u's own row: forgotten.
 def Tk.side_self(+assoc: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +m: Maybe<&2, U32>, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +b: Bool, +eb: {Ho.Ho.waits(u, assoc, m) == b : Bool}) -> Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.down_side(k, ctx, nh, b)), x)):
   match b:
     case True{}:
-      +p : S.Phase = S.Registered{ctx, nh, None{}}
-      +v = S.Ue.with_phase(u, p)
-      sr = Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.Ues.rephase(k, p, x)), Some{v}, Rephase.self(k, p, u, x, eg))
-      Inr{(%sr : {Tk.held(u, _) == True{} : Bool}; P.Bool.and_intro(U32.is_eq(S.Ue.assoc(v), S.Ue.assoc(u)), S.Ue.secures(v, S.Ue.supi(u)), Tk.assoc_phase(u, p), W.secures_self(u, p, PW.Walk.waits_supi(u, assoc, m, eb), {==})))}
+      Tk.forgot(assoc, k, u, ctx, nh, m, x, eg, eb)
     case False{}:
       Inl{eg}
 
