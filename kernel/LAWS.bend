@@ -2336,7 +2336,13 @@ law amf.handover.released_side_completes:
 
 # TS 38.413 §8.7.1.1: an association going down, or its NG Setup, which
 # re-initialises its UE-related contexts as NG Reset does (this profile
-# negotiates no retention), leaves no answer from it on its way. A context
+# negotiates no retention), is taken to leave no answer from it on its way:
+# so it is once the association has gone down, but for NG Setup only within
+# one SCTP stream. NG Setup comes on the non-UE-associated stream and a
+# Handover Request Acknowledge on a UE-associated one, and SCTP orders no
+# message across streams, so a gNB that sends NG Setup again without
+# restarting SCTP while an acknowledgement is in flight can have that
+# acknowledgement taken for a later attempt's (loop/decisions.md). A context
 # another association owns, with its SUPI verified, registered with the side
 # its last N2 handover released on that association, answered or not, keeps
 # its row, its NAS security context and its {NH, NCC}, and keeps no side:

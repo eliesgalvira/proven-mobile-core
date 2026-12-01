@@ -97,15 +97,34 @@ def swap(+id: U32, +value: B.Bytes(), ies: List<&2, Fr.Ie>) -> List<&2, Fr.Ie>:
     case Fr.Ie{+i, crit, v} <> more:
       swap_if(i, crit, v, value, U32.is_eq(i, id)) <> swap(id, value, more)
 
-def with_of(+id: U32, +bits: Ap.Bits(), +pdu: B.Bytes(), r: Result<&2, &2, B.Err, Fr.Pdu>) -> B.Bytes():
+# An IE list without one IE.
+def drop_if(ie: Fr.Ie, rest: List<&2, Fr.Ie>, hit: Bool) -> List<&2, Fr.Ie>:
+  match hit:
+    case True{}:
+      rest
+    case False{}:
+      ie <> rest
+
+def without(+id: U32, ies: List<&2, Fr.Ie>) -> List<&2, Fr.Ie>:
+  match ies:
+    case Nil{}:
+      []
+    case +ie <> more:
+      drop_if(ie, without(id, more), U32.is_eq(Fr.Ie.id(ie), id))
+
+# An NGAP PDU with its IE list changed by f.
+def rebuilt(+pdu: B.Bytes(), f: List<&2, Fr.Ie> -> List<&2, Fr.Ie>, r: Result<&2, &2, B.Err, Fr.Pdu>) -> B.Bytes():
   match r:
     case Fail{e}:
       []
     case Done{Fr.Pdu{kind, code, crit, value}}:
-      N.Ngap.pdu(kind, code, crit, swap(id, Ap.pack(bits), A.ies_of(Fr.Pdu.read(pdu))))
+      N.Ngap.pdu(kind, code, crit, f(A.ies_of(Fr.Pdu.read(pdu))))
 
 def with_ie(+id: U32, +bits: Ap.Bits(), +pdu: B.Bytes()) -> B.Bytes():
-  with_of(id, bits, pdu, Fr.Pdu.read(pdu))
+  rebuilt(pdu, ies => swap(id, Ap.pack(bits), ies), Fr.Pdu.read(pdu))
+
+def without_ie(+id: U32, +pdu: B.Bytes()) -> B.Bytes():
+  rebuilt(pdu, ies => without(id, ies), Fr.Pdu.read(pdu))
 
 def sent_pick(+bytes: B.Bytes(), later: B.Bytes(), hit: Bool, all: Bool) -> B.Bytes():
   match hit all:

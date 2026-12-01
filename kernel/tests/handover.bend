@@ -7,6 +7,7 @@ import ../ngap/gen/views.bend as W
 import ../frame.bend as F
 import ../state.bend as S
 import ../step.bend as K
+import ../table.bend as Tb
 import ../amf/ngap.bend as N
 import ./lib/check.bend as C
 import ./lib/vec.bend as V
@@ -92,20 +93,23 @@ def releases_on(+assoc: U32, actions: List<&2, F.Action>) -> Nat:
 def hand_ran() -> B.Bytes():
   [3]
 
-# The association of the side the UE's last handover released, 0 for none.
-def side_of(p: S.Phase) -> U32:
+# The association of the side the UE's last handover released, if any.
+def side_of(p: S.Phase) -> Maybe<&2, U32>:
   match p:
-    case S.Registered{ctx, nh, Some{S.Side{a, r}}}:
-      a
+    case S.Registered{ctx, nh, released}:
+      S.Side.assoc(released)
     case _:
-      0
+      None{}
 
-def side_on(m: Maybe<&2, S.Ue>) -> U32:
+def side_on(m: Maybe<&2, S.Ue>) -> Maybe<&2, U32>:
   match m:
     case Some{u}:
       side_of(S.Ue.phase(u))
     case None{}:
-      0
+      None{}
+
+def no_side(m: Maybe<&2, S.Ue>) -> Bool:
+  Bool.not(Tb.Table.present(U32, side_on(m)))
 
 def unserved_tas(items: G.SupportedTAList()) -> G.SupportedTAList():
   match items:
@@ -126,31 +130,6 @@ def tas_of(r: Result<&2, &2, B.Err, W.NGSetupRequest.View>) -> G.SupportedTAList
 def unserved(+pdu: B.Bytes()) -> B.Bytes():
   H.with_ie(G.Id.SupportedTAList(), G.SupportedTAList.write(unserved_tas(tas_of(W.NGSetupRequest.view(A.ies_of(Fr.Pdu.read(pdu))))), 0n, []), pdu)
 
-def drop_if(ie: Fr.Ie, rest: List<&2, Fr.Ie>, hit: Bool) -> List<&2, Fr.Ie>:
-  match hit:
-    case True{}:
-      rest
-    case False{}:
-      ie <> rest
-
-def drop_ie(+id: U32, ies: List<&2, Fr.Ie>) -> List<&2, Fr.Ie>:
-  match ies:
-    case Nil{}:
-      []
-    case Fr.Ie{+i, crit, v} <> more:
-      drop_if(Fr.Ie{i, crit, v}, drop_ie(id, more), U32.is_eq(i, id))
-
-def without_of(+id: U32, +pdu: B.Bytes(), r: Result<&2, &2, B.Err, Fr.Pdu>) -> B.Bytes():
-  match r:
-    case Fail{e}:
-      []
-    case Done{Fr.Pdu{kind, code, crit, value}}:
-      N.Ngap.pdu(kind, code, crit, drop_ie(id, A.ies_of(Fr.Pdu.read(pdu))))
-
-# The message without an IE it must carry: its view fails.
-def without(+id: U32, +pdu: B.Bytes()) -> B.Bytes():
-  without_of(id, pdu, Fr.Pdu.read(pdu))
-
 # A Handover Required to gNB 1 goes ahead: Handover Request to gNB 1, the UE in handover to it.
 def asks(+o: N.Step()) -> Bool:
   Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o)), 0, 13), Bool.and(A.phase_is(K.Kernel.state(o), "handover"), S.Maybe.same_u32(S.Ue.pending(A.ue1(K.Kernel.state(o))), Some{1})))
@@ -168,21 +147,21 @@ def reset_sides(+msgs: List<&2, V.Vec>, +st1: S.State) -> IO(Unit):
     +req : B.Bytes() = H.hex(msgs, 73n)
     +setup : B.Bytes() = H.hex(msgs, 8n)
     +st_early : S.State = H.after(st1, H.on(2, H.hex(msgs, 63n)))
-    C.Check.report("Handover Cancel before the Handover Command: gNB 1 kept as the side released", U32.is_eq(side_on(A.ue1(st_early)), 1))
+    C.Check.report("Handover Cancel before the Handover Command: gNB 1 kept as the side released", S.Maybe.same_u32(side_on(A.ue1(st_early)), Some{1}))
     +st_set : S.State = H.after(st_early, H.on(1, setup))
-    C.Check.report("then gNB 1's NG Setup on the same association: the side forgotten, the UE registered on gNB 2 with its session", Bool.and(U32.is_eq(side_on(A.ue1(st_set)), 0), Bool.and(A.phase_is(st_set, "registered"), Bool.and(U32.is_eq(H.ue_on(st_set), 2), Nat.is_eq(Pc.session_count(st_set), Pc.session_count(st_early))))))
+    C.Check.report("then gNB 1's NG Setup on the same association: the side forgotten, the UE registered on gNB 2 with its session", Bool.and(no_side(A.ue1(st_set)), Bool.and(A.phase_is(st_set, "registered"), Bool.and(U32.is_eq(H.ue_on(st_set), 2), Nat.is_eq(Pc.session_count(st_set), Pc.session_count(st_early))))))
     C.Check.report("then a Handover Required to gNB 1 goes ahead: Handover Request to gNB 1, the UE in handover to it", asks(H.step(st_set, H.on(2, req))))
-    +st_bad : S.State = H.after(st_early, H.on(1, without(G.Id.SupportedTAList(), setup)))
-    C.Check.report("an NG Setup Request from gNB 1 whose view fails instead: the side kept, a Handover Required to gNB 1 still refused", Bool.and(U32.is_eq(side_on(A.ue1(st_bad)), 1), refused(st_bad, H.step(st_bad, H.on(2, req)))))
+    +st_bad : S.State = H.after(st_early, H.on(1, H.without_ie(G.Id.SupportedTAList(), setup)))
+    C.Check.report("an NG Setup Request from gNB 1 whose view fails instead: the side kept, a Handover Required to gNB 1 still refused", Bool.and(S.Maybe.same_u32(side_on(A.ue1(st_bad)), Some{1}), refused(st_bad, H.step(st_bad, H.on(2, req)))))
     +o_no : N.Step() = H.step(st_early, H.on(1, unserved(setup)))
-    C.Check.report("an NG Setup Request from gNB 1 for a TAC we do not serve instead: NG Setup Failure, the side forgotten, gNB 1 no target while not set up", Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o_no)), 2, 21), Bool.and(U32.is_eq(side_on(A.ue1(K.Kernel.state(o_no))), 0), refused(K.Kernel.state(o_no), H.step(K.Kernel.state(o_no), H.on(2, req))))))
+    C.Check.report("an NG Setup Request from gNB 1 for a TAC we do not serve instead: NG Setup Failure, the side forgotten, gNB 1 no target while not set up", Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o_no)), 2, 21), Bool.and(no_side(A.ue1(K.Kernel.state(o_no))), refused(K.Kernel.state(o_no), H.step(K.Kernel.state(o_no), H.on(2, req))))))
     +st_other : S.State = H.after(st_early, F.NgapAssocDown{3})
-    C.Check.report("another association going down instead: the side kept, a Handover Required to gNB 1 still refused", Bool.and(U32.is_eq(side_on(A.ue1(st_other)), 1), refused(st_other, H.step(st_other, H.on(2, req)))))
+    C.Check.report("another association going down instead: the side kept, a Handover Required to gNB 1 still refused", Bool.and(S.Maybe.same_u32(side_on(A.ue1(st_other)), Some{1}), refused(st_other, H.step(st_other, H.on(2, req)))))
     +st_down : S.State = H.after(st_early, F.NgapAssocDown{1})
-    C.Check.report("gNB 1's association going down instead: the side forgotten; set up again, gNB 1 takes a Handover Required", Bool.and(U32.is_eq(side_on(A.ue1(st_down)), 0), asks(H.step(H.after(H.after(st_down, F.NgapAssocUp{1}), H.on(1, setup)), H.on(2, req)))))
+    C.Check.report("gNB 1's association going down instead: the side forgotten; set up again, gNB 1 takes a Handover Required", Bool.and(no_side(A.ue1(st_down)), asks(H.step(H.after(H.after(st_down, F.NgapAssocUp{1}), H.on(1, setup)), H.on(2, req)))))
     +st_exp : S.State = H.after(st1, F.TimerFired{1})
     +st_exp_set : S.State = H.after(st_exp, H.on(1, setup))
-    C.Check.report("the preparation guard fires while gNB 1 is asked, then gNB 1's NG Setup: the side forgotten, gNB 1 takes a Handover Required", Bool.and(U32.is_eq(side_on(A.ue1(st_exp)), 1), Bool.and(U32.is_eq(side_on(A.ue1(st_exp_set)), 0), asks(H.step(st_exp_set, H.on(2, req))))))
+    C.Check.report("the preparation guard fires while gNB 1 is asked, then gNB 1's NG Setup: the side forgotten, gNB 1 takes a Handover Required", Bool.and(S.Maybe.same_u32(side_on(A.ue1(st_exp)), Some{1}), Bool.and(no_side(A.ue1(st_exp_set)), asks(H.step(st_exp_set, H.on(2, req))))))
 
 def main() -> IO(Unit):
   do IO<Unit>:

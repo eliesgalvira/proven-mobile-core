@@ -7,6 +7,7 @@ import ../ngap/gen/views.bend as W
 import ./lib/check.bend as C
 import ./lib/vec.bend as V
 import ./lib/ngap_vectors.bend as N
+import ./lib/handover.bend as H
 
 # Every NGAP message of the vectors passes its view; the InitialUEMessage
 # view yields the captured identities; and the views reject a missing
@@ -82,20 +83,6 @@ def first_ies(+name: String, msgs: List<&2, V.Vec>) -> List<&2, F.Ie>:
     case +m <> rest:
       pick(m, first_ies(name, rest), String.eq(V.Vec.text(V.Vec.field(m, "message")), name))
 
-def keep(ie: F.Ie, rest: List<&2, F.Ie>, drop: Bool) -> List<&2, F.Ie>:
-  match drop:
-    case True{}:
-      rest
-    case False{}:
-      ie <> rest
-
-def without(+id: U32, ies: List<&2, F.Ie>) -> List<&2, F.Ie>:
-  match ies:
-    case Nil{}:
-      []
-    case +ie <> more:
-      keep(ie, without(id, more), U32.is_eq(F.Ie.id(ie), id))
-
 def ran_ue_id(r: Result<&2, &2, B.Err, W.InitialUEMessage.View>) -> Bool:
   match r:
     case Fail{e}:
@@ -121,19 +108,19 @@ def main() -> IO(Unit):
     run(N.Ngap.vectors())
     +ies : List<&2, F.Ie> = first_ies("InitialUEMessage", N.Ngap.vectors())
     C.Check.report("the InitialUEMessage view carries RAN-UE-NGAP-ID 1 and cause mo-Signalling", ran_ue_id(W.InitialUEMessage.view(ies)))
-    C.Check.report("an InitialUEMessage without UserLocationInformation is rejected", Bool.not(accepts(0n, 15n, without(121, ies))))
-    C.Check.report("an InitialUEMessage without its NAS-PDU is rejected", Bool.not(accepts(0n, 15n, without(38, ies))))
+    C.Check.report("an InitialUEMessage without UserLocationInformation is rejected", Bool.not(accepts(0n, 15n, H.without(121, ies))))
+    C.Check.report("an InitialUEMessage without its NAS-PDU is rejected", Bool.not(accepts(0n, 15n, H.without(38, ies))))
     C.Check.report("a duplicated RAN-UE-NGAP-ID is rejected", Bool.not(accepts(0n, 15n, F.Ie{85, 0, [0, 1]} <> ies)))
     C.Check.report("an unknown IE with criticality reject is rejected", Bool.not(accepts(0n, 15n, F.Ie{60000, 0, [0]} <> ies)))
     C.Check.report("an unknown IE with criticality ignore is skipped", accepts(0n, 15n, F.Ie{60000, 1, [0]} <> ies))
-    C.Check.report("a known IE with a malformed value is rejected", Bool.not(accepts(0n, 15n, F.Ie{85, 0, [64, 0, 1]} <> without(85, ies))))
+    C.Check.report("a known IE with a malformed value is rejected", Bool.not(accepts(0n, 15n, F.Ie{85, 0, [64, 0, 1]} <> H.without(85, ies))))
     +psr : List<&2, F.Ie> = first_ies("PathSwitchRequest", N.Ngap.vectors())
-    C.Check.report("a PathSwitchRequest without UESecurityCapabilities is rejected", Bool.not(accepts(0n, 25n, without(119, psr))))
-    C.Check.report("a PathSwitchRequest without its PDU session list is rejected", Bool.not(accepts(0n, 25n, without(76, psr))))
+    C.Check.report("a PathSwitchRequest without UESecurityCapabilities is rejected", Bool.not(accepts(0n, 25n, H.without(119, psr))))
+    C.Check.report("a PathSwitchRequest without its PDU session list is rejected", Bool.not(accepts(0n, 25n, H.without(76, psr))))
     C.Check.report("a PathSwitchRequest with a duplicated Source AMF-UE-NGAP-ID is rejected", Bool.not(accepts(0n, 25n, F.Ie{100, 0, [0, 1]} <> psr)))
     +hr : List<&2, F.Ie> = first_ies("HandoverRequired", N.Ngap.vectors())
-    C.Check.report("a HandoverRequired without TargetID is rejected", Bool.not(accepts(0n, 12n, without(105, hr))))
+    C.Check.report("a HandoverRequired without TargetID is rejected", Bool.not(accepts(0n, 12n, H.without(105, hr))))
     C.Check.report("a HandoverRequired with an unknown IE with criticality reject is rejected", Bool.not(accepts(0n, 12n, F.Ie{60000, 0, [0]} <> hr)))
     +hra : List<&2, F.Ie> = first_ies("HandoverRequestAcknowledge", N.Ngap.vectors())
-    C.Check.report("a HandoverRequestAcknowledge without its Target to Source container is rejected", Bool.not(accepts(1n, 13n, without(106, hra))))
+    C.Check.report("a HandoverRequestAcknowledge without its Target to Source container is rejected", Bool.not(accepts(1n, 13n, H.without(106, hra))))
     C.Check.report("a HandoverRequestAcknowledge with an unknown IE with criticality ignore passes", accepts(1n, 13n, F.Ie{60000, 1, [0]} <> hra))

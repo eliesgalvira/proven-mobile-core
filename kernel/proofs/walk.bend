@@ -273,6 +273,11 @@ def Walk.assocs_sessions(+x: S.State, +as: Tb.Table(B.Bytes())) -> {S.State.sess
     case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
       {==}
 
+def Walk.assocs_ues(+x: S.State, +as: Tb.Table(B.Bytes())) -> {S.State.ues(S.State.with_assocs(x, as)) == S.State.ues(x) : Tb.Table(S.Ue)}:
+  match x:
+    case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      {==}
+
 # The route, from the bytes
 # -------------------------
 # A message other than NG Setup whose PDU and IE list read is refused when its

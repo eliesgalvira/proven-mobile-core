@@ -1572,11 +1572,6 @@ def Rs.assoc_phase(+u: S.Ue, +p: S.Phase, +t: U32, +eo: {U32.is_eq(S.Ue.assoc(u)
     case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
       eo
 
-def Rs.assocs_ues(+x: S.State, +as: Tb.Table(B.Bytes())) -> {S.State.ues(S.State.with_assocs(x, as)) == S.State.ues(x) : Tb.Table(S.Ue)}:
-  match x:
-    case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-      {==}
-
 # The row under k after t's reset, when its own row's handling makes it w.
 def Rs.reset(+st: S.State, +t: U32, +k: U32, +u: S.Ue, +w: S.Ue, +e: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +eo: {U32.is_eq(S.Ue.assoc(w), t) == False{} : Bool}, self: PT.Tk.Self(y => {Tb.Table.get(S.Ue, k, y) == Some{w} : Maybe<&2, S.Ue>}, t, k, u)) -> {Tb.Table.get(S.Ue, k, S.State.ues(N.Step.state(R.Route.reset(st, t)))) == Some{w} : Maybe<&2, S.Ue>}:
   +o = Ho.Ho.down(st, t)
@@ -1601,7 +1596,7 @@ def Rs.setup(+st: S.State, +entropy: B.Bytes(), +t: U32, +stream: U32, +len: U32
   %sei : {S.State.ues(K.Kernel.state(R.Route.of_ies(st, t, stream, U32.to_nat(0), U32.to_nat(21), entropy, _))) == S.State.ues(x) : Tb.Table(S.Ue)}
   sev = Equal.sym(Result<&2, &2, B.Err, V.NGSetupRequest.View>, V.NGSetupRequest.view(ies), Done{v}, ev)
   %sev : {S.State.ues(K.Kernel.state(R.Route.setup(st, t, _))) == S.State.ues(x) : Tb.Table(S.Ue)}
-  Rs.assocs_ues(x, S.Assocs.set(t, N.NgSetup.node(v), S.State.assocs(x), N.NgSetup.supported_view(S.State.config(st), v)))
+  PW.Walk.assocs_ues(x, S.Assocs.set(t, N.NgSetup.node(v), S.State.assocs(x), N.NgSetup.supported_view(S.State.config(st), v)))
 
 def Rs.at_setup(+st: S.State, +entropy: B.Bytes(), +t: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +v: V.NGSetupRequest.View, +k: U32, +w: S.Ue, +h: {Tb.Table.get(S.Ue, k, S.State.ues(N.Step.state(R.Route.reset(st, t)))) == Some{w} : Maybe<&2, S.Ue>}, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 21, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +ev: {V.NGSetupRequest.view(ies) == Done{v} : Result<&2, &2, B.Err, V.NGSetupRequest.View>}) -> {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(K.Kernel.step(st, F.NgapData{t, stream, len, bytes}, entropy)))) == Some{w} : Maybe<&2, S.Ue>}:
   sr = Equal.sym(Tb.Table(S.Ue), S.State.ues(K.Kernel.state(K.Kernel.step(st, F.NgapData{t, stream, len, bytes}, entropy))), S.State.ues(N.Step.state(R.Route.reset(st, t))), Rs.setup(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, ep, ei, ev))
