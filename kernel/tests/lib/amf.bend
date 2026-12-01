@@ -312,3 +312,15 @@ def head_or(bs: B.Bytes()) -> U32:
 # The sequence number of a protected NAS message.
 def sqn(m: B.Bytes()) -> U32:
   head_or(List.drop(&2, U32, m, 6n))
+
+def unreadable_items(psis: List<&2, U32>) -> G.PDUSessionResourceSetupListSURes():
+  match psis:
+    case Nil{}:
+      []
+    case p <> more:
+      G.PDUSessionResourceSetupItemSURes{p, [], None{}} <> unreadable_items(more)
+
+# A PDU Session Resource Setup Response from AMF-UE-NGAP-ID 1's gNB naming
+# the PDU sessions set up, each with a transfer that does not decode.
+def setup_unreadable(ran: B.Bytes(), psis: List<&2, U32>) -> B.Bytes():
+  N.Ngap.pdu(Fr.Pdu.successful(), 29, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), N.Ngap.ie(75, Fr.Criticality.ignore(), G.PDUSessionResourceSetupListSURes.write(unreadable_items(psis), 0n, []))])

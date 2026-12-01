@@ -28,23 +28,67 @@ import ./vectors/hand-ngap-handover.bend as Hand
 def ours(+pdu: B.Bytes()) -> B.Bytes():
   H.with_ie(10, G.AMF_UE_NGAP_ID.write([1], 0n, []), pdu)
 
-# The first session copied as session psi, being set up at the gNB, its key,
-# address, TEID and sequence number moved on by psi.
-def setting(+psi: U32, ss: Tb.Table(S.Session)) -> Tb.Table(S.Session):
+# The first session copied as session psi in phase q, its key, address,
+# TEID and sequence number moved on by psi.
+def copied(+psi: U32, q: S.SPhase, ss: Tb.Table(S.Session)) -> Tb.Table(S.Session):
   match ss:
     case (+k, S.Session{S.SId{+ue, +p, +ip, +teid}, S.SVar{+up, +seq, ph}}) <> more:
-      (k, S.Session{S.SId{ue, p, ip, teid}, S.SVar{up, seq, ph}}) <> (U32.add(k, U32.add(psi, psi)), S.Session{S.SId{ue, psi, U32.add(ip, psi), U32.add(teid, psi)}, S.SVar{up, U32.add(seq, U32.mul(psi, 100)), S.Setting{S.Guard{0}, 1}}}) <> more
+      (k, S.Session{S.SId{ue, p, ip, teid}, S.SVar{up, seq, ph}}) <> (U32.add(k, U32.add(psi, psi)), S.Session{S.SId{ue, psi, U32.add(ip, psi), U32.add(teid, psi)}, S.SVar{up, U32.add(seq, U32.mul(psi, 100)), q}}) <> more
     case _:
       ss
 
-def with_setting(+st: S.State, +psi: U32) -> S.State:
+def with_copy(+st: S.State, +psi: U32, q: S.SPhase) -> S.State:
   match st:
     case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-      S.State{config, subs, assocs, ues, setting(psi, sessions), pfcp_seq, next_ue, n4}
+      S.State{config, subs, assocs, ues, copied(psi, q, sessions), pfcp_seq, next_ue, n4}
+
+# Session psi being set up at the gNB.
+def with_setting(+st: S.State, +psi: U32) -> S.State:
+  with_copy(st, psi, S.Setting{S.Guard{0}, 1})
 
 # The guard of session psi, its key.
 def guard_of(+psi: U32) -> U32:
   U32.add(2, U32.add(psi, psi))
+
+# The sequence number of session psi's PFCP request, as copied from the first.
+def seq_at(+psi: U32, m: Maybe<&2, S.Session>) -> U32:
+  match m:
+    case Some{S.Session{id, S.SVar{up, seq, ph}}}:
+      seq
+    case None{}:
+      0
+
+# The UPF refuses session psi's Session Modification.
+def refused(+st: S.State, +psi: U32) -> F.Evt:
+  Pc.pfcp_event(Up.N4.msg(Pf.Type.session_modification_response(), Some{[0, 0, 0, 0, 0, 0, 0, 0]}, seq_at(psi, Tb.Table.get(S.Session, guard_of(psi), S.State.sessions(st))), [Up.N4.byte(Pf.Ie.cause(), 64)]))
+
+# The target's acknowledgement admitting session psi too.
+def admit_leg(+psi: U32, l: S.Leg) -> S.Leg:
+  match l:
+    case S.Acked{t, r, s, ts}:
+      S.Acked{t, r, s, List.append(&2, S.Tunnel, ts, [S.Tunnel{psi, 7, [10, 33, 0, 30]}])}
+    case other:
+      other
+
+def admit_phase(+psi: U32, p: S.Phase) -> S.Phase:
+  match p:
+    case S.Handover{ctx, nh, source, leg, owed}:
+      S.Handover{ctx, nh, source, admit_leg(psi, leg), owed}
+    case other:
+      other
+
+def admit_ue(+psi: U32, m: Maybe<&2, S.Ue>, ues: Tb.Table(S.Ue)) -> Tb.Table(S.Ue):
+  match m:
+    case Some{u}:
+      S.Ues.rephase(1, admit_phase(psi, S.Ue.phase(u)), ues)
+    case None{}:
+      ues
+
+def admit(+psi: U32, st: S.State) -> S.State:
+  match st:
+    case S.State{config, subs, assocs, +ues, sessions, pfcp_seq, next_ue, n4}:
+      S.State{config, subs, assocs, admit_ue(psi, A.Tb_get(ues), ues), sessions, pfcp_seq, next_ue, n4}
+
 
 def keep_if(+m: B.Bytes(), more: List<&2, B.Bytes()>, hit: Bool) -> List<&2, B.Bytes()>:
   match hit:
@@ -161,6 +205,52 @@ def two(+msgs: List<&2, V.Vec>, +st: S.State) -> IO(Unit):
     +c : List<&2, B.Bytes()> = n2_releases(2, 3, K.Kernel.actions(o))
     C.Check.report("two sessions dropped in one handover, then Handover Cancel: one release each to gNB 2, B's then C's, under consecutive downlink COUNTs, fresh", Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), N.Acts.nas(1, K.Kernel.actions(o))), 2n), Bool.and(consecutive(b, c), A.fresh(st2, 1, o))))
 
+# The drains after the target's acknowledgement: B's release through the
+# source, the target released.
+def acked(+msgs: List<&2, V.Vec>, +st_ack: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +o_c : N.Step() = H.step(st_ack, H.on(2, H.hex(msgs, 63n)))
+    C.Check.report("acknowledged, then Handover Cancel: B's release to gNB 2, once, fresh, gNB 1 told to release the UE", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_c)), o_c), Bool.and(A.fresh(st_ack, 1, o_c), Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o_c)), 0, 41), A.phase_is(K.Kernel.state(o_c), "registered")))))
+    +o_t : N.Step() = H.step(st_ack, F.TimerFired{1})
+    C.Check.report("acknowledged, then the completion guard fires: B's release to gNB 2, once, fresh, gNB 1 told to release the UE", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_t)), o_t), Bool.and(A.fresh(st_ack, 1, o_t), H.is_pdu(H.sent_on(1, K.Kernel.frames(o_t)), 0, 41))))
+    +o_d : N.Step() = H.step(st_ack, F.NgapAssocDown{1})
+    C.Check.report("acknowledged, then the target's association goes down: B's release to gNB 2, once, fresh, the UE registered there", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_d)), o_d), Bool.and(A.fresh(st_ack, 1, o_d), A.phase_is(K.Kernel.state(o_d), "registered"))))
+    +o_s : N.Step() = H.step(st_ack, H.on(1, H.hex(msgs, 8n)))
+    C.Check.report("acknowledged, then NG Setup from the target: B's release to gNB 2, once, fresh, the UE registered there", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_s)), o_s), Bool.and(A.fresh(st_ack, 1, o_s), A.phase_is(K.Kernel.state(o_s), "registered"))))
+
+# NG Setup from the target asked re-initialises its contexts: B's release
+# through the source.
+def target_setup(+msgs: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +o : N.Step() = H.step(st_b, H.on(1, H.hex(msgs, 8n)))
+    C.Check.report("NG Setup from the target asked: B's release to gNB 2, once, fresh, the UE registered there", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o)), o), Bool.and(A.fresh(st_b, 1, o), A.phase_is(K.Kernel.state(o), "registered"))))
+
+# The target admitted B: at Handover Notify it holds B's resources, so B's
+# release goes through it in a PDU Session Resource Release Command.
+def admitted(+msgs: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +st_ack : S.State = admit(2, H.after(st_b, H.on(1, ours(H.hex(msgs, 75n)))))
+    +o : N.Step() = H.step(st_ack, H.on(1, ours(H.hex(msgs, 77n))))
+    C.Check.report("Handover Notify with B admitted by gNB 1: B's release to gNB 1 in a PDU Session Resource Release Command, once, none in DL NAS Transport, fresh", Bool.and(one_release(2, n2_releases(1, 2, K.Kernel.actions(o)), o), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), dl_nas(1, K.Kernel.actions(o))), 0n), A.fresh(st_ack, 1, o))))
+
+# A session dropped some other way during the handover, then Handover Cancel.
+def other_drop(+msgs: List<&2, V.Vec>, +dropped: String, +cancelled: String, +st_d: S.State, +o_d: N.Step()) -> IO(Unit):
+  do IO<Unit>:
+    C.Check.report(dropped, Bool.and(Nat.is_eq(pfcps(o_d), 1n), Bool.and(silent(o_d), Bool.and(Pc.sphase_at(st_d, guard_of(2), "deleting"), A.phase_is(st_d, "handover")))))
+    +o : N.Step() = H.step(st_d, H.on(2, H.hex(msgs, 63n)))
+    C.Check.report(cancelled, Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o)), o), A.fresh(st_d, 1, o)))
+
+def refusal(+msgs: List<&2, V.Vec>, +st: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +st1 : S.State = H.after(with_copy(st, 2, S.Modifying{S.Guard{0}, []}), H.on(2, H.hex(msgs, 59n)))
+    +o : N.Step() = H.step(st1, refused(st1, 2))
+    other_drop(msgs, "the UPF refuses B's Session Modification during the handover: B's Session Deletion Request, B no longer the UE's, nothing to the UE yet", "then Handover Cancel: B's release to gNB 2, once, fresh", K.Kernel.state(o), o)
+
+def unreadable(+msgs: List<&2, V.Vec>, +st1: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +o : N.Step() = H.step(st1, H.on(2, A.setup_unreadable(H.ran_of(A.ue1(st1)), [2])))
+    other_drop(msgs, "gNB 2 names B set up with a tunnel that does not read, during the handover: B's Session Deletion Request, B no longer the UE's, nothing to the UE yet", "then Handover Cancel: B's release to gNB 2, once, fresh", K.Kernel.state(o), o)
+
 def main() -> IO(Unit):
   do IO<Unit>:
     +msgs : List<&2, V.Vec> = V.Vec.items(V.Vec.field(Capture.data(), "messages"))
@@ -176,3 +266,8 @@ def main() -> IO(Unit):
     ended(st_b)
     notified(msgs, st_b, deleted(o_b))
     two(msgs, st)
+    acked(msgs, H.after(st_b, H.on(1, ours(H.hex(msgs, 61n)))))
+    target_setup(msgs, st_b)
+    admitted(msgs, st_b)
+    refusal(msgs, st)
+    unreadable(msgs, st1)

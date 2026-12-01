@@ -127,21 +127,10 @@ def release_nas_of(+ran: B.Bytes(), r: Result<&2, &2, B.Err, W.PDUSessionResourc
 def release_nas(+ran: B.Bytes(), +bytes: B.Bytes()) -> B.Bytes():
   bytes_if(release_nas_of(ran, W.PDUSessionResourceReleaseCommand.view(A.ies_of(Fr.Pdu.read(bytes)))), A.pdu_is(Fr.Pdu.read(bytes), Fr.Pdu.initiating(), 28))
 
-def unreadable_items(psis: List<&2, U32>) -> G.PDUSessionResourceSetupListSURes():
-  match psis:
-    case Nil{}:
-      []
-    case p <> more:
-      G.PDUSessionResourceSetupItemSURes{p, [], None{}} <> unreadable_items(more)
-
-# A PDU Session Resource Setup Response naming the PDU sessions set up, each with a transfer that does not decode.
-def setup_unreadable(ran: B.Bytes(), psis: List<&2, U32>) -> B.Bytes():
-  N.Ngap.pdu(Fr.Pdu.successful(), 29, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), N.Ngap.ie(75, Fr.Criticality.ignore(), G.PDUSessionResourceSetupListSURes.write(unreadable_items(psis), 0n, []))])
-
 # One naming PDU session 1 set up with a transfer that does not decode, and
 # PDU session 2 failed.
 def setup_mixed(ran: B.Bytes()) -> B.Bytes():
-  N.Ngap.pdu(Fr.Pdu.successful(), 29, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), N.Ngap.ie(75, Fr.Criticality.ignore(), G.PDUSessionResourceSetupListSURes.write(unreadable_items([1]), 0n, [])), failed_ie(2)])
+  N.Ngap.pdu(Fr.Pdu.successful(), 29, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), N.Ngap.ie(75, Fr.Criticality.ignore(), G.PDUSessionResourceSetupListSURes.write(A.unreadable_items([1]), 0n, [])), failed_ie(2)])
 
 # Two protected NAS messages under consecutive sequence numbers.
 def consecutive(msgs: List<&2, B.Bytes()>) -> Bool:
@@ -336,12 +325,12 @@ def main() -> IO(Unit):
     C.Check.report("no Session Modification Response after the third retransmission: PDU Session Resource Release Command, PDU Session Release Command #26 inside, Session Deletion, the session being deleted", Bool.and(Pc.sphase_is(K.Kernel.state(o_mod_late), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_mod_late))), 54), B.bytes_eq(inner(release_nas(ran, A.first_bytes(A.sends(K.Kernel.frames(o_mod_late))))), rel_cmd))))
     +o_twice : N.Step() = step(st2, A.data(1, setup_twice(ran, oks_of(W.PDUSessionResourceSetupResponse.view(A.ies_of(Fr.Pdu.read(A.hex_of(A.entry(40n, msgs), "hex"))))))))
     C.Check.report("the gNB names the session set up twice, first with a transfer that does not decode: only the last naming counts, one Session Modification, one warning", Bool.and(Pc.sphase_is(K.Kernel.state(o_twice), "modifying"), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_twice))), 1n), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_twice))), 52), Nat.is_eq(warns(K.Kernel.frames(o_twice)), 1n)))))
-    +o_bad : N.Step() = step(st2, A.data(1, setup_unreadable(ran, [1])))
+    +o_bad : N.Step() = step(st2, A.data(1, A.setup_unreadable(ran, [1])))
     C.Check.report("the gNB sets the session up with a transfer that does not decode: PDU Session Resource Release Command, PDU Session Release Command #26 inside, Session Deletion, the session being deleted", Bool.and(Pc.sphase_is(K.Kernel.state(o_bad), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_bad))), 54), B.bytes_eq(inner(release_nas(ran, A.first_bytes(A.sends(K.Kernel.frames(o_bad))))), rel_cmd))))
     +o_open2 : N.Step() = step(st2, A.data(1, A.uplink(ran, uli, A.ue_protect(3, ul_transport([46, 2, 3, 193, 255, 255], [])))))
     +o_up2 : N.Step() = step(K.Kernel.state(o_open2), Pc.pfcp_event(Pc.with_seq(A.hex_of(A.entry(36n, msgs), "hex"), Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o_open2))))))
     +st_two : S.State = K.Kernel.state(o_up2)
-    +o_both : N.Step() = step(st_two, A.data(1, setup_unreadable(ran, [1, 2])))
+    +o_both : N.Step() = step(st_two, A.data(1, A.setup_unreadable(ran, [1, 2])))
     C.Check.report("two sessions of the UE set up at the gNB, their Accepts sent", Bool.and(Nat.is_eq(Pc.session_count(st_two), 2n), Nat.is_eq(List.length(&2, B.Bytes(), N.Acts.nas(1, K.Kernel.actions(o_up2))), 1n)))
     C.Check.report("one response sets both up with transfers that do not decode: a PDU Session Resource Release Command for each, their PDU Session Release Commands under consecutive sequence numbers", consecutive(N.Acts.nas(1, K.Kernel.actions(o_both))))
     C.Check.report("that step keeps nas_sec.downlink_fresh: the two sealed in turn from the context's downlink COUNT, the context left on the COUNT after them", A.fresh(st_two, 1, o_both))
