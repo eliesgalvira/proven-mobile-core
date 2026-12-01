@@ -123,8 +123,9 @@ impl X<'_> {
         format!("{}.decode_valid({c}, {v}, {c2}, {e})", self.g.types[t].law())
     }
 
-    fn sx_law(&self, t: usize, r: &str, b: &str, v: &str, r3: &str, b3: &str, e: &str) -> String {
-        format!("{}({r}, {b}, {v}, {r3}, {b3}, {e})", self.g.types[t].sx())
+    /// The suffix law of `t` applied to rem, bits, v, rem2, bits2 and e.
+    fn sx_law(&self, t: usize, args: [&str; 6]) -> String {
+        format!("{}({})", self.g.types[t].sx(), args.join(", "))
     }
 
     /// The type a suffix law gives: bits b are the value's wire form before b3, and r3 follows.
@@ -381,7 +382,6 @@ impl P<'_> {
 
     /// The extension-bit step of a record or choice reader, for decode_valid.
     fn emit_ext(&mut self, b: &str, gb: &str, body: &str) {
-        let x = self.x;
         let goal = format!("{{{gb}.valid(v) == True{{}} : Bool}}");
         o!(self, "def {b}.dv_ext(rb: Ap.Rd(Bool), +v: {gb}, +c2: Ap.Cur, +e: {{{gb}.r_ext(rb) == Done{{(v, c2)}} : Ap.Rd({gb})}}) -> {goal}:");
         o!(self, "  match rb:");
@@ -486,7 +486,7 @@ impl P<'_> {
             o!(self, "    case Done{{(+x, c4)}}:");
             o!(self, "      match c4:");
             o!(self, "        case Ap.Cur{{+r4, +b4}}:");
-            o!(self, "          {b}.o_sx_{fn_}.go(r, b, x, r4, b4, m, r3, b3, e, {})", x.sx_law(ft, "r", "b", "x", "r4", "b4", "erd"));
+            o!(self, "          {b}.o_sx_{fn_}.go(r, b, x, r4, b4, m, r3, b3, e, {})", x.sx_law(ft, ["r", "b", "x", "r4", "b4", "erd"]));
             o!(self);
             o!(self, "def {b}.o_sx_{fn_}(p: Bool, +r: Nat, +b: Ap.Bits(), +m: {md}, +r3: Nat, +b3: Ap.Bits(), +e: {{{gb}.o_{fn_}(p, Ap.Cur{{r, b}}) == Done{{(m, Ap.Cur{{r3, b3}})}} : Ap.Rd({md})}}) -> {}:", ocanon("p"));
             o!(self, "  match p:");
@@ -699,7 +699,13 @@ impl P<'_> {
             a.extend(["rem".to_string(), "bits".into(), r1.into(), b1.into(), r.read(0, &format!("Ap.Cur{{{r1}, {b1}}}"), &pvar), "{==}".into(), "v".into(), "rem2".into(), "bits2".into(), "e".into(), pre.into(), pr.into()]);
             format!("{b}.sx_{}({})", names[0], join(&a))
         };
-        let entry: Box<dyn Fn(&str, &str, &str) -> String>;
+        let entry = |r0: &str, b0: &str, bits: &str| {
+            if k > 0 {
+                format!("{b}.sx_bm(rem, {bits}, {r0}, {b0}, Ap.Bits.read({k}n, Ap.Cur{{{r0}, {b0}}}), {{==}}, v, rem2, bits2, e, {{==}}, {{==}})")
+            } else {
+                format!("{b}.sx_{}(rem, {bits}, {r0}, {b0}, {}, {{==}}, v, rem2, bits2, e, {{==}}, {{==}})", names[0], r.read(0, &format!("Ap.Cur{{{r0}, {b0}}}"), &pvar))
+            }
+        };
         if k > 0 {
             let flags: Vec<String> = r.opts.iter().map(|&i| pvar(i)).collect();
             let bm = format!("[{}]", join(&flags));
@@ -745,17 +751,13 @@ impl P<'_> {
             o!(self, "              {b}.sx_bm.go({})", join(&a));
             shorts(self, &|| absurd_sx(&gb, &sxgoal, "B.Short{}"));
             o!(self);
-            let b2 = b.clone();
-            entry = Box::new(move |r0, b0, bits| format!("{b2}.sx_bm(rem, {bits}, {r0}, {b0}, Ap.Bits.read({k}n, Ap.Cur{{{r0}, {b0}}}), {{==}}, v, rem2, bits2, e, {{==}}, {{==}})"));
-        } else {
-            let (b2, n0) = (b.clone(), names[0].clone());
-            let reads: Vec<String> = ["rem", "Ap.Bit.after(rem)"].iter().map(|r0| r.read(0, &format!("Ap.Cur{{{r0}, {}}}", if *r0 == "rem" { "bits" } else { "rest" }), &pvar)).collect();
-            entry = Box::new(move |r0, b0, bits| format!("{b2}.sx_{n0}(rem, {bits}, {r0}, {b0}, {}, {{==}}, v, rem2, bits2, e, {{==}}, {{==}})", reads[usize::from(r0 != "rem")]));
         }
-        self.emit_sx_entry(t, ext, &*entry);
+        self.emit_sx_entry(t, ext, &entry);
     }
 
-    fn emit_choice(&mut self, t: usize, alts: &[(String, usize)], ext: bool) {
+    fn emit_choice(&mut self, t: usize, alts: &[Field], ext: bool) {
+        let alts: Vec<(&String, usize)> = alts.iter().map(|a| (&a.name, a.ty)).collect();
+        let alts = alts.as_slice();
         let x = self.x;
         self.emit_sx_type(t);
         let b = x.g.types[t].bend.clone();
@@ -862,7 +864,7 @@ impl P<'_> {
             o!(self, "    case Done{{(+x, c3)}}:");
             o!(self, "      match c3:");
             o!(self, "        case Ap.Cur{{+r3, +b3}}:");
-            o!(self, "          {b}.sx_{an}.go(rem, bits, r0, b0, r1, b1, x, r3, b3, v, rem2, bits2, e, pre, pr, ss, {})", x.sx_law(at, "r1", "b1", "x", "r3", "b3", "erd"));
+            o!(self, "          {b}.sx_{an}.go(rem, bits, r0, b0, r1, b1, x, r3, b3, v, rem2, bits2, e, pre, pr, ss, {})", x.sx_law(at, ["r1", "b1", "x", "r3", "b3", "erd"]));
             o!(self);
         }
         o!(self, "def {b}.sx_alt(i: Nat, +rem: Nat, +bits: Ap.Bits(), +r0: Nat, +b0: Ap.Bits(), +r1: Nat, +b1: Ap.Bits(), {tail}, +e: {{{gb}.alt(i, Ap.Cur{{r1, b1}}) == Done{{(v, Ap.Cur{{rem2, bits2}})}} : Ap.Rd({gb})}}, {pre_t}, {pr_t}, ss: PC.Canon(b0, Ap.Size.write(False{{}}, {n}n, 0n, i, r0, b1), r1, Ap.Size.after(False{{}}, {n}n, r0))) -> {sxgoal}:");
@@ -1005,7 +1007,7 @@ impl P<'_> {
         o!(self, "    case Done{{(+x, c3)}}:");
         o!(self, "      match c3:");
         o!(self, "        case Ap.Cur{{+r3, +b3}}:");
-        o!(self, "          {b}.sx.cons(p, rem, bits, x, r3, b3, {gb}.items(p, Ap.Cur{{r3, b3}}), {{==}}, ih, xs, rem2, bits2, e, {})", x.sx_law(item, "rem", "bits", "x", "r3", "b3", "eri"));
+        o!(self, "          {b}.sx.cons(p, rem, bits, x, r3, b3, {gb}.items(p, Ap.Cur{{r3, b3}}), {{==}}, ih, xs, rem2, bits2, e, {})", x.sx_law(item, ["rem", "bits", "x", "r3", "b3", "eri"]));
         o!(self);
         o!(self, "def {b}.sx.items(k: Nat, +rem: Nat, +bits: Ap.Bits(), +xs: {ls}, +rem2: Nat, +bits2: Ap.Bits(), +e: {{{gb}.items(k, Ap.Cur{{rem, bits}}) == Done{{(xs, Ap.Cur{{rem2, bits2}})}} : Ap.Rd({ls})}}) -> {sxi}(bits, xs, rem, rem2, bits2, k):");
         o!(self, "  match k:");
@@ -1117,7 +1119,7 @@ impl<'a> Rec<'a> {
 
     fn sx(&self, i: usize, r: &str, bi: &str, r3: &str, b3: &str, er: &str) -> String {
         let n = &self.names[i];
-        if self.fields[i].optional { format!("{}.o_sx_{n}(p_{n}, {r}, {bi}, {n}, {r3}, {b3}, {er})", self.b) } else { self.p.sx_law(self.fields[i].ty, r, bi, n, r3, b3, er) }
+        if self.fields[i].optional { format!("{}.o_sx_{n}(p_{n}, {r}, {bi}, {n}, {r3}, {b3}, {er})", self.b) } else { self.p.sx_law(self.fields[i].ty, [r, bi, n, r3, b3, er]) }
     }
 
     fn prefix0(&self, hole: &str) -> String {

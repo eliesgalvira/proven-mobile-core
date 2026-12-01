@@ -15,9 +15,13 @@ use std::path::Path;
 
 const KEYWORDS: [&str; 21] = ["def", "type", "match", "case", "import", "as", "is", "for", "law", "return", "if", "else", "do", "with", "true", "false", "lambda", "let", "in", "fn", "use"];
 
-/// The files the generator writes, in the order it writes them.
-pub const FILES: [&str; 5] = ["types.bend", "views.bend", "laws.bend", "proofs.bend", "show.bend"];
-
+/// The Bend name of an ASN.1 name: hyphens become underscores, keywords get one more.
+///
+/// ```
+/// use pmc_tools::ngap::gen::bname;
+/// assert_eq!(bname("NR-CGI"), "NR_CGI");
+/// assert_eq!(bname("is"), "is_");
+/// ```
 pub fn bname(name: &str) -> String {
     let out = name.replace('-', "_");
     if KEYWORDS.contains(&out.as_str()) { out + "_" } else { out }
@@ -43,11 +47,14 @@ pub struct Size {
 impl Size {
     fn new(lb: i128, ub: i128) -> Result<Size> {
         let diff = ub - lb;
-        let (al, n) = match diff + 1 {
-            ..=255 => (false, bitlen(diff)),
-            256 => (true, 8),
-            ..=65536 => (true, 16),
-            _ => return Err(format!("size range {lb}..{ub} needs an unconstrained length")),
+        let (al, n) = if diff < 255 {
+            (false, bitlen(diff))
+        } else if diff == 255 {
+            (true, 8)
+        } else if diff < 65536 {
+            (true, 16)
+        } else {
+            return Err(format!("size range {lb}..{ub} needs an unconstrained length"));
         };
         Ok(Size { al, n, lo: lb, diff })
     }
@@ -136,9 +143,11 @@ pub struct Alias {
     pub root_count: usize,
 }
 
+/// A record's field or a choice's alternative: its Bend and ASN.1 names, type and presence.
 #[derive(Clone, Debug)]
 pub struct Field {
     pub name: String,
+    pub asn: String,
     pub ty: usize,
     pub optional: bool,
 }
@@ -152,7 +161,7 @@ pub enum K {
     Pseudo { short: &'static str },
     Alias(Alias),
     Record { fields: Vec<Field>, ext: bool },
-    Choice { alts: Vec<(String, usize)>, ext: bool },
+    Choice { alts: Vec<Field>, ext: bool },
     List { item: usize, size: Size },
     /// A protocol IE container.
     Message,
@@ -439,7 +448,7 @@ impl Gen {
                 let mut fields = Vec::new();
                 for comp in &c.root {
                     let ft = self.type_of(&comp.ty, &format!("{name}-{}", comp.name))?;
-                    fields.push(Field { name: bname(&comp.name), ty: ft, optional: comp.optional });
+                    fields.push(Field { name: bname(&comp.name), asn: comp.name.clone(), ty: ft, optional: comp.optional });
                     self.types[i].deps.push(ft);
                 }
                 K::Record { fields, ext: c.ext.is_some() }
@@ -448,7 +457,7 @@ impl Gen {
                 let mut alts = Vec::new();
                 for comp in &c.root {
                     let at = self.type_of(&comp.ty, &format!("{name}-{}", comp.name))?;
-                    alts.push((bname(&comp.name), at));
+                    alts.push(Field { name: bname(&comp.name), asn: comp.name.clone(), ty: at, optional: false });
                     self.types[i].deps.push(at);
                 }
                 K::Choice { alts, ext: c.ext.is_some() }
@@ -699,24 +708,25 @@ impl Gen {
         Ok(())
     }
 
-    fn emit_choice(&mut self, t: &T, alts: &[(String, usize)], ext: bool) -> Result<()> {
+    fn emit_choice(&mut self, t: &T, alts: &[Field], ext: bool) -> Result<()> {
         let b = &t.bend;
+        let alts: Vec<(&String, usize)> = alts.iter().map(|a| (&a.name, a.ty)).collect();
         let count = alts.len() as i128;
         let (n, diff) = (bitlen(count - 1), count - 1);
         o!(self, "{}", self.comment(t, "CHOICE")?);
         o!(self, "type {b} is Data:");
-        for (an, at) in alts {
+        for (an, at) in &alts {
             o!(self, "  {b}_{an}{{v: {}}}", self.r(*at));
         }
         o!(self);
         o!(self, "def {b}.valid(x: {b}) -> Bool:");
         o!(self, "  match x:");
-        for (an, at) in alts {
+        for (an, at) in &alts {
             o!(self, "    case {b}_{an}{{v}}:");
             o!(self, "      {}", self.types[*at].valid("v"));
         }
         o!(self);
-        for (an, at) in alts {
+        for (an, at) in &alts {
             o!(self, "def {b}.c_{an}(r: Ap.Rd({})) -> Ap.Rd({b}):", self.r(*at));
             o!(self, "  match r:");
             o!(self, "    case Fail{{e}}:");
@@ -764,7 +774,7 @@ impl Gen {
         o!(self);
         o!(self, "def {b}.after(x: {b}, +rem: Nat) -> Nat:");
         o!(self, "  match x:");
-        for (an, at) in alts {
+        for (an, at) in &alts {
             o!(self, "    case {b}_{an}{{v}}:");
             o!(self, "      {}", self.types[*at].after("v", &r1));
         }
@@ -1046,34 +1056,70 @@ pub fn write(asn: &Path, out: &Path) -> Result<String> {
     Ok(format!("{} types, {} views, laws, proofs and show -> {}", g.topo.len(), g.messages.len(), out.display()))
 }
 
-/// `check ASN_DIR GEN_DIR`: regenerate in memory and compare byte for byte with every `.bend`
-/// file in GEN_DIR. Prints `ok`/`DIFF`/`MISSING`/`EXTRA` per file; true when all agree.
+/// One `ok`/`DIFF` line per file either side has, and whether every file agrees byte for byte.
+pub fn compare(fresh: &BTreeMap<String, Vec<u8>>, committed: &BTreeMap<String, Vec<u8>>) -> (Vec<String>, bool) {
+    let names: std::collections::BTreeSet<&String> = fresh.keys().chain(committed.keys()).collect();
+    let mut ok = true;
+    let lines = names
+        .into_iter()
+        .map(|name| {
+            let diff = match (fresh.get(name), committed.get(name)) {
+                (Some(a), Some(b)) if a == b => return format!("ok   {name}"),
+                (Some(a), Some(b)) => format!("line {} differs", first_diff_line(a, b)),
+                (Some(_), None) => "generated, not committed".into(),
+                (None, _) => "committed, not generated".into(),
+            };
+            ok = false;
+            format!("DIFF {name}: {diff}")
+        })
+        .collect();
+    (lines, ok)
+}
+
+fn first_diff_line(a: &[u8], b: &[u8]) -> usize {
+    let i = a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
+    1 + a[..i].iter().filter(|&&c| c == b'\n').count()
+}
+
+/// `check ASN_DIR GEN_DIR`: regenerate in memory and compare with every `.bend` file in GEN_DIR;
+/// true when all agree.
 pub fn check(asn: &Path, dir: &Path) -> Result<bool> {
-    let fresh: BTreeMap<String, Vec<u8>> = Gen::build(asn)?.files()?.into_iter().map(|(n, t)| (n.to_string(), t.into_bytes())).collect();
+    let fresh = Gen::build(asn)?.files()?.into_iter().map(|(n, t)| (n.to_string(), t.into_bytes())).collect();
     let mut committed = BTreeMap::new();
     for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
         let p = e.map_err(|e| e.to_string())?.path();
-        if p.extension().is_some_and(|x| x == "bend") {
-            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            committed.insert(name, std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?);
+        if let (Some(name), Some("bend")) = (p.file_name().and_then(|n| n.to_str()), p.extension().and_then(|x| x.to_str())) {
+            committed.insert(name.to_string(), std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?);
         }
     }
-    let mut ok = true;
-    for name in fresh.keys().chain(committed.keys()).collect::<std::collections::BTreeSet<_>>() {
-        let verdict = match (fresh.get(name), committed.get(name)) {
-            (Some(a), Some(b)) if a == b => "ok   ",
-            (Some(a), Some(b)) => {
-                let line = a.split(|&c| c == b'\n').zip(b.split(|&c| c == b'\n')).position(|(x, y)| x != y).map_or(a.len().min(b.len()), |l| l + 1);
-                println!("DIFF {name}: first difference at line {line} ({} bytes generated, {} committed)", a.len(), b.len());
-                ok = false;
-                continue;
-            }
-            (Some(_), None) => "MISSING",
-            (None, _) => "EXTRA",
-        };
-        ok &= verdict == "ok   ";
-        println!("{verdict} {name}");
+    let (lines, ok) = compare(&fresh, &committed);
+    for line in lines {
+        println!("{line}");
     }
-    println!("{}", if ok { "generated code is current" } else { "generated code differs: run `pmc-tools ngap gen tools/ngap-gen/asn kernel/ngap/gen`" });
+    println!("{}", if ok { "generated code is current" } else { "generated code differs: `pmc-tools ngap gen ASN_DIR GEN_DIR` rewrites it" });
     Ok(ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn files(entries: &[(&str, &str)]) -> BTreeMap<String, Vec<u8>> {
+        entries.iter().map(|(n, t)| (n.to_string(), t.as_bytes().to_vec())).collect()
+    }
+
+    #[test]
+    fn compare_reports_equal_altered_missing_and_extra_files() {
+        let fresh = files(&[("a.bend", "x\ny\n"), ("b.bend", "x\ny\n"), ("c.bend", "")]);
+        let committed = files(&[("a.bend", "x\ny\n"), ("b.bend", "x\nY\n"), ("d.bend", "")]);
+        let (lines, ok) = compare(&fresh, &committed);
+        assert!(!ok);
+        assert_eq!(lines, ["ok   a.bend", "DIFF b.bend: line 2 differs", "DIFF c.bend: generated, not committed", "DIFF d.bend: committed, not generated"]);
+        assert!(compare(&fresh, &fresh).1);
+    }
+
+    #[test]
+    fn compare_sees_line_endings() {
+        assert_eq!(compare(&files(&[("a.bend", "x\n")]), &files(&[("a.bend", "x\r\n")])).0, ["DIFF a.bend: line 1 differs"]);
+    }
 }

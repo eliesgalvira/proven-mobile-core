@@ -1,7 +1,6 @@
 //! `pmc-tools`: the repository's tools, one subcommand each.
 
-mod asn1;
-mod ngap;
+use pmc_tools::ngap;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -11,6 +10,7 @@ const USAGE: &str = "usage:
   pmc-tools ngap check ASN_DIR GEN_DIR      regenerate and compare byte for byte with GEN_DIR
   pmc-tools ngap ies ASN_DIR MESSAGE...     IEs of each message and the named types they reach
   pmc-tools ngap closure ASN_DIR            type closure of the milestone message set, by tier
+  pmc-tools ngap schema ASN_DIR             the generated types as JSON, for the pycrate oracle
   pmc-tools ngap extract ZIP_OR_DOCX OUT_DIR  the ASN.1 modules of TS 38.413, one file each";
 
 fn main() -> ExitCode {
@@ -27,6 +27,16 @@ fn main() -> ExitCode {
         }
         ["ngap", "closure", asn] => ngap::model::Model::load(&PathBuf::from(asn)).and_then(|m| m.closure_report()).map(|out| {
             print!("{out}");
+            true
+        }),
+        ["ngap", "schema", asn] => ngap::gen::Gen::build(&PathBuf::from(asn)).map(|g| {
+            print!("{}", ngap::schema::schema(&g));
+            true
+        }),
+        ["ngap", "extract", src, out] => ngap::extract::extract(&PathBuf::from(src), &PathBuf::from(out)).map(|report| {
+            for line in report {
+                println!("{line}");
+            }
             true
         }),
         _ => {

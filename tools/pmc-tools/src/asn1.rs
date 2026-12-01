@@ -201,6 +201,15 @@ pub enum Setting {
 
 const BASIC: [&str; 7] = ["NULL", "BOOLEAN", "PrintableString", "VisibleString", "UTF8String", "IA5String", "NumericString"];
 
+/// The module in `text`.
+///
+/// ```
+/// use pmc_tools::asn1::{parse_module, Assignment, Kind};
+/// let m = parse_module("M DEFINITIONS AUTOMATIC TAGS ::= BEGIN T ::= SEQUENCE (SIZE(1..8)) OF INTEGER (0..7) END").unwrap();
+/// let (name, Assignment::Type { ty, .. }) = &m.assignments[0] else { panic!() };
+/// assert_eq!(name, "T");
+/// assert!(matches!(ty.kind, Kind::SequenceOf(_)));
+/// ```
 pub fn parse_module(text: &str) -> Result<Module, Error> {
     let toks = lex(text)?;
     let mut p = Parser { toks: &toks, pos: 0 };

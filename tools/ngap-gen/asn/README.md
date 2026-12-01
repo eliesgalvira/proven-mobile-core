@@ -1,6 +1,6 @@
 # NGAP ASN.1, 3GPP TS 38.413 V17.15.0 (Release 17)
 
-These six modules are the ASN.1 of 3GPP TS 38.413 V17.15.0 (2026-03), "NG-RAN; NG Application Protocol (NGAP) (Release 17)", §9.4. They are unedited: `extract.py` copies each block between `-- ASN1START` and `-- ASN1STOP` into `<ModuleName>.asn`.
+These six modules are the ASN.1 of 3GPP TS 38.413 V17.15.0 (2026-03), "NG-RAN; NG Application Protocol (NGAP) (Release 17)", §9.4. They are unedited: `pmc-tools ngap extract` copies each block between `-- ASN1START` and `-- ASN1STOP` into `<ModuleName>.asn`.
 
 | | |
 |---|---|
@@ -9,7 +9,7 @@ These six modules are the ASN.1 of 3GPP TS 38.413 V17.15.0 (2026-03), "NG-RAN; N
 | Zip sha256 | `6aef2bff270c5e8d9283a3ca5da5c4cba21151cdbf382f52fb30e5d1c892d5e6` |
 | Contents | `38413-hf0.docx` (3,133,084 bytes, dated 2026-02-24 inside the zip) |
 | Title page | "3GPP TS 38.413 V17.15.0 (2026-03) … (Release 17)" |
-| Extracted | 2026-11-01, `python3 -I extract.py 38413-hf0.zip asn/` |
+| Extracted | 2026-11-01 with the Python extractor; 2026-12-01 `pmc-tools ngap extract 38413-hf0.zip tools/ngap-gen/asn` gives the same six files byte for byte |
 
 | File | Lines | sha256 |
 |---|---|---|

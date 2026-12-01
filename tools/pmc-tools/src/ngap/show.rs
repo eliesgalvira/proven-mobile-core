@@ -158,9 +158,9 @@ pub fn show(g: &Gen) -> Result<String> {
             K::Choice { alts, .. } => {
                 o!(l, "def {b}.show(x: G.{b}) -> String:");
                 o!(l, "  match x:");
-                for (j, (an, at)) in alts.iter().enumerate() {
-                    o!(l, "    case G.{b}_{an}{{v}}:");
-                    o!(l, "      \"{j}:\" ++ {}(v)", g.types[*at].show());
+                for (j, a) in alts.iter().enumerate() {
+                    o!(l, "    case G.{b}_{}{{v}}:", a.name);
+                    o!(l, "      \"{j}:\" ++ {}(v)", g.types[a.ty].show());
                 }
                 o!(l);
             }
