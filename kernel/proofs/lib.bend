@@ -79,6 +79,16 @@ def Bool.not_true(a: Bool, e: {Bool.not(a) == True{} : Bool}) -> {a == False{} :
     case False{}:
       {==}
 
+def Bool.not_false(+x: Bool, +e: {x == False{} : Bool}) -> {Bool.not(x) == True{} : Bool}:
+  (%Equal.sym(Bool, x, False{}, e) : {Bool.not(_) == True{} : Bool}; {==})
+
+def Bool.excluded(+b: Bool) -> {Bool.or(b, Bool.not(b)) == True{} : Bool}:
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
 def Bool.or_false_l(a: Bool, b: Bool, e: {Bool.or(a, b) == False{} : Bool}) -> {a == False{} : Bool}:
   match a:
     case True{}:

@@ -1661,7 +1661,13 @@ law smf.establish.reject_leaves_state:
 # says), whatever the items around it do. What its entry is then, items
 # after it that modify another session under the same key would decide,
 # which no reachable state has (smf.ip_pool.unique) but this law does not
-# assume.
+# assume. While the session's UE is in N2 handover, it holds its NAS context
+# but no route the handover will keep, so the last three conjuncts leave the
+# release owed in its handover phase instead of sent (St.Ue.owes; how it is
+# sent, smf.handover.release_obligation): when the session's guard fires while
+# it is set up, or after N1 retries of its Session Modification; when the UPF
+# refuses its Session Modification; and when the last item naming it in the
+# gNB's Setup Response has a tunnel that does not read.
 law smf.establish.failure_releases:
   for +st: St.State
   for +entropy: B.Bytes()
@@ -2273,7 +2279,8 @@ law amf.handover.guarded:
 # with an IPv4 tunnel and deletes the others at the UPF; the context put on
 # the target; the source told to release the UE; PDU Session Release Command
 # to the UE through the target for each session it was owed the release of
-# (St.Phase.owe), then for each session not repointed, sealed in turn
+# (St.Phase.owe), then for each session not repointed that it was not owed
+# already, each once (St.Owed.add_all), sealed in turn
 # (Gs.Gsm.releases_held): in a PDU Session Resource Release Command where the
 # target admitted the session, and so holds resources for it, in DL NAS
 # Transport where it did not (§4.3.4.2); the context holding the NAS context
@@ -2312,8 +2319,8 @@ law amf.handover.notify_releases:
   for +eo: {U32.is_eq(St.Ue.assoc(ue), assoc) == False{} : Bool}
   for +ef: {St.Ues.ran_free(k, assoc, ran, St.State.ues(st)) == True{} : Bool}
   for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
-  {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)))) == Some{St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, List.append(&2, U32, owed, Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st)))), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})} : Maybe<&2, St.Ue>}
-  & {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Ng.Out.join(Sw.Sw.sessions(ts, St.Sessions.of_ue(k, St.State.sessions(st)), St.State.pfcp_seq(st)), (St.Put{k, St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, List.append(&2, U32, owed, Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st)))), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})}, [])), Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), Ho.Ho.radio(G.CauseRadioNetwork.successful_handover())} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, List.append(&2, U32, owed, Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st)))), ctx)), [Ng.TimerCancel{k}, Ng.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}]))) : Ng.Step()}
+  {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)))) == Some{St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})} : Maybe<&2, St.Ue>}
+  & {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Ng.Out.join(Sw.Sw.sessions(ts, St.Sessions.of_ue(k, St.State.sessions(st)), St.State.pfcp_seq(st)), (St.Put{k, St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})}, [])), Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), Ho.Ho.radio(G.CauseRadioNetwork.successful_handover())} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), [Ng.TimerCancel{k}, Ng.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}]))) : Ng.Step()}
 
 # TS 23.502 §4.9.1.3.1 lets the AMF hold back N2 procedures unrelated to
 # an N2 handover while it runs, and TS 24.501 §6.3.3.2 has the network tell
@@ -2338,7 +2345,11 @@ law amf.handover.notify_releases:
 #   under the downlink COUNT after the one before, from the context's: in a
 #   PDU Session Resource Release Command where the gNB holds the session's
 #   resources, in DL NAS Transport where it holds none;
-# - a session is owed once, however often it is added.
+# - a session is owed once, however often it is added;
+# - the kernel definitions these conjuncts name do what they say, unfolded,
+#   so that changing one changes the law: St.Owed.has, St.Owed.add,
+#   St.Owed.add_all, Gs.Gsm.holds, Ho.Ho.paid, Ho.Ho.back and the parts of what
+#   was told.
 law smf.handover.release_obligation:
   for +st: St.State
   for +ev: F.Evt
@@ -2375,6 +2386,10 @@ law smf.handover.release_obligation:
   for +keys: N.Nas.Keys
   for +dl: N.Nas.Count
   for +ul: Maybe<&2, N.Nas.Count>
+  for +side: Maybe<&2, St.Side>
+  for +before: List<&2, Ng.Act>
+  for +after: List<&2, Ng.Act>
+  for +xs: List<&2, U32>
   for +eu: {St.Ues.unique(St.State.ues(st)) == True{} : Bool}
   for +eg: {Tb.Table.get(St.Ue, k, St.State.ues(st)) == Some{u} : Maybe<&2, St.Ue>}
   for +eph: {St.Ue.phase(u) == St.Handover{ctx, nh, source, leg, owed} : St.Phase}
@@ -2397,6 +2412,17 @@ law smf.handover.release_obligation:
   & {St.Owed.has(q, St.Owed.add(q, more)) == True{} : Bool}
   & ({St.Owed.has(psi, more) == True{} : Bool} -> {St.Owed.has(psi, St.Owed.add(q, more)) == True{} : Bool})
   & ({St.Owed.has(q, more) == True{} : Bool} -> {St.Owed.add(q, more) == more : List<&2, U32>})
+  & ({St.Owed.has(q, more) == False{} : Bool} -> {St.Owed.add(q, more) == List.append(&2, U32, more, [q]) : List<&2, U32>})
+  & {St.Owed.has(q, []) == False{} : Bool}
+  & {St.Owed.has(q, psi <> more) == Bool.or(U32.is_eq(psi, q), St.Owed.has(q, more)) : Bool}
+  & {St.Owed.add_all([], more) == more : List<&2, U32>}
+  & {St.Owed.add_all(q <> xs, more) == St.Owed.add_all(xs, St.Owed.add(q, more)) : List<&2, U32>}
+  & {Gs.Gsm.holds(q, None{}) == True{} : Bool}
+  & {Gs.Gsm.holds(q, Some{more}) == St.Owed.has(q, more) : Bool}
+  & {Gs.Gsm.Told.ctx((ctx, before)) == ctx : N.Nas.Ctx}
+  & {Gs.Gsm.Told.acts((ctx, before)) == before : List<&2, Ng.Act>}
+  & {Ho.Ho.paid(k, u, owed, ctx) == Gs.Gsm.releases_held(k, St.Ue.assoc(u), St.Ue.stream(u), St.Ue.ran_id(u), None{}, owed, ctx) : Sigma<&2, &2, N.Nas.Ctx, _ => List<&2, Ng.Act>>}
+  & {Ho.Ho.back(k, u, ctx, nh, owed, side, before, after) == (St.Rephase{k, St.Registered{Gs.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, side}}, List.append(&2, Ng.Act, before, List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Ho.Ho.paid(k, u, owed, ctx)), after))) : Ng.GOut()}
 
 # TS 38.413 §8.3.3: the side an N2 handover released, the source after
 # Handover Notify or the target after a cancel or the guard firing, answers

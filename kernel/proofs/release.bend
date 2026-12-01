@@ -349,7 +349,7 @@ def Rb.owes_at(+st: S.State, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +s
   %Equal.sym(S.Phase, S.Ue.phase(u), S.Handover{ctx, nh, source, leg, owed}, eph) : {S.Phase.owes(_, psi) == True{} : Bool}
   hh
 
-def L.smf.handover.release_obligation(st, ev, entropy, k, u, ctx, nh, source, leg, owed, psi, q, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, cause, diag, sp, v, rkey, rassoc, rstream, rran, held, more, keys, dl, ul, eu, eg, eph):
+def L.smf.handover.release_obligation(st, ev, entropy, k, u, ctx, nh, source, leg, owed, psi, q, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, cause, diag, sp, v, rkey, rassoc, rstream, rran, held, more, keys, dl, ul, side, before, after, xs, eu, eg, eph):
   +tc = N.Step.of(st, Ho.Ho.back(k, u, ctx, nh, owed, Some{S.Leg.side(leg)}, [N.UeSend{S.Ue.assoc(u), S.Ue.stream(u), k, Ho.Ho.cancel_ack(k, S.Ue.ran_id(u))}], List.append(&2, N.Act, Ho.Ho.drop(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.handover_cancelled())), [N.TimerCancel{k}, N.Note{F.Info{}, "NGAP: Handover Cancel; the target released"}])))
   +tf = N.Step.of(st, Ho.Ho.back(k, u, ctx, nh, owed, None{}, [Ho.Ho.preparation_failure(k, u, cause)], [N.TimerCancel{k}, N.Note{F.Warn{}, "NGAP: Handover Failure; Handover Preparation Failure sent to the source"}]))
   +w = S.Ue.with_phase(u, S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, None{}})
@@ -366,4 +366,6 @@ def L.smf.handover.release_obligation(st, ev, entropy, k, u, ctx, nh, source, le
    {==},
    POw.Ow.add_self(q, more),
    e => POw.Ow.add_keep(psi, q, more, e),
-   e => POw.Ow.add_held(q, more, e))
+   e => POw.Ow.add_held(q, more, e),
+   e => POw.Ow.add_fresh(q, more, e),
+   {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==})

@@ -370,6 +370,14 @@ def Owed.add_if(+psi: U32, +owed: List<&2, U32>, held: Bool) -> List<&2, U32>:
 def Owed.add(+psi: U32, +owed: List<&2, U32>) -> List<&2, U32>:
   Owed.add_if(psi, owed, Owed.has(psi, owed))
 
+# The identities of more added in turn, each unless it is owed already.
+def Owed.add_all(more: List<&2, U32>, +owed: List<&2, U32>) -> List<&2, U32>:
+  match more:
+    case Nil{}:
+      owed
+    case +p <> rest:
+      Owed.add_all(rest, Owed.add(p, owed))
+
 def Phase.owe(p: Phase, +psi: U32) -> Phase:
   match p:
     case Handover{ctx, nh, source, leg, +owed}:

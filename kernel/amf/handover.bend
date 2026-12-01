@@ -248,7 +248,9 @@ def Ho.failure_phase(+assoc: U32, +key: U32, +ue: S.Ue, cause: G.Cause, p: S.Pha
 # Handover Notify from the target, under the RAN-UE-NGAP-ID it acknowledged
 # with, still free on it: the UE moves to the target, each session the target
 # admitted has its downlink repointed and the others are released; the UE is
-# told of the releases it was owed, then of those, through the target, in a
+# told of the releases it was owed, then of those it was not owed already
+# (a session dropped during the handover is still being deleted, so the
+# target never admitted it), each once, through the target, in a
 # PDU Session Resource Release Command for a session the target admitted and
 # so holds resources for, in DL NAS Transport otherwise; and the source is
 # told to release the UE.
@@ -258,7 +260,7 @@ def Ho.complete(+st: S.State, +assoc: U32, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ct
       (S.Keep{}, N.Ngap.unknown_ue(assoc))
     case True{}:
       +rows = S.Sessions.of_ue(key, S.State.sessions(st))
-      +told = Gsm.Gsm.releases_held(key, assoc, s, r, Some{Sw.Sw.psis(ts)}, List.append(&2, U32, owed, Sw.Sw.released(ts, rows)), ctx)
+      +told = Gsm.Gsm.releases_held(key, assoc, s, r, Some{Sw.Sw.psis(ts)}, S.Owed.add_all(Sw.Sw.released(ts, rows), owed), ctx)
       N.Out.also(N.Out.join(Sw.Sw.sessions(ts, rows, S.State.pfcp_seq(st)), (S.Put{key, S.Ue.moved(ue, assoc, r, s, S.Registered{Gsm.Gsm.Told.ctx(told), nh, Some{S.Side{S.Ue.assoc(ue), Some{S.Ue.ran_id(ue)}}}})}, [])), N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), Ho.radio(G.CauseRadioNetwork.successful_handover())} <> List.append(&2, N.Act, Gsm.Gsm.Told.acts(told), [N.TimerCancel{key}, N.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}]))
 
 def Ho.notify_phase(+st: S.State, +assoc: U32, +key: U32, +ue: S.Ue, +ran: B.Bytes(), p: S.Phase) -> N.GOut():

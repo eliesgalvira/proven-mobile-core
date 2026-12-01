@@ -57,6 +57,9 @@ def Ow.add_keep(+psi: U32, +q: U32, +more: List<&2, U32>, +h: {S.Owed.has(psi, m
 def Ow.add_held(+q: U32, +more: List<&2, U32>, +h: {S.Owed.has(q, more) == True{} : Bool}) -> {S.Owed.add(q, more) == more : List<&2, U32>}:
   (%Equal.sym(Bool, S.Owed.has(q, more), True{}, h) : {S.Owed.add_if(q, more, _) == more : List<&2, U32>}; {==})
 
+def Ow.add_fresh(+q: U32, +more: List<&2, U32>, +h: {S.Owed.has(q, more) == False{} : Bool}) -> {S.Owed.add(q, more) == List.append(&2, U32, more, [q]) : List<&2, U32>}:
+  (%Equal.sym(Bool, S.Owed.has(q, more), False{}, h) : {S.Owed.add_if(q, more, _) == List.append(&2, U32, more, [q]) : List<&2, U32>}; {==})
+
 # A phase owing q, or in N2 handover, after another release owed.
 def Ow.phase_keep(+p: S.Phase, +psi: U32, +q: U32, +h: {S.Phase.owes(p, psi) == True{} : Bool}) -> {S.Phase.owes(S.Phase.owe(p, q), psi) == True{} : Bool}:
   match p:
