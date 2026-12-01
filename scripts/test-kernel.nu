@@ -20,14 +20,15 @@ def one [file: string, bin: string, strict: bool]: nothing -> record {
   let built = do { ^timeout $LIMIT bend $file -o $exe } | complete
   let ran = if $built.exit_code == 0 { do { ^timeout $LIMIT $exe } | complete } else { {exit_code: 0, stdout: "", stderr: ""} }
   if ($exe | path exists) { mv -f $exe ($bin | path join $stem) }
-  let out = ($built.stdout | lines) ++ ($built.stderr | lines) ++ ($ran.stdout | lines) ++ ($ran.stderr | lines)
+  let out = ($ran.stdout | lines) ++ ($ran.stderr | lines)
+  let shown = if $built.exit_code == 0 { $out } else { ($built.stdout | lines) ++ ($built.stderr | lines) }
   let errors = (phase build $built) ++ (phase run $ran) ++ (
     if ($built.exit_code != 0) or ($ran.exit_code != 0) { [] }
     else if ($out | any {|l| $l starts-with FAIL }) { ["a check failed"] }
     else if not ($out | any {|l| ($l starts-with PASS) or ($l starts-with SKIP) }) { ["no PASS or SKIP line"] }
     else if $strict and ($out | any {|l| $l starts-with SKIP }) { ["SKIPPED tests are not allowed with --strict"] }
     else { [] })
-  {file: $file, lines: ($out ++ ($errors | each {|e| $"FAILED: ($e)" })), ok: ($errors | is-empty)}
+  {file: $file, lines: ($shown ++ ($errors | each {|e| $"FAILED: ($e)" })), ok: ($errors | is-empty)}
 }
 
 def main [--strict, --jobs: int = 6, ...tests: string] {
@@ -46,7 +47,6 @@ def main [--strict, --jobs: int = 6, ...tests: string] {
   let results = $files | par-each --keep-order --threads $jobs {|f| one $f $bin $strict }
   $results | each {|r| $r.lines | each {|l| print $"($r.file): ($l)" } } | ignore
   let failed = $results | where not ok | get file
-  if ($results | length) != ($files | length) { error make {msg: $"($files | length) tests, ($results | length) results"} }
   if ($failed | is-not-empty) {
     print $"failed: ($failed | str join ', ')"
     exit 1

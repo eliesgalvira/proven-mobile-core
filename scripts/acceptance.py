@@ -36,26 +36,32 @@ PROOF_ROOT = "kernel/PROOF.bend"
 KERNEL_ROOT = "kernel/main.bend"
 LEDGER = "loop/law-changes.md"
 LAW_RE = re.compile(r"`([a-z0-9_]+(?:\.[a-z0-9_]+)+)`")
-TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|#.*|[A-Za-z_][\w.]*|\d\w*|\S')
+TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|#.*|[A-Za-z_][\w.]*|\d\w*|\S')
 IDENT = re.compile(r"[A-Za-z_]")
 
 
 class File:
-    """One .bend file: its imports and top-level items, each as tokens."""
+    """One .bend file: its imports and top-level items, each a kind and its
+    lines as tokens. An item runs from its head (`def`, `type`, `law`, maybe
+    after a decorator) to the next head or import, whatever the indentation
+    of the lines between: Bend reads a column-0 line as part of the item."""
 
     def __init__(self, path, text):
         self.imports = {}
         self.items = {}
         self.ctors = {}
         self.dups = []
+        self.stray = []
         here = posixpath.dirname(path)
         name = None
         for line in text.splitlines():
             toks = [t for t in TOKEN.findall(line) if not t.startswith("#")]
-            if line[:1] not in ("", " ", "\t", "#"):
-                name = None
+            if not toks:
+                continue
+            if line[:1] not in (" ", "\t"):
                 imp = re.match(r"import\s+(\S+)\s+as\s+(\w+)", line)
                 if imp:
+                    name = None
                     self.imports[imp.group(2)] = posixpath.normpath(posixpath.join(here, imp.group(1)))
                     continue
                 head = toks[2:] if toks[:1] == ["@"] else toks
@@ -63,12 +69,17 @@ class File:
                     name = head[1]
                     if name in self.items:
                         self.dups.append(name)
-                    self.items[name] = (head[0], head)
+                    self.items[name] = (head[0], [head])
                     continue
-            if name and toks:
-                self.items[name][1].extend(toks)
-                if self.items[name][0] == "type" and len(toks) > 1 and toks[1] == "{" and IDENT.match(toks[0]):
-                    self.ctors[toks[0]] = name
+                if toks[:1] == ["import"]:
+                    name = None
+                    continue
+            if name is None:
+                self.stray.append(line)
+                continue
+            self.items[name][1].append(toks)
+            if self.items[name][0] == "type" and len(toks) > 1 and toks[1] == "{" and IDENT.match(toks[0]):
+                self.ctors[toks[0]] = name
 
 
 class Tree:
@@ -101,11 +112,19 @@ class Tree:
                 return (path, g.ctors[name])
         return None
 
+    def toks(self, key):
+        return [t for line in self.files[key[0]].items[key[1]][1] for t in line]
+
+    def refs(self, path, toks):
+        found = (self.resolve(path, t) for t in toks if IDENT.match(t))
+        return {d for d in found if d}
+
     def deps(self, key):
-        path, name = key
-        toks = self.files[path].items[name][1]
-        found = (self.resolve(path, t) for t in toks[2:] if IDENT.match(t))
-        return {d for d in found if d and d != key}
+        return self.refs(key[0], self.toks(key)[2:]) - {key}
+
+    def is_type(self, key):
+        kind, lines = self.files[key[0]].items[key[1]]
+        return kind == "type" or (kind == "def" and lines[0][-2:] in (["Data", ":"], ["Set", ":"]))
 
     def reach(self, roots, stop=frozenset()):
         seen, todo = set(), list(roots)
@@ -118,7 +137,7 @@ class Tree:
         return seen
 
     def text(self, key):
-        return " ".join(self.files[key[0]].items[key[1]][1])
+        return " ".join(self.toks(key))
 
 
 def laws(tree):
@@ -169,14 +188,16 @@ def runs(tree):
 
 def meaning(tree, key, kernel):
     """{definition: text} a law means: itself, the definitions it reaches
-    outside the kernel's code, and the types of its `for` lines."""
+    outside the kernel's code, and the types its `for` lines range over,
+    with the types of their fields."""
     keys = tree.reach([key], stop=kernel) | {key}
-    toks = tree.files[key[0]].items[key[1]][1]
-    for i, t in enumerate(toks):
-        if t == "for" and i + 3 < len(toks) and toks[i + 2] == ":":
-            r = tree.resolve(key[0], toks[i + 3])
-            if r and tree.files[r[0]].items[r[1]][0] == "type":
-                keys.add(r)
+    fors = [t for line in tree.files[key[0]].items[key[1]][1] if line[:1] == ["for"] for t in line[1:]]
+    todo = [r for r in tree.refs(key[0], fors) if tree.is_type(r)]
+    while todo:
+        r = todo.pop()
+        if r not in keys:
+            keys.add(r)
+            todo.extend(d for d in tree.deps(r) if tree.is_type(d))
     return {f"{p}:{n}": tree.text((p, n)) for p, n in keys}
 
 
@@ -185,30 +206,44 @@ def ledger(text):
 
 
 def changed_laws(old_tree, new_tree, old_ledger, new_ledger, base):
+    """A changed law is covered by an entry added since the base naming it,
+    or, when its statement stayed, by entries naming every definition
+    (`path:Name`) whose change reached it, so one type reviewed once covers
+    every law over it."""
     old_laws, _ = laws(old_tree)
     new_laws, _ = laws(new_tree)
     old_kernel, new_kernel = runs(old_tree), runs(new_tree)
+    ran = {f"{p}:{n}" for p, n in new_kernel}
     listed = {re.match(r"^- `([^`]+)`", line).group(1) for line in ledger(new_ledger) - ledger(old_ledger)}
-    changed = {}
-    for name, key in old_laws.items():
+    failures, touched, changed = [], set(), set()
+    for name, key in sorted(old_laws.items()):
         if name not in new_laws:
-            changed[name] = "deleted"
-            continue
-        old, new = meaning(old_tree, key, old_kernel), meaning(new_tree, new_laws[name], new_kernel)
-        if old == new:
-            continue
-        if old.get(f"{key[0]}:{name}") != new.get(f"{new_laws[name][0]}:{name}"):
-            changed[name] = "statement differs"
+            why, defs = "deleted", None
         else:
-            diff = sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k))
-            changed[name] = "definitions it means differ: " + ", ".join(diff)
-    return [f"{name}: {why} since {base}; keep it or add an entry to {LEDGER}" for name, why in sorted(changed.items()) if name not in listed] + [
-        f"{name}: {LEDGER} gained an entry but its meaning is unchanged since {base}, or it is new; delete the entry" for name in sorted(listed - changed.keys())]
+            old, new = meaning(old_tree, key, old_kernel), meaning(new_tree, new_laws[name], new_kernel)
+            if old == new:
+                continue
+            if old.get(f"{key[0]}:{name}") != new.get(f"{new_laws[name][0]}:{name}"):
+                why, defs = "statement differs", None
+            else:
+                left = sorted(k for k in old.keys() - new.keys() if k in ran)
+                diff = sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k) and k not in left)
+                defs = set(diff) | set(left)
+                touched |= defs
+                why = "; ".join(([f"definitions it means differ: {', '.join(diff)}"] if diff else [])
+                                + ([f"now run by the kernel, so they leave its meaning for good: {', '.join(left)}"] if left else []))
+        changed.add(name)
+        if name not in listed and not (defs and defs <= listed):
+            failures.append(f"{name}: {why} since {base}; keep it or add an entry to {LEDGER} for the law or for each definition")
+    stale = sorted(e for e in listed if e not in changed and e not in touched)
+    return failures + [f"{e}: {LEDGER} gained an entry but no law's meaning changed through it since {base}, or the law is new; delete the entry" for e in stale]
 
 
 def law_failures(tree, strict):
     stated, dups = laws(tree)
     failures = [f"{name}: stated more than once" for name in dups]
+    failures += [f"{path}: a line outside any definition: {line}" for path, f in tree.files.items() if f for line in f.stray]
+    # bend --verdict fails on an unproven law too; this fails in seconds, not minutes.
     if strict:
         done = proven(tree)
         failures += [f"{name}: no proof reachable from {PROOF_ROOT}" for name in sorted(stated) if name not in done]
@@ -226,8 +261,10 @@ class Git:
         self.proc.stdin.write(f"{self.rev}:{path}\n".encode())
         self.proc.stdin.flush()
         header = self.proc.stdout.readline().split()
-        if header[-1] == b"missing":
+        if header[-1:] == [b"missing"]:
             return None
+        if len(header) != 3 or header[1] != b"blob":
+            sys.exit(f"git cat-file {self.rev}:{path}: {b' '.join(header).decode()}")
         body = self.proc.stdout.read(int(header[2]) + 1)
         return body[:-1].decode()
 
@@ -268,9 +305,9 @@ def done_tickets():
 def self_test():
     base = {
         "kernel/main.bend": "import ./step.bend as K\ndef main() -> U32:\n  K.step(K.Up{0})\n",
-        "kernel/step.bend": "type Ev is Data:\n  Up{n: U32}\n  Down{}\n\ndef step(n: U32) -> U32:\n  inc(n)\n\ndef inc(n: U32) -> U32:\n  n + 1\n",
-        "kernel/spec.bend": "import ./step.bend as K\n# what a good step is\ndef good(n: U32) -> Bool:\n  U32.is_lt(n, K.step(n))\n\ndef also(n: U32) -> Bool:\n  good(n)\n",
-        "kernel/LAWS.bend": "import ./spec.bend as S\nimport ./step.bend as K\n\nlaw a.grows:\n  for n: U32\n  {S.also(n) == True{} : Bool}\n\n# typed\nlaw a.events:\n  for e: K.Ev\n  {K.step(1) == 2 : U32}\n",
+        "kernel/step.bend": "def Bytes() -> Data:\n  List<&2, U32>\n\ntype Ev is Data:\n  Up{n: Bytes()}\n  Down{}\n\ndef step(n: Bytes()) -> U32:\n  inc(n)\n\ndef inc(n: U32) -> U32:\n  n + 1\n",
+        "kernel/spec.bend": "import ./step.bend as K\n# what a good step is\ndef good(n: U32) -> Bool:\n  Bool.and(Char.is_eq('#', '#'), U32.is_lt(n, K.step(n)))\n\ndef also(n: U32) -> Bool:\n  good(n)\n",
+        "kernel/LAWS.bend": "import ./spec.bend as S\nimport ./step.bend as K\n\nlaw a.grows:\n  for n: U32\n  {S.also(n) == True{} : Bool}\n\n# typed\nlaw a.events:\n  for +e: List<&2, K.Ev>\n  {K.step(1) == 2 : U32}\n",
         "kernel/ngap/gen/laws.bend": "",
         "kernel/PROOF.bend": "import ./LAWS.bend as L\nimport ./proofs/p.bend as P\n",
         "kernel/proofs/p.bend": "import ../LAWS.bend as Laws\ndef Laws.a.grows(n):\n  0\n\ndef Laws.a.events(e):\n  0\n",
@@ -294,6 +331,11 @@ def self_test():
         ("predicate weakened, entry gained", {"kernel/spec.bend": spec.replace("U32.is_lt(n, K.step(n))", "True{}")}, entry, 0),
         ("predicate weakened, only the last merge's entry", {"kernel/spec.bend": spec.replace("U32.is_lt(n, K.step(n))", "True{}")}, old_ledger, 1),
         ("quantified type narrowed", {"kernel/step.bend": base["kernel/step.bend"].replace("  Down{}\n", "")}, old_ledger, 1),
+        ("predicate weakened on a column-0 line", {"kernel/spec.bend": spec.replace("K.step(n)))\n", "K.step(n)))\n|| True{}\n")}, old_ledger, 1),
+        ("a type the quantified type's field names changed", {"kernel/step.bend": base["kernel/step.bend"].replace("List<&2, U32>", "List<&2, Bool>")}, old_ledger, 1),
+        ("quantified type narrowed, entry for the type", {"kernel/step.bend": base["kernel/step.bend"].replace("  Down{}\n", "")}, old_ledger + "- `kernel/step.bend:Ev`: why.\n", 0),
+        ("entry for a definition no law's change goes through", {}, old_ledger + "- `kernel/step.bend:Ev`: why.\n", 1),
+        ("predicate now run by the kernel", {"kernel/main.bend": "import ./step.bend as K\nimport ./spec.bend as S\ndef main() -> U32:\n  K.step(K.Up{0})\n\ndef dead() -> Bool:\n  S.good(0)\n"}, old_ledger, 1),
         ("entry gained for an unchanged law", {}, entry, 1),
         ("law deleted", {"kernel/LAWS.bend": base["kernel/LAWS.bend"].split("# typed")[0]}, old_ledger, 1),
         ("law stated twice", {"kernel/LAWS.bend": base["kernel/LAWS.bend"] + "\nlaw a.grows:\n  {1 == 1 : U32}\n"}, old_ledger, 2),
@@ -315,7 +357,10 @@ def main():
     tree = Tree(work)
     if "--deps" in args:
         name = args[args.index("--deps") + 1]
-        for key, text in sorted(meaning(tree, laws(tree)[0][name], runs(tree)).items()):
+        stated = laws(tree)[0]
+        if name not in stated:
+            sys.exit(f"no law {name}")
+        for key, text in sorted(meaning(tree, stated[name], runs(tree)).items()):
             print(key, hashlib.sha256(text.encode()).hexdigest()[:12])
         return
     strict = "--strict" in args
@@ -339,10 +384,14 @@ def main():
             failures.append(f"{law}: open, no proof reachable from {PROOF_ROOT} (ticket {ticket})")
     if "--base" in args:
         ref = args[args.index("--base") + 1]
-        base = subprocess.run(["git", "merge-base", "HEAD", ref], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+        mb = subprocess.run(["git", "merge-base", "HEAD", ref], cwd=ROOT, capture_output=True, text=True)
+        if mb.returncode != 0:
+            sys.exit(f"no merge base of HEAD and {ref}: {mb.stderr.strip()}")
+        base = mb.stdout.strip()
         old = Git(base)
         failures.extend(changed_laws(Tree(old), tree, old(LEDGER), work(LEDGER), f"{ref} (merge base {base[:12]})"))
-    for failure in dict.fromkeys(failures):
+    failures = list(dict.fromkeys(failures))
+    for failure in failures:
         print("FAIL", failure)
     mode = "strict" if strict else "done tickets only"
     print(f"acceptance ({mode}): {required} advisory laws required, {len(stated)} laws stated, {len(failures)} failures")
