@@ -100,8 +100,11 @@ def Lv.retried(+st: S.State, +k: U32, +u: S.Ue, +g: S.Guard, +et: {Tb.Table.get(
           Lv.release_get(st, k, S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.ContextSetup{g, ctx, nh, response, complete}, last_dl}, N.Ngap.nas_cause(G.CauseNas.unspecified()))
         case S.Registered{ctx, nh, released}:
           Empty.absurd({Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Registered{ctx, nh, released}, last_dl}, S.Registered{ctx, nh, released}))))) == Some{S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Releasing{S.Guard{0}}, last_dl}} : Maybe<&2, S.Ue>}, P.Refute.none_some(S.Guard, g, eg))
-        case S.Switching{guard, ctx, nh, released}:
-          Lv.release_get(st, k, S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Switching{guard, ctx, nh, released}, last_dl}, N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified()))
+        case S.Switching{+guard, +ctx, +nh, +released}:
+          +w : S.Ue = S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Switching{guard, ctx, nh, released}, last_dl}
+          +o = Gmm.Gmm.expired(st, k, w, S.Switching{guard, ctx, nh, released})
+          sr = Equal.sym(Tb.Table(S.Ue), S.State.ues(K.Kernel.state(N.Step.of(st, o))), PT.Tk.ues(N.Out.tx(o), S.State.ues(st)), PT.Tk.render(st, o))
+          (%sr : {Tb.Table.get(S.Ue, k, _) == Some{S.Ue.with_phase(w, S.Releasing{S.Guard{0}})} : Maybe<&2, S.Ue>}; PT.Rephase.self(k, S.Releasing{S.Guard{0}}, w, S.State.ues(st), et))
         case S.Handover{ctx, nh, source, leg, owed}:
           eq = Equal.sym(S.Guard, S.Guard{0}, g, P.Some.inj(S.Guard, S.Guard{0}, g, eg))
           Empty.absurd({Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Handover{ctx, nh, source, leg, owed}, last_dl}, S.Handover{ctx, nh, source, leg, owed}))))) == Some{S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Releasing{S.Guard{0}}, last_dl}} : Maybe<&2, S.Ue>}, P.Refute.true_false((%eq : {U32.is_lt(S.Guard.retries(_), Gmm.Gmm.max_retries()) == False{} : Bool}; er)))
@@ -4263,6 +4266,14 @@ def Lw.ho_expired(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.
   +n : List<&2, N.Act> = [N.Note{F.Warn{}, "NGAP: N2 handover guard expired; the UE stays with its owner"}]
   Lw.back(st, key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, Ho.Ho.expiry(key, ue, leg), n, Lv.held_live(st, key, ek), Lw.ho_expiry(st, key, ue, leg, ek), {==}, Lv.chain_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, ep, Some{nh}, Lv.chains_same(nh)), +tx => +hi => Lv.expiry_stops(tx, key, ue, leg), +tx => +hi => {==}, PF.Fs.back_ok(st, key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, Ho.Ho.expiry(key, ue, leg), n, PF.Fs.view_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, ep), PF.Fs.expiry_mute(key, ue, leg), {==}))
 
+def Lw.switch_failed(+st: S.State, +key: U32, +ue: S.Ue, +psis: List<&2, U32>, +ek: {Lv.held(st, key) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.switch_failed(key, ue, psis)) == True{} : Bool}:
+  +cause = N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())
+  +a : N.Act = N.SwitchFail{S.Ue.assoc(ue), S.Ue.stream(ue), Some{key}, N.Ngap.big(key), S.Ue.ran_id(ue), psis, cause}
+  +b : N.Act = N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), cause}
+  +c : N.Act = N.TimerStart{Some{key}, key, N.Ue.guard_ms()}
+  +d : N.Act = N.Note{F.Warn{}, "NGAP: Path Switch failed; UE released"}
+  Lv.leaf(st, S.Rephase{key, S.Releasing{S.Guard{0}}}, [a, b, c, d], Lv.cons(st, a, [b, c, d], Lv.held_live(st, key, ek), Lv.cons(st, b, [c, d], Lv.held_live(st, key, ek), Lv.cons(st, c, [d], Lv.ue_start(st, key, N.Ue.guard_ms(), ek), {==}))), {==}, {==}, {==}, {==})
+
 def Lw.expired(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p : S.Phase}) -> {Lv.okf(st, Gmm.Gmm.expired(st, key, ue, p)) == True{} : Bool}:
   match p:
     case S.Created{}:
@@ -4277,8 +4288,8 @@ def Lw.expired(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {Lv.held(st
       Lw.retry_if(st, key, ue, guard, S.ContextSetup{guard, ctx, nh, response, complete}, U32.is_lt(S.Guard.retries(guard), Gmm.Gmm.max_retries()), ek, P.Bool.and_intro(Lv.chain(st, key, Some{nh}), True{}, Lv.chain_at(st, key, ue, S.ContextSetup{guard, ctx, nh, response, complete}, eg, ep, Some{nh}, Lv.chains_same(nh)), {==}), ehome, {==}, PF.Fs.view_at(st, key, ue, S.ContextSetup{guard, ctx, nh, response, complete}, eg, ep))
     case S.Registered{ctx, nh, released}:
       {==}
-    case S.Switching{guard, ctx, nh, released}:
-      Lw.release(st, key, ue, N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified()), ek, ehome)
+    case S.Switching{guard, ctx, nh, +released}:
+      Lw.switch_failed(st, key, ue, List.append(&2, U32, released, Gsm.Gsm.held_psis(key, S.State.sessions(st))), ek)
     case S.Handover{+ctx, +nh, +source, +leg, +owed}:
       Lw.ho_expired(st, key, ue, ctx, nh, source, owed, leg, ek, eg, ep)
     case S.Renewing{+guard, +ctx, +nh, S.Challenge{+av, +rs}}:
@@ -4335,14 +4346,6 @@ def Lw.established(+st: S.State, +msg: Pf.Msg, +m: Maybe<&2, Sigma<&2, &2, U32, 
 
 def Lw.repoint_done(+st: S.State, +skey: U32, +s: S.Session, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +ekd: {Lv.kept(st, skey) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.repoint_done(st, skey, s, False{})) == True{} : Bool}:
   Lv.dels(st, [(skey, s)], S.State.pfcp_seq(st), Lw.one(st, skey, s, es), Lv.one_kept(st, skey, s, ekd))
-
-def Lw.switch_failed(+st: S.State, +key: U32, +ue: S.Ue, +psis: List<&2, U32>, +ek: {Lv.held(st, key) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.switch_failed(key, ue, psis)) == True{} : Bool}:
-  +cause = N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())
-  +a : N.Act = N.SwitchFail{S.Ue.assoc(ue), S.Ue.stream(ue), Some{key}, N.Ngap.big(key), S.Ue.ran_id(ue), psis, cause}
-  +b : N.Act = N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), cause}
-  +c : N.Act = N.TimerStart{Some{key}, key, N.Ue.guard_ms()}
-  +d : N.Act = N.Note{F.Warn{}, "NGAP: Path Switch failed, no PDU session switched; UE released"}
-  Lv.leaf(st, S.Rephase{key, S.Releasing{S.Guard{0}}}, [a, b, c, d], Lv.cons(st, a, [b, c, d], Lv.held_live(st, key, ek), Lv.cons(st, b, [c, d], Lv.held_live(st, key, ek), Lv.cons(st, c, [d], Lv.ue_start(st, key, N.Ue.guard_ms(), ek), {==}))), {==}, {==}, {==}, {==})
 
 # The Path Switch done: the context the releases leave written, or the UE
 # released if it has no room left.

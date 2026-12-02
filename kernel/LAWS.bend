@@ -2410,6 +2410,46 @@ law amf.path_switch.stored_capabilities:
   & ({N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)))) == True{} : Bool} -> {Gs.Gsm.switch_end(key, ue, ctx, nh, released, p <> more, Some{cfg}) == (St.Rephase{key, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)), nh, None{}}}, Ng.SwitchAck{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ue.caps(ue), nh, p <> more, released, St.Cfg.sst(cfg)} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)), [Ng.TimerCancel{key}, Ng.Note{F.Info{}, "NGAP: Path Switch done"}])) : Ng.GOut()})
   & ({N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)))) == False{} : Bool} -> {Gs.Gsm.switch_end(key, ue, ctx, nh, released, p <> more, Some{cfg}) == (St.Rephase{key, St.Releasing{St.Guard{0}}}, Ng.SwitchAck{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ue.caps(ue), nh, p <> more, released, St.Cfg.sst(cfg)} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)), [Ng.TimerCancel{key}, Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{key}, key, Ng.Ue.guard_ms()}, Ng.Note{F.Info{}, "NGAP: Path Switch done"}])) : Ng.GOut()})
 
+# TS 38.413 §8.4.4.3: the switch's guard firing before the UPF settled every
+# session gives the switch up: Path Switch Request Failure to the target that
+# claimed the UE, naming every session the switch released or still holds
+# (switched, or waiting for the UPF), then UE Context Release Command, the
+# context Releasing under a new guard. A session still waiting settles under
+# its own guard and goes with the UE. The kernel definitions named are pinned
+# by their unfoldings.
+law amf.path_switch.guard_fails:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +k: U32
+  for +u: St.Ue
+  for +g: St.Guard
+  for +ctx: N.Nas.Ctx
+  for +nh: St.Nh
+  for +released: List<&2, U32>
+  for +key: U32
+  for +j: U32
+  for +t: St.Session
+  for +more: Tb.Table(St.Session)
+  for +psi: U32
+  for +ps: List<&2, U32>
+  for +g2: St.Guard
+  for +pti: U32
+  for +accept: Sm.Sm
+  for +request: B.Bytes()
+  for +et: {Tb.Table.get(St.Ue, k, St.State.ues(st)) == Some{u} : Maybe<&2, St.Ue>}
+  for +ep: {St.Ue.phase(u) == St.Switching{g, ctx, nh, released} : St.Phase}
+  {Ke.Kernel.step(st, F.TimerFired{k}, entropy) == Ng.Step.of(st, (St.Rephase{k, St.Releasing{St.Guard{0}}}, [Ng.SwitchFail{St.Ue.assoc(u), St.Ue.stream(u), Some{k}, Ng.Ngap.big(k), St.Ue.ran_id(u), List.append(&2, U32, released, Gs.Gsm.held_psis(k, St.State.sessions(st))), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, Ng.Release{St.Ue.assoc(u), St.Ue.stream(u), k, St.Ue.ran_id(u), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}, Ng.Note{F.Warn{}, "NGAP: Path Switch failed; UE released"}])) : Ng.Step()}
+  & {Gs.Gsm.held_psis(key, []) == [] : List<&2, U32>}
+  & {Gs.Gsm.held_psis(key, (j, t) <> more) == Gs.Gsm.psi_if(St.Session.psi(t), Gs.Gsm.held_psis(key, more), Bool.and(St.Maybe.same_u32(St.Session.tag(t), Some{key}), Gs.Gsm.held(St.Session.phase(t)))) : List<&2, U32>}
+  & {Gs.Gsm.psi_if(psi, ps, True{}) == psi <> ps : List<&2, U32>}
+  & {Gs.Gsm.psi_if(psi, ps, False{}) == ps : List<&2, U32>}
+  & {Gs.Gsm.held(St.Active{}) == True{} : Bool}
+  & {Gs.Gsm.held(St.Repointing{g2, request}) == True{} : Bool}
+  & {Gs.Gsm.held(St.Creating{g2, pti, accept, request}) == False{} : Bool}
+  & {Gs.Gsm.held(St.Setting{g2, pti}) == False{} : Bool}
+  & {Gs.Gsm.held(St.Modifying{g2, request}) == False{} : Bool}
+  & {Gs.Gsm.held(St.Deleting{g2, request}) == False{} : Bool}
+
 # amf (ticket 28)
 # ---------------
 # N2 handover (TS 23.502 §4.9.1.3, TS 38.413 §8.4.1 to §8.4.3, §8.4.5 to

@@ -908,7 +908,8 @@ def Gmm.retry_if(st: S.State, +key: U32, +ue: S.Ue, +guard: S.Guard, p: S.Phase,
       Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
 
 # The guard fired: retransmit the last downlink message, or give up and
-# release; a Path Switch the UPF never finished is given up at once; an N2
+# release; a Path Switch the UPF never finished is given up at once
+# (Gsm.Gsm.switch_expired); an N2
 # handover ends with the UE at its owner; a release the gNB never completed
 # ends here, sessions deleted.
 def Gmm.expired(st: S.State, key: U32, ue: S.Ue, +p: S.Phase) -> N.GOut():
@@ -926,7 +927,7 @@ def Gmm.expired(st: S.State, key: U32, ue: S.Ue, +p: S.Phase) -> N.GOut():
     case S.Registered{ctx, nh, released}:
       (S.Keep{}, [])
     case S.Switching{guard, ctx, nh, released}:
-      Gmm.release(st, key, ue, N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified()))
+      Gsm.Gsm.switch_expired(st, key, ue, released)
     case S.Handover{ctx, nh, source, leg, owed}:
       Ho.Ho.expired(key, ue, ctx, nh, leg, owed)
     case S.Renewing{+guard, ctx, nh, step}:

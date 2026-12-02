@@ -128,4 +128,5 @@ def main() -> IO(Unit):
     +o_late : N.Step() = expire(3n, skey, st1)
     C.Check.report("no Session Modification Response after the third retransmission: as refused", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_late)), 2, 25), Bool.and(Pc.sphase_is(K.Kernel.state(o_late), "deleting"), A.phase_is(K.Kernel.state(o_late), "releasing"))))
     +o_guard : N.Step() = H.step(st1, F.TimerFired{1})
-    C.Check.report("the switch's guard fires: the UE released by gNB 2", Bool.and(A.phase_is(K.Kernel.state(o_guard), "releasing"), H.is_pdu(H.sent_on(2, K.Kernel.frames(o_guard)), 0, 41)))
+    +sent_guard : List<&2, F.Action> = A.sends(K.Kernel.frames(o_guard))
+    C.Check.report("the switch's guard fires: Path Switch Request Failure to gNB 2 naming the session still waiting for the UPF (TS 38.413 §8.4.4.3), then the UE released by gNB 2", Bool.and(A.phase_is(K.Kernel.state(o_guard), "releasing"), Bool.and(H.is_pdu(A.first_bytes(sent_guard), 2, 25), Bool.and(B.bytes_eq(H.ie(69, A.first_bytes(sent_guard)), Ap.pack(G.PDUSessionResourceReleasedListPSFail.write(N.Ngap.released_fail([1], N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())), 0n, []))), H.is_pdu(A.first_bytes(List.drop(&2, F.Action, sent_guard, 1n)), 0, 41)))))

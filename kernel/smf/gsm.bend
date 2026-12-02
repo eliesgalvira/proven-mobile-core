@@ -641,10 +641,34 @@ def Gsm.active_psis(+key: U32, ss: Tb.Table(S.Session)) -> List<&2, U32>:
     case (k, +t) <> more:
       Gsm.psi_if(S.Session.psi(t), Gsm.active_psis(key, more), Bool.and(S.Maybe.same_u32(S.Session.tag(t), Some{key}), Gsm.active(S.Session.phase(t))))
 
+# A session the switch still holds: switched already, or waiting for the UPF.
+def Gsm.held(p: S.SPhase) -> Bool:
+  match p:
+    case S.Active{}:
+      True{}
+    case S.Repointing{guard, request}:
+      True{}
+    case _:
+      False{}
+
+def Gsm.held_psis(+key: U32, ss: Tb.Table(S.Session)) -> List<&2, U32>:
+  match ss:
+    case Nil{}:
+      []
+    case (k, +t) <> more:
+      Gsm.psi_if(S.Session.psi(t), Gsm.held_psis(key, more), Bool.and(S.Maybe.same_u32(S.Session.tag(t), Some{key}), Gsm.held(S.Session.phase(t))))
+
 # No session switched: Failure naming every session released, then the UE released.
 def Gsm.switch_failed(+key: U32, +ue: S.Ue, psis: List<&2, U32>) -> N.GOut():
   +cause = N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())
-  (S.Rephase{key, S.Releasing{S.Guard{0}}}, [N.SwitchFail{S.Ue.assoc(ue), S.Ue.stream(ue), Some{key}, N.Ngap.big(key), S.Ue.ran_id(ue), psis, cause}, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), cause}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Warn{}, "NGAP: Path Switch failed, no PDU session switched; UE released"}])
+  (S.Rephase{key, S.Releasing{S.Guard{0}}}, [N.SwitchFail{S.Ue.assoc(ue), S.Ue.stream(ue), Some{key}, N.Ngap.big(key), S.Ue.ran_id(ue), psis, cause}, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), cause}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Warn{}, "NGAP: Path Switch failed; UE released"}])
+
+# The switch's guard fired before the UPF settled every session: the switch
+# is given up as if none were switched (TS 38.413 §8.4.4.3), the Failure
+# naming every session it released or still holds, and the UE released. A
+# session still waiting settles under its own guard and goes with the UE.
+def Gsm.switch_expired(st: S.State, +key: U32, +ue: S.Ue, released: List<&2, U32>) -> N.GOut():
+  Gsm.switch_failed(key, ue, List.append(&2, U32, released, Gsm.held_psis(key, S.State.sessions(st))))
 
 def Gsm.switch_end(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, cfg: Maybe<&2, S.Cfg>) -> N.GOut():
   match switched cfg:
