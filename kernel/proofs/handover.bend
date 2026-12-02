@@ -1584,9 +1584,9 @@ def Rs.at_setup(+st: S.State, +entropy: B.Bytes(), +t: U32, +stream: U32, +len: 
   sr = Equal.sym(Tb.Table(S.Ue), S.State.ues(K.Kernel.state(K.Kernel.step(st, F.NgapData{t, stream, len, bytes}, entropy))), S.State.ues(N.Step.state(R.Route.reset(st, t))), Rs.setup(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, ep, ei, ev))
   (%sr : {Tb.Table.get(S.Ue, k, _) == Some{w} : Maybe<&2, S.Ue>}; h)
 
-def L.amf.handover.reset_released_side(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, k, u, ctx, nh, a, r, e, hi, eu, eo):
+def L.amf.handover.reset_released_side(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, k, u, ctx, nh, a, r, e, eu, eo):
   +w = S.Ue.with_phase(u, S.Registered{ctx, nh, None{}})
-  (+eph => (Rs.forgotten(st, t, k, u, ctx, nh, r, e, hi, eu, eo, eph), ep => ei => ev => Rs.at_setup(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, k, w, Rs.forgotten(st, t, k, u, ctx, nh, r, e, hi, eu, eo, eph), ep, ei, ev)), +eph => +ea => (Rs.kept(st, t, k, u, ctx, nh, a, r, e, eu, eo, eph, ea), ep => ei => ev => Rs.at_setup(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, k, u, Rs.kept(st, t, k, u, ctx, nh, a, r, e, eu, eo, eph, ea), ep, ei, ev)))
+  (+eph => +hi => (Rs.forgotten(st, t, k, u, ctx, nh, r, e, hi, eu, eo, eph), ep => ei => ev => Rs.at_setup(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, k, w, Rs.forgotten(st, t, k, u, ctx, nh, r, e, hi, eu, eo, eph), ep, ei, ev)), +eph => +ea => (Rs.kept(st, t, k, u, ctx, nh, a, r, e, eu, eo, eph, ea), ep => ei => ev => Rs.at_setup(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, k, u, Rs.kept(st, t, k, u, ctx, nh, a, r, e, eu, eo, eph, ea), ep, ei, ev)))
 
 def L.amf.handover.guard_cause(k, u, t, r, s, ts):
   ({==}, {==})
