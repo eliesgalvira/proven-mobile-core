@@ -1427,6 +1427,27 @@ def Fs.cancel_mute(+key: U32, g: Maybe<&2, S.Guard>) -> {Fs.amute(N.Guard.cancel
     case Some{guard}:
       {==}
 
+def Fs.row_mute(+k: U32, +s: S.Session, kept: Bool) -> {Fs.amute(N.Gone.row(k, s, kept)) == True{} : Bool}:
+  match kept:
+    case True{}:
+      {==}
+    case False{}:
+      Fs.cancel_mute(k, S.SPhase.guard(S.Session.phase(s)))
+
+def Fs.cancels_mute(+before: Tb.Table(S.Session), +after: Tb.Table(S.Session)) -> {Fs.amute(N.Gone.cancels(before, after)) == True{} : Bool}:
+  match before:
+    case Nil{}:
+      {==}
+    case (+k, +s) <> +more:
+      Fs.amute_app(N.Gone.row(k, s, Tb.Table.has(S.Session, k, after)), N.Gone.cancels(more, after), Fs.row_mute(k, s, Tb.Table.has(S.Session, k, after)), Fs.cancels_mute(more, after))
+
+def Fs.gone_mute(+keeps: Bool, +before: Tb.Table(S.Session), +after: Tb.Table(S.Session)) -> {Fs.amute(N.Gone.when(keeps, before, after)) == True{} : Bool}:
+  match keeps:
+    case True{}:
+      {==}
+    case False{}:
+      Fs.cancels_mute(before, after)
+
 def Fs.expiry_mute(+key: U32, +ue: S.Ue, +leg: S.Leg) -> {Fs.amute(Ho.Ho.expiry(key, ue, leg)) == True{} : Bool}:
   match leg:
     case S.Asked{+t}:

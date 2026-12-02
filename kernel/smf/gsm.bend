@@ -254,10 +254,21 @@ def Gsm.tells_gnb(+ue: S.Ue, +ctx: Sec.Nas.Ctx, +s: S.Session, +acts: List<&2, N
 
 # Some action tells the UE's gNB to release session s of the UE keyed key,
 # the PDU Session Release Command inside, sealed under keys at some
-# downlink COUNT; or, the UE's NAS context having no COUNT left to seal it
-# at, some action releases the UE (N.Out.spent).
-def Gsm.told_gnb(+ue: S.Ue, +key: U32, +keys: Sec.Nas.Keys, +s: S.Session, +acts: List<&2, N.Act>) -> Data:
-  Either<&2, &2, Sigma<&2, &2, Sec.Nas.Count, c => Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {acts == List.append(&2, N.Act, pre, N.PduRelease{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), S.Session.psi(s), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), c, Gsm.release_plain(S.Session.psi(s)))} <> post) : List<&2, N.Act>}>>>, Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {acts == List.append(&2, N.Act, pre, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ngap.nas_cause(G.CauseNas.unspecified())} <> post) : List<&2, N.Act>}>>>
+# downlink COUNT.
+def Gsm.told_sealed(+ue: S.Ue, +key: U32, +keys: Sec.Nas.Keys, +s: S.Session, +acts: List<&2, N.Act>) -> Data:
+  Sigma<&2, &2, Sec.Nas.Count, c => Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {acts == List.append(&2, N.Act, pre, N.PduRelease{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), S.Session.psi(s), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), c, Gsm.release_plain(S.Session.psi(s)))} <> post) : List<&2, N.Act>}>>>
+
+# The protected NAS messages the actions carry to the UE keyed key, sealed
+# in turn under ctx's keys from its downlink COUNT, end at a COUNT with no
+# room: they ran the context's COUNT out.
+def Gsm.ran_out(+key: U32, +ctx: Sec.Nas.Ctx, +acts: List<&2, N.Act>) -> Data:
+  Sigma<&2, &2, Sec.Nas.Count, c => Sigma<&2, &2, {N.Fresh.run(N.Acts.nas(key, acts), Sec.Nas.Ctx.keys(ctx), Sec.Nas.Ctx.dl(ctx)) == Some{c} : Maybe<&2, Sec.Nas.Count>}, _ => {Sec.Nas.Count.room(c) == False{} : Bool}>>
+
+# The UE's gNB is told to release session s, sealed under the keys of the
+# UE's NAS context ctx (Gsm.told_sealed); or, the actions having run ctx's
+# COUNT out (Gsm.ran_out), some action releases the UE (N.Out.spent).
+def Gsm.told_gnb(+ue: S.Ue, +key: U32, +ctx: Sec.Nas.Ctx, +s: S.Session, +acts: List<&2, N.Act>) -> Data:
+  Either<&2, &2, Gsm.told_sealed(ue, key, Sec.Nas.Ctx.keys(ctx), s, acts), Sigma<&2, &2, Gsm.ran_out(key, ctx, acts), _ => Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {acts == List.append(&2, N.Act, pre, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ngap.nas_cause(G.CauseNas.unspecified())} <> post) : List<&2, N.Act>}>>>>
 
 # What a procedure does while the UE's NAS context runs through it: the
 # context it leaves, and its outcome with that context not yet written.

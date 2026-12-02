@@ -427,27 +427,6 @@ def Fq.unsent(+k: U32, +tx: S.Tx, +acts: List<&2, N.Act>, +hk: {PF.Fs.writes(k, 
 # Mute parts of a step
 # --------------------
 
-def Fq.row_mute(+k: U32, +s: S.Session, kept: Bool) -> {PF.Fs.amute(N.Gone.row(k, s, kept)) == True{} : Bool}:
-  match kept:
-    case True{}:
-      {==}
-    case False{}:
-      PF.Fs.cancel_mute(k, S.SPhase.guard(S.Session.phase(s)))
-
-def Fq.cancels_mute(+before: Tb.Table(S.Session), +after: Tb.Table(S.Session)) -> {PF.Fs.amute(N.Gone.cancels(before, after)) == True{} : Bool}:
-  match before:
-    case Nil{}:
-      {==}
-    case (+k, +s) <> +more:
-      PF.Fs.amute_app(N.Gone.row(k, s, Tb.Table.has(S.Session, k, after)), N.Gone.cancels(more, after), Fq.row_mute(k, s, Tb.Table.has(S.Session, k, after)), Fq.cancels_mute(more, after))
-
-def Fq.gone_mute(+keeps: Bool, +before: Tb.Table(S.Session), +after: Tb.Table(S.Session)) -> {PF.Fs.amute(N.Gone.when(keeps, before, after)) == True{} : Bool}:
-  match keeps:
-    case True{}:
-      {==}
-    case False{}:
-      Fq.cancels_mute(before, after)
-
 def Fq.drop_mute(+s: S.State, +assoc: U32) -> {PF.Fs.amute(K.Kernel.actions(R.Route.drop(s, assoc))) == True{} : Bool}:
   match s:
     case S.State{+config, +subs, +assocs, +ues, +sessions, +pfcp_seq, +next_ue, +n4}:
@@ -456,7 +435,7 @@ def Fq.drop_mute(+s: S.State, +assoc: U32) -> {PF.Fs.amute(K.Kernel.actions(R.Ro
       +o = Up.N4.deletions(rows, pfcp_seq)
       +st1 = S.Tx.apply(N.Out.tx(o), S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4})
       +kept = S.Sessions.sift(S.SOwned{left}, S.State.sessions(st1))
-      PF.Fs.amute_app(N.Out.acts(o), N.Gone.cancels(sessions, kept), P.Bool.and_true_r(PF.Fs.tmute(N.Out.tx(o)), PF.Fs.amute(N.Out.acts(o)), PF.Fs.deletions_mute(rows, pfcp_seq)), Fq.cancels_mute(sessions, kept))
+      PF.Fs.amute_app(N.Out.acts(o), N.Gone.cancels(sessions, kept), P.Bool.and_true_r(PF.Fs.tmute(N.Out.tx(o)), PF.Fs.amute(N.Out.acts(o)), PF.Fs.deletions_mute(rows, pfcp_seq)), PF.Fs.cancels_mute(sessions, kept))
 
 def Fq.notes_mute(+ok: Bool) -> {PF.Fs.amute(Gsm.Gsm.deleted_notes(ok)) == True{} : Bool}:
   match ok:
@@ -569,7 +548,7 @@ def Fq.fin_of(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True
   +g = N.Gone.when(S.Tx.keeps_sessions(tx), S.State.sessions(st), S.State.sessions(S.Tx.apply(tx, st)))
   +t1 = PT.Tk.ues(tx, S.State.ues(st))
   +sr = Equal.sym(Tb.Table(S.Ue), S.State.ues(K.Kernel.state(N.Step.of(st, (tx, acts)))), t1, PT.Tk.render(st, (tx, acts)))
-  +eg = Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, List.append(&2, N.Act, acts, g)), N.Acts.nas(k, acts), PF.Fs.nas_mute_r(k, acts, g, Fq.gone_mute(S.Tx.keeps_sessions(tx), S.State.sessions(st), S.State.sessions(S.Tx.apply(tx, st)))))
+  +eg = Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, List.append(&2, N.Act, acts, g)), N.Acts.nas(k, acts), PF.Fs.nas_mute_r(k, acts, g, PF.Fs.gone_mute(S.Tx.keeps_sessions(tx), S.State.sessions(st), S.State.sessions(S.Tx.apply(tx, st)))))
   (%sr : Fq.Fin(k, b, N.Acts.nas(k, List.append(&2, N.Act, acts, g)), _, PF.Fs.renewing(tx, False{})); (%eg : Fq.Fin(k, b, _, t1, PF.Fs.renewing(tx, False{})); Fq.fin_tx(st, k, eu, tx, acts, hn)))
 
 def Fq.unique_nas(+st: S.State, +tx: S.Tx, +acts: List<&2, N.Act>, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +h: {PF.Fs.ok(st, tx, acts) == True{} : Bool}) -> {PF.Fs.nas(st, tx, acts) == True{} : Bool}:
@@ -616,7 +595,7 @@ def Fq.sx(+st: S.State, +k: U32, +o: N.GOut(), +hx: {PW.Sx.only(N.Out.tx(o)) == 
       +b = PF.Fs.ctx(st, k)
       +g = N.Gone.when(S.Tx.keeps_sessions(tx), S.State.sessions(st), S.State.sessions(S.Tx.apply(tx, st)))
       +xs = List.append(&2, N.Act, acts, g)
-      +en = PF.Fs.amute_nas(k, xs, PF.Fs.amute_app(acts, g, hm, Fq.gone_mute(S.Tx.keeps_sessions(tx), S.State.sessions(st), S.State.sessions(S.Tx.apply(tx, st)))))
+      +en = PF.Fs.amute_nas(k, xs, PF.Fs.amute_app(acts, g, hm, PF.Fs.gone_mute(S.Tx.keeps_sessions(tx), S.State.sessions(st), S.State.sessions(S.Tx.apply(tx, st)))))
       +after = S.State.ues(K.Kernel.state(N.Step.of(st, (tx, acts))))
       +er = Equal.trans(Tb.Table(S.Ue), after, PT.Tk.ues(tx, S.State.ues(st)), S.State.ues(st), PT.Tk.render(st, (tx, acts)), PT.Tk.ues_sx(tx, S.State.ues(st), hx))
       (%Equal.sym(Tb.Table(S.Ue), after, S.State.ues(st), er) : N.Fresh.Law(b, S.Ue.nas(Tb.Table.get(S.Ue, k, _)), S.Ue.retired(Tb.Table.get(S.Ue, k, _)), N.Acts.nas(k, xs)); (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, xs), [], en) : N.Fresh.Law(b, b, S.Ue.retired(Tb.Table.get(S.Ue, k, S.State.ues(st))), _); Fq.law_holds(b, b, S.Ue.retired(Tb.Table.get(S.Ue, k, S.State.ues(st))), [], PF.Fs.holds_self(b))))
@@ -672,7 +651,7 @@ def Fq.ready(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{
 def Fq.step_nas(+s: S.State, +o: N.GOut(), +k: U32, +hm: {PF.Fs.amute(N.Out.acts(o)) == True{} : Bool}) -> {N.Acts.nas(k, K.Kernel.actions(N.Step.of(s, o))) == [] : List<&2, B.Bytes()>}:
   match o:
     case (+tx, +acts):
-      PF.Fs.amute_nas(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(tx), S.State.sessions(s), S.State.sessions(S.Tx.apply(tx, s)))), PF.Fs.amute_app(acts, N.Gone.when(S.Tx.keeps_sessions(tx), S.State.sessions(s), S.State.sessions(S.Tx.apply(tx, s))), hm, Fq.gone_mute(S.Tx.keeps_sessions(tx), S.State.sessions(s), S.State.sessions(S.Tx.apply(tx, s)))))
+      PF.Fs.amute_nas(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(tx), S.State.sessions(s), S.State.sessions(S.Tx.apply(tx, s)))), PF.Fs.amute_app(acts, N.Gone.when(S.Tx.keeps_sessions(tx), S.State.sessions(s), S.State.sessions(S.Tx.apply(tx, s))), hm, PF.Fs.gone_mute(S.Tx.keeps_sessions(tx), S.State.sessions(s), S.State.sessions(S.Tx.apply(tx, s)))))
 
 def Fq.config_fin(+complete: Bool, +st: S.State, +tlvs: List<&2, T.Tlv>, +entropy: B.Bytes(), +k: U32, +b: Maybe<&2, Sec.Nas.Ctx>, +e: {PH.Hs.rows(k, PH.Fresh{b, []}, S.State.ues(st)) == True{} : Bool}) -> Fq.Fin(k, b, N.Acts.nas(k, K.Kernel.actions(K.Kernel.config(complete, st, tlvs, entropy))), S.State.ues(K.Kernel.state(K.Kernel.config(complete, st, tlvs, entropy))), False{}):
   match complete:
