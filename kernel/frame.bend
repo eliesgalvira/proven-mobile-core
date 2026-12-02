@@ -751,3 +751,13 @@ def Action.log_make(level: Level, text: String) -> Action:
 
 def Actions.make(+items: List<&2, Action>) -> Actions:
   Actions{U32.from_nat(List.length(&2, Action, items)), items}
+
+# Every NGAP message among the actions goes to association a.
+def Items.only_to(+a: U32, items: List<&2, Action>) -> Bool:
+  match items:
+    case Nil{}:
+      True{}
+    case NgapSend{to, stream, len, bytes} <> more:
+      Bool.and(U32.is_eq(to, a), Items.only_to(a, more))
+    case x <> more:
+      Items.only_to(a, more)

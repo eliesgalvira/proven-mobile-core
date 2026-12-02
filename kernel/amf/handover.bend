@@ -50,7 +50,7 @@ def Ho.no_forwarding() -> Fr.Ie:
 # Handover Request (§9.2.3.4): the next {NH, NCC}, each session handed over
 # with its uplink tunnel, the source's container.
 def Ho.request(key: U32, +cfg: S.Cfg, cause: G.Cause, +caps: B.Bytes(), nh: S.Nh, items: G.PDUSessionResourceSetupListHOReq(), container: B.Bytes()) -> B.Bytes():
-  N.Ngap.pdu(Fr.Pdu.initiating(), G.Proc.HandoverResourceAllocation(), Fr.Criticality.reject(), [N.Ngap.ie(G.Id.AMF_UE_NGAP_ID(), Fr.Criticality.reject(), G.AMF_UE_NGAP_ID.write(N.Ngap.big(key), 0n, [])), N.Ngap.ie(G.Id.HandoverType(), Fr.Criticality.reject(), Ho.intra()), N.Ngap.ie(G.Id.Cause(), Fr.Criticality.ignore(), G.Cause.write(cause, 0n, [])), N.Ngap.ie(G.Id.UEAggregateMaximumBitRate(), Fr.Criticality.reject(), N.Ngap.ue_ambr()), N.Ngap.ie(G.Id.UESecurityCapabilities(), Fr.Criticality.reject(), G.UESecurityCapabilities.write(N.Ngap.ue_caps(caps), 0n, [])), N.Ngap.ie(G.Id.SecurityContext(), Fr.Criticality.reject(), G.SecurityContext.write(N.Ngap.security_context(nh), 0n, [])), N.Ngap.ie(G.Id.PDUSessionResourceSetupListHOReq(), Fr.Criticality.reject(), G.PDUSessionResourceSetupListHOReq.write(items, 0n, [])), N.Ngap.ie(G.Id.AllowedNSSAI(), Fr.Criticality.reject(), N.Ngap.allowed_nssai(S.Cfg.sst(cfg))), N.Ngap.ie(G.Id.SourceToTarget_TransparentContainer(), Fr.Criticality.reject(), G.SourceToTarget_TransparentContainer.write(container, 0n, [])), N.Ngap.ie(G.Id.GUAMI(), Fr.Criticality.reject(), G.GUAMI.write(N.NgSetup.guami(cfg), 0n, []))])
+  N.Ngap.pdu(Fr.Pdu.initiating(), G.Proc.HandoverResourceAllocation(), Fr.Criticality.reject(), [N.Ngap.ie(G.Id.AMF_UE_NGAP_ID(), Fr.Criticality.reject(), G.AMF_UE_NGAP_ID.write(N.Ngap.big(key), 0n, [])), N.Ngap.ie(G.Id.HandoverType(), Fr.Criticality.reject(), Ho.intra()), N.Ngap.cause(cause), N.Ngap.ie(G.Id.UEAggregateMaximumBitRate(), Fr.Criticality.reject(), N.Ngap.ue_ambr()), N.Ngap.ie(G.Id.UESecurityCapabilities(), Fr.Criticality.reject(), G.UESecurityCapabilities.write(N.Ngap.ue_caps(caps), 0n, [])), N.Ngap.ie(G.Id.SecurityContext(), Fr.Criticality.reject(), G.SecurityContext.write(N.Ngap.security_context(nh), 0n, [])), N.Ngap.ie(G.Id.PDUSessionResourceSetupListHOReq(), Fr.Criticality.reject(), G.PDUSessionResourceSetupListHOReq.write(items, 0n, [])), N.Ngap.ie(G.Id.AllowedNSSAI(), Fr.Criticality.reject(), N.Ngap.allowed_nssai(S.Cfg.sst(cfg))), N.Ngap.ie(G.Id.SourceToTarget_TransparentContainer(), Fr.Criticality.reject(), G.SourceToTarget_TransparentContainer.write(container, 0n, [])), N.Ngap.ie(G.Id.GUAMI(), Fr.Criticality.reject(), G.GUAMI.write(N.NgSetup.guami(cfg), 0n, []))])
 
 # The sessions handed over: no forwarding tunnel, so each transfer is empty.
 def Ho.handed(ts: List<&2, S.Tunnel>) -> G.PDUSessionResourceHandoverList():
@@ -73,7 +73,7 @@ def Ho.command(key: U32, ran: B.Bytes(), ts: List<&2, S.Tunnel>, container: B.By
 
 # Handover Preparation Failure (§9.2.3.3) to the UE's owner, the source.
 def Ho.preparation_failure(+key: U32, +ue: S.Ue, cause: G.Cause) -> N.Act:
-  N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), key, N.Ngap.pdu(Fr.Pdu.unsuccessful(), G.Proc.HandoverPreparation(), Fr.Criticality.reject(), List.append(&2, Fr.Ie, Ho.ids(key, S.Ue.ran_id(ue), Fr.Criticality.ignore()), [N.Ngap.ie(G.Id.Cause(), Fr.Criticality.ignore(), G.Cause.write(cause, 0n, []))]))}
+  N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), key, N.Ngap.pdu(Fr.Pdu.unsuccessful(), G.Proc.HandoverPreparation(), Fr.Criticality.reject(), List.append(&2, Fr.Ie, Ho.ids(key, S.Ue.ran_id(ue), Fr.Criticality.ignore()), [N.Ngap.cause(cause)]))}
 
 # Handover Cancel Acknowledge (§9.2.3.12).
 def Ho.cancel_ack(key: U32, ran: B.Bytes()) -> B.Bytes():
@@ -157,13 +157,16 @@ def Ho.setup_items(+cfg: S.Cfg, +items: G.PDUSessionResourceListHORqd(), rows: T
 
 # The target asked, under the preparation guard, with the next {NH, NCC},
 # which the UE keeps whatever the outcome (TS 33.501 §6.9.2.3.3).
+def Ho.asks(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +t: U32, +cfg: S.Cfg, cause: G.Cause, container: B.Bytes(), items: G.PDUSessionResourceSetupListHOReq()) -> N.GOut():
+  +next = S.Nh.next(nh)
+  (S.Rephase{key, S.Handover{ctx, next, S.Ue.assoc(ue), S.Asked{t}, []}, None{}}, [N.UeSend{t, Ho.stream(), key, Ho.request(key, cfg, cause, N.Ue.caps(ue), next, items, container)}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Info{}, "NGAP: Handover Required; Handover Request sent to the target"}])
+
 def Ho.prepare(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +t: U32, +cfg: S.Cfg, cause: G.Cause, container: B.Bytes(), items: G.PDUSessionResourceSetupListHOReq()) -> N.GOut():
   match items:
     case Nil{}:
       Ho.fail(key, ue, Ho.radio(G.CauseRadioNetwork.unknown_PDU_session_ID()))
     case i <> more:
-      +next = S.Nh.next(nh)
-      (S.Rephase{key, S.Handover{ctx, next, S.Ue.assoc(ue), S.Asked{t}, []}, None{}}, [N.UeSend{t, Ho.stream(), key, Ho.request(key, cfg, cause, N.Ue.caps(ue), next, i <> more, container)}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Info{}, "NGAP: Handover Required; Handover Request sent to the target"}])
+      N.Out.fit(Ho.asks(key, ue, ctx, nh, t, cfg, cause, container, i <> more), Ho.fail(key, ue, N.Ngap.misc(G.CauseMisc.unspecified())))
 
 def Ho.required_cfg(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +t: U32, cause: G.Cause, items: G.PDUSessionResourceListHORqd(), container: B.Bytes(), m: Maybe<&2, S.Cfg>) -> N.GOut():
   match m:
@@ -258,12 +261,16 @@ def Ho.back(+own: Bool, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, owed: 
   +room = N.Out.room(Gsm.Gsm.Told.ctx(paid))
   (S.Rephase{key, N.Out.left(S.Registered{Gsm.Gsm.Told.ctx(paid), nh, side}, Bool.or(Bool.not(own), room)), None{}}, List.append(&2, N.Act, before, List.append(&2, N.Act, Gsm.Gsm.Told.acts(paid), List.append(&2, N.Act, Ho.settle(key, ue, room, own), after))))
 
-# Handover Request Acknowledge: Handover Command to the source, under the completion guard.
+# Handover Request Acknowledge: Handover Command to the source, under the
+# completion guard. One too large to relay is taken as never sent: the
+# preparation guard ends the handover and releases the target.
+def Ho.commands(+assoc: U32, +stream: U32, +key: U32, +ue: S.Ue, +ran: B.Bytes(), +ts: List<&2, S.Tunnel>, container: B.Bytes(), ctx: Sec.Nas.Ctx, nh: S.Nh, owed: List<&2, U32>) -> N.GOut():
+  (S.Rephase{key, S.Handover{ctx, nh, S.Ue.assoc(ue), S.Acked{assoc, ran, stream, ts}, owed}, None{}}, [N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), key, Ho.command(key, S.Ue.ran_id(ue), ts, container)}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Info{}, "NGAP: Handover Request Acknowledge; Handover Command sent to the source"}])
+
 def Ho.ack_phase(+assoc: U32, +stream: U32, +key: U32, +ue: S.Ue, +ran: B.Bytes(), admitted: G.PDUSessionResourceAdmittedList(), container: B.Bytes(), p: S.Phase) -> N.GOut():
   match p:
     case S.Handover{ctx, nh, source, S.Asked{t}, owed}:
-      +ts = Sw.Sw.admitted(admitted)
-      (S.Rephase{key, S.Handover{ctx, nh, S.Ue.assoc(ue), S.Acked{assoc, ran, stream, ts}, owed}, None{}}, [N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), key, Ho.command(key, S.Ue.ran_id(ue), ts, container)}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Info{}, "NGAP: Handover Request Acknowledge; Handover Command sent to the source"}])
+      N.Out.fit(Ho.commands(assoc, stream, key, ue, ran, Sw.Sw.admitted(admitted), container, ctx, nh, owed), N.Out.warn("NGAP: Handover Request Acknowledge too large to relay"))
     case _:
       (S.Keep{}, N.Ngap.unknown_ue(assoc))
 
@@ -318,7 +325,7 @@ def Ho.cancel_phase(+key: U32, +ue: S.Ue, p: S.Phase) -> N.GOut():
 def Ho.status_phase(+key: U32, container: G.RANStatusTransfer_TransparentContainer, p: S.Phase) -> N.GOut():
   match p:
     case S.Handover{ctx, nh, source, S.Acked{t, r, s, ts}, owed}:
-      (S.Keep{}, [N.UeSend{t, s, key, Ho.dl_status(key, r, container)}])
+      N.Out.fit((S.Keep{}, [N.UeSend{t, s, key, Ho.dl_status(key, r, container)}]), N.Out.warn("NGAP: Uplink RAN Status Transfer too large to relay"))
     case _:
       N.Out.warn("NGAP: Uplink RAN Status Transfer with no target ready")
 

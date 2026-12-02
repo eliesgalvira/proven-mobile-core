@@ -3008,6 +3008,44 @@ law amf.handover.owner_only:
     & ({Fr.Pdu.read(bytes) == Done{Fr.Pdu{2, 13, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {GV.HandoverFailure.view(ies) == Done{GV.HandoverFailure.View{amf, cause, diag}} : Result<&2, &2, B.Err, GV.HandoverFailure.View>} -> {Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : St.State})
     & ({Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 11, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {GV.HandoverNotify.view(ies) == Done{GV.HandoverNotify.View{amf, ran, uli}} : Result<&2, &2, B.Err, GV.HandoverNotify.View>} -> {Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : St.State}))
 
+# The edge takes an Actions frame of at most 262144 octets (frame.max_length)
+# and exits on a longer one, so nothing a gNB sends may come back, or go on to
+# another gNB, larger than that:
+# - a Handover Required, a Handover Request Acknowledge or an Uplink RAN Status
+#   Transfer, the messages whose container the AMF relays, is answered to the
+#   gNB that sent it alone, or with actions that fit in a frame;
+# - a cause goes on in Handover Preparation Failure, Handover Request or UE
+#   Context Release Command; one that is a choice extension, the only causes with
+#   no bound, goes as unspecified, whatever it holds.
+law amf.relay.fits:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +k: U32
+  for +ue: St.Ue
+  for +ids: G.UE_NGAP_IDs
+  for +ie: Fr.Ie
+  for +cfg: St.Cfg
+  for +caps: B.Bytes()
+  for +nh: St.Nh
+  for +items: G.PDUSessionResourceSetupListHOReq()
+  for +container: B.Bytes()
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
+  ({Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 12, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {Bool.or(F.Items.only_to(assoc, Ke.Kernel.frames(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))), Nat.is_le(List.length(&2, U32, F.Actions.write(F.Actions.make(Ke.Kernel.frames(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))), [])), 262144n)) == True{} : Bool})
+  & ({Fr.Pdu.read(bytes) == Done{Fr.Pdu{1, 13, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {Bool.or(F.Items.only_to(assoc, Ke.Kernel.frames(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))), Nat.is_le(List.length(&2, U32, F.Actions.write(F.Actions.make(Ke.Kernel.frames(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))), [])), 262144n)) == True{} : Bool})
+  & ({Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 49, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {Bool.or(F.Items.only_to(assoc, Ke.Kernel.frames(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))), Nat.is_le(List.length(&2, U32, F.Actions.write(F.Actions.make(Ke.Kernel.frames(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))), [])), 262144n)) == True{} : Bool})
+  & {Ho.Ho.preparation_failure(k, ue, G.Cause_choice_Extensions{ie}) == Ho.Ho.preparation_failure(k, ue, G.Cause_radioNetwork{Ap.Root{G.CauseRadioNetwork.unspecified()}}) : Ng.Act}
+  & {Ho.Ho.request(k, cfg, G.Cause_choice_Extensions{ie}, caps, nh, items, container) == Ho.Ho.request(k, cfg, G.Cause_radioNetwork{Ap.Root{G.CauseRadioNetwork.unspecified()}}, caps, nh, items, container) : B.Bytes()}
+  & {Ng.Ngap.release_command(ids, G.Cause_choice_Extensions{ie}) == Ng.Ngap.release_command(ids, G.Cause_radioNetwork{Ap.Root{G.CauseRadioNetwork.unspecified()}}) : B.Bytes()}
+
 # GHSA-v6fv-hmw8-6ffv: a Handover Request Acknowledge, Handover Failure or
 # Handover Notify for a UE with no handover pending, as after a cancel or the
 # guard firing (amf.handover.guarded), changes no state: the only actions are

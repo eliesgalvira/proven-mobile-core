@@ -38,7 +38,6 @@ def Ngap.protocol(index: U32) -> G.Cause:
 def Ngap.misc(index: U32) -> G.Cause:
   G.Cause_misc{Ap.Root{index}}
 
-# An undecodable PDU: Error Indication and a log line, nothing else.
 # NG Setup (§8.7.1)
 # -----------------
 
@@ -67,8 +66,21 @@ def NgSetup.slices(cfg: S.Cfg) -> G.SliceSupportList():
 def NgSetup.response(+cfg: S.Cfg) -> B.Bytes():
   Ngap.pdu(Fr.Pdu.successful(), G.Proc.NGSetup(), Fr.Criticality.reject(), [Ngap.ie(G.Id.AMFName(), Fr.Criticality.reject(), G.AMFName.write(S.Cfg.name(cfg), 0n, [])), Ngap.ie(G.Id.ServedGUAMIList(), Fr.Criticality.reject(), G.ServedGUAMIList.write([G.ServedGUAMIItem{NgSetup.guami(cfg), None{}, None{}}], 0n, [])), Ngap.ie(G.Id.RelativeAMFCapacity(), Fr.Criticality.ignore(), G.RelativeAMFCapacity.write(255, 0n, [])), Ngap.ie(G.Id.PLMNSupportList(), Fr.Criticality.reject(), G.PLMNSupportList.write([G.PLMNSupportItem{S.Cfg.plmn(cfg), NgSetup.slices(cfg), None{}}], 0n, []))])
 
+# The Cause IE of a message, the cause often one a gNB gave: a choice
+# extension, of which §9.3.1.2 defines none and whose content has no bound, goes
+# as unspecified.
+def Ngap.known_cause(cause: G.Cause) -> G.Cause:
+  match cause:
+    case G.Cause_choice_Extensions{ie}:
+      G.Cause_radioNetwork{Ap.Root{G.CauseRadioNetwork.unspecified()}}
+    case other:
+      other
+
+def Ngap.cause(cause: G.Cause) -> Fr.Ie:
+  Ngap.ie(G.Id.Cause(), Fr.Criticality.ignore(), G.Cause.write(Ngap.known_cause(cause), 0n, []))
+
 def NgSetup.failure(cause: G.Cause) -> B.Bytes():
-  Ngap.pdu(Fr.Pdu.unsuccessful(), G.Proc.NGSetup(), Fr.Criticality.reject(), [Ngap.ie(G.Id.Cause(), Fr.Criticality.ignore(), G.Cause.write(cause, 0n, []))])
+  Ngap.pdu(Fr.Pdu.unsuccessful(), G.Proc.NGSetup(), Fr.Criticality.reject(), [Ngap.cause(cause)])
 
 def NgSetup.answer(cfg: S.Cfg, supported: Bool) -> B.Bytes():
   match supported:
@@ -239,7 +251,7 @@ def Ngap.dl_nas_transport(key: U32, ran_id: B.Bytes(), nas: B.Bytes()) -> B.Byte
 # UE Context Release Command, naming the UE by both IDs or, to a gNB that has
 # not given its RAN-UE-NGAP-ID, by AMF-UE-NGAP-ID alone.
 def Ngap.release_command(ids: G.UE_NGAP_IDs, cause: G.Cause) -> B.Bytes():
-  Ngap.pdu(Fr.Pdu.initiating(), G.Proc.UEContextRelease(), Fr.Criticality.reject(), [Ngap.ie(G.Id.UE_NGAP_IDs(), Fr.Criticality.reject(), G.UE_NGAP_IDs.write(ids, 0n, [])), Ngap.ie(G.Id.Cause(), Fr.Criticality.ignore(), G.Cause.write(cause, 0n, []))])
+  Ngap.pdu(Fr.Pdu.initiating(), G.Proc.UEContextRelease(), Fr.Criticality.reject(), [Ngap.ie(G.Id.UE_NGAP_IDs(), Fr.Criticality.reject(), G.UE_NGAP_IDs.write(ids, 0n, [])), Ngap.cause(cause)])
 
 # The UE security capability IE (TS 24.501 §9.11.3.54: 5G EA, 5G IA, EPS EEA,
 # EPS EIA octets, the first bit algorithm 0) as NGAP bit strings, whose first
@@ -983,6 +995,21 @@ def Out.acts(o: GOut()) -> List<&2, Act>:
 
 def Out.warn(why: String) -> GOut():
   (S.Keep{}, [Note{F.Warn{}, why}])
+
+# An outcome that relays what one gNB gave to another, or the other outcome
+# where its actions do not fit in a frame: the edge exits on a longer one.
+def Acts.fit(acts: List<&2, Act>) -> Bool:
+  Nat.is_le(List.length(&2, U32, F.Actions.write(F.Actions.make(Acts.render(acts)), [])), F.Frame.max())
+
+def Out.fit_if(o: GOut(), other: GOut(), fit: Bool) -> GOut():
+  match fit:
+    case True{}:
+      o
+    case False{}:
+      other
+
+def Out.fit(+o: GOut(), other: GOut()) -> GOut():
+  Out.fit_if(o, other, Acts.fit(Out.acts(o)))
 
 # The guard of the row keyed key stopped, if it has one.
 def Guard.cancel(key: U32, g: Maybe<&2, S.Guard>) -> List<&2, Act>:
