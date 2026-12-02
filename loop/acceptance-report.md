@@ -4,10 +4,10 @@ Audited at commit d180bb3 on `loop/m1`, 2026-11-02, re-audited by the owner on 2
 
 | Check | Result |
 |---|---|
-| `scripts/test-kernel.nu --strict` | every `kernel/tests/*.bend` passes, 1348 PASS lines, nothing skipped (2026-12-02, 54c1611) |
-| `python3 -I scripts/acceptance.py --strict --base origin/main` | 36 laws required (the 25 in-scope advisories and the laws tickets name), 0 failures; 1040 laws stated; every law whose meaning changed since main listed in `loop/law-changes.md` (2026-12-02, 54c1611) |
-| `bend kernel/PROOF.bend --verdict` | ALL PROOFS CHECK; 220 laws in `kernel/LAWS.bend` plus 820 generated NGAP laws in `kernel/ngap/gen/laws.bend`; 65 s (2026-12-02, 54c1611) |
-| `scripts/check.nu --strict` | `CHECK OK` in 8 min 6 s, 1348 kernel checks (2026-12-02, 54c1611) |
+| `scripts/test-kernel.nu --strict` | every `kernel/tests/*.bend` passes, 1356 PASS lines, nothing skipped (2026-12-02, b42e3c1) |
+| `python3 -I scripts/acceptance.py --strict --base origin/main` | 36 laws required (the 25 in-scope advisories and the laws tickets name), 0 failures; 1041 laws stated; every law whose meaning changed since main listed in `loop/law-changes.md` (2026-12-02, b42e3c1) |
+| `bend kernel/PROOF.bend --verdict` | ALL PROOFS CHECK; 221 laws in `kernel/LAWS.bend` plus 820 generated NGAP laws in `kernel/ngap/gen/laws.bend`; 63 s (2026-12-02, b42e3c1) |
+| `scripts/check.nu --strict` | `CHECK OK` in 7 min 25 s, 1356 kernel checks (2026-12-02, b42e3c1) |
 | `nix build .#checks.x86_64-linux.e2e` | `E2E PASS: registration`, `xn-handover` and `n2-handover` in three runs out of three on 2026-11-07 after ticket 29, in one run after the milestone 2 review's fixes, and in one run each after ticket 39's items 8, 2 and the rest so far (ba61fe4, 4d1da66, acafa17) after its review fixes (bdc8d16) and after its Session Deletion rework (640b348) and its review fixes (40b8040), after its item (b) (0b11125), after tickets 41 and 42, after ticket 44 (a9e9037, 2026-12-01), after ticket 47 (67ce169, 2026-12-01), after ticket 46 (f03df2c, 2026-12-02), after the 3GPP audit's fixes (efce70b, 2026-12-02), after ticket 48 (f59d442, 2026-12-02), after the audit's last three and the reviews of ticket 46 (987a8be, 2026-12-02), after the final review's fixes (477fe6f, 2026-12-02), after the target's reset sends no releases (a4a25d2, 2026-12-02) and after the forged UPF address's (54c1611, 2026-12-02): registration and PDU session through UERANSIM, then Xn and N2 handover through PacketRusher, 4/4 pings through eUPF before and after each, and after each handover eUPF's downlink FAR for the UE points at the target gNB's address only; the flake check `edge-sctp` passes too, its SCTP test run with `REQUIRE_SCTP=1` |
 
 Lines refer to `kernel/LAWS.bend` in ticket 39, after `amf.contexts.set_up`.
