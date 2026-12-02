@@ -37,7 +37,7 @@ def NoBig.xbig(+v: Ap.XBig, ok: {Ap.XBig.valid(5n, v) == True{} : Bool}) -> {B.a
     case Ap.BRoot{bs}:
       P.Bool.and_true_r(Nat.is_le(List.length(&2, U32, bs), 6n), B.all_bytes(bs), P.Bool.and_true_r(Ap.Big.canonical(bs), Bool.and(Nat.is_le(List.length(&2, U32, bs), 6n), B.all_bytes(bs)), ok))
     case Ap.BExt{bs}:
-      P.Bool.and_true_r(Ap.Len.valid(List.length(&2, U32, bs)), B.all_bytes(bs), ok)
+      P.Bool.and_true_r(Ap.Frag.valid(List.length(&2, U32, bs)), B.all_bytes(bs), ok)
 
 def NoBig.rate(+c: Ap.Cur, +c2: Ap.Cur, +v: Ap.XBig, e: {G.BitRate.read(c) == Done{(v, c2)} : Ap.Rd(G.BitRate())}) -> {B.all_bytes(Ap.XBig.octets(v)) == True{} : Bool}:
   NoBig.xbig(v, GL.ngap.BitRate.decode_valid(c, v, c2, e))

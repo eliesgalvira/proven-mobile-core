@@ -280,8 +280,8 @@ def Small.write(v: U32, rem: Nat, rest: Bits()) -> Bits():
 def Small.after(rem: Nat) -> Nat:
   Rem.add(7n, rem)
 
-# Length determinant (§11.9.3.6–8), unconstrained: one octet below 128, two
-# below 16384; fragmented lengths are not supported.
+# Length determinant (§11.9.3.6–7), unconstrained: one octet below 128, two
+# below 16384. From there on the value goes in fragments (Frag).
 def Len.valid(n: Nat) -> Bool:
   Nat.is_lt(n, 16384n)
 
@@ -635,42 +635,191 @@ def BitStr.write(+al: Bool, +n: Nat, lo: Nat, +bs: Bits(), +rem: Nat, rest: Bits
 def BitStr.after(bs: Bits(), rem: Nat) -> Nat:
   Rem.add(List.length(&2, Bool, bs), 0n)
 
-# Unconstrained strings (§16.6, §17.5) and open types (§11.2): a length
-# determinant, then the contents.
-def Open.valid(+bs: B.Bytes()) -> Bool:
-  Bool.and(Len.valid(List.length(&2, U32, bs)), B.all_bytes(bs))
+# Fragments (§11.9.3.8)
+# ---------------------
+# An unconstrained length and its items, bits or octets. 16K items or more go
+# in fragments: one octet, 0xC0 plus m, the largest of 1 to 4 such that the
+# value has m x 16K items left, then those items, then the rest the same way,
+# with a length of its own (0 when nothing is left). At most f fragments of 64K
+# come before the last length: four, more than a message the edge delivers can
+# hold. The stream is octet-aligned at each length, as 16K items of either kind
+# end at an octet boundary.
+type Elem is Data:
+  EBit{}
+  EOct{}
 
-def Open.count(r: Rd(Nat)) -> Rd(B.Bytes()):
+def Elem.of(e: Elem) -> Data:
+  match e:
+    case EBit{}:
+      Bool
+    case EOct{}:
+      U32
+
+def Elem.list(+e: Elem) -> Data:
+  List<&2, Elem.of(e)>
+
+def Elem.read(e: Elem, +n: Nat, bits: Bits()) -> Rd(Elem.list(e)):
+  match e:
+    case EBit{}:
+      Bits.go(n, Rem.add(n, 0n), bits)
+    case EOct{}:
+      Octets.go(n, 0n, bits)
+
+def Elem.write(e: Elem, xs: Elem.list(e), rest: Bits()) -> Bits():
+  match e:
+    case EBit{}:
+      List.append(&2, Bool, xs, rest)
+    case EOct{}:
+      Octets.write(xs, 0n, rest)
+
+def Elem.after(e: Elem, xs: Elem.list(e)) -> Nat:
+  match e:
+    case EBit{}:
+      Rem.add(List.length(&2, Bool, xs), 0n)
+    case EOct{}:
+      0n
+
+def Elem.valid(e: Elem, xs: Elem.list(e)) -> Bool:
+  match e:
+    case EBit{}:
+      True{}
+    case EOct{}:
+      B.all_bytes(xs)
+
+def Frag.fits(f: Nat, +n: Nat) -> Bool:
+  match f:
+    case 0n:
+      Nat.is_lt(n, 16384n)
+    case 1n+p:
+      Bool.or(Nat.is_lt(n, 65536n), Frag.fits(p, Nat.sub(n, 65536n)))
+
+def Frag.valid(+n: Nat) -> Bool:
+  Frag.fits(4n, n)
+
+def Frag.items(+e: Elem, r: Rd(Nat)) -> Rd(Elem.list(e)):
   match r:
-    case Fail{e}:
-      Fail{e}
-    case Done{(l, c)}:
-      Octets.read(l, c)
+    case Fail{err}:
+      Fail{err}
+    case Done{(n, Cur{rem, rest})}:
+      Elem.read(e, n, rest)
+
+def Frag.last(+e: Elem, bits: Bits()) -> Rd(Elem.list(e)):
+  Frag.items(e, Len.read(Cur{0n, bits}))
+
+def Frag.join(+e: Elem, xs: Elem.list(e), r: Rd(Elem.list(e))) -> Rd(Elem.list(e)):
+  match r:
+    case Fail{err}:
+      Fail{err}
+    case Done{(ys, c)}:
+      Done{(List.append(&2, Elem.of(e), xs, ys), c)}
+
+# A fragment read, then the rest of the value.
+def Frag.then(+e: Elem, rest: Bits() -> Rd(Elem.list(e)), r: Rd(Elem.list(e))) -> Rd(Elem.list(e)):
+  match r:
+    case Fail{err}:
+      Fail{err}
+    case Done{(xs, Cur{rem, bits})}:
+      Frag.join(e, xs, rest(bits))
+
+# Only fragments of 64K may have another after them.
+def Frag.size(+e: Elem, more: Bits() -> Rd(Elem.list(e)), m: Nat, bits: Bits()) -> Rd(Elem.list(e)):
+  match m:
+    case 1n:
+      Frag.then(e, b => Frag.last(e, b), Elem.read(e, 16384n, bits))
+    case 2n:
+      Frag.then(e, b => Frag.last(e, b), Elem.read(e, 32768n, bits))
+    case 3n:
+      Frag.then(e, b => Frag.last(e, b), Elem.read(e, 49152n, bits))
+    case 4n:
+      Frag.then(e, more, Elem.read(e, 65536n, bits))
+    case _:
+      Fail{B.Invalid{192}}
+
+def Frag.count(+e: Elem, more: Bits() -> Rd(Elem.list(e)), r: Rd(Bits())) -> Rd(Elem.list(e)):
+  match r:
+    case Fail{err}:
+      Fail{err}
+    case Done{(m, Cur{rem, bits})}:
+      Frag.size(e, more, Nat.of_bits(m), bits)
+
+def Frag.next(+e: Elem, more: Bits() -> Rd(Elem.list(e)), bits: Bits()) -> Rd(Elem.list(e)):
+  match bits:
+    case True{} <> True{} <> rest:
+      Frag.count(e, more, Bits.go(6n, 0n, rest))
+    case other:
+      Frag.last(e, other)
+
+def Frag.go(+e: Elem, f: Nat, bits: Bits()) -> Rd(Elem.list(e)):
+  match f:
+    case 0n:
+      Frag.last(e, bits)
+    case 1n++p:
+      Frag.next(e, b => Frag.go(e, p, b), bits)
+
+def Frag.aligned(+e: Elem, r: Rd(Unit)) -> Rd(Elem.list(e)):
+  match r:
+    case Fail{err}:
+      Fail{err}
+    case Done{(x, Cur{rem, bits})}:
+      Frag.go(e, 4n, bits)
+
+def Frag.read(+e: Elem, c: Cur) -> Rd(Elem.list(e)):
+  Frag.aligned(e, Align.read(c))
+
+def Frag.put_last(+e: Elem, +xs: Elem.list(e), rest: Bits()) -> Bits():
+  Len.write(List.length(&2, Elem.of(e), xs), 0n, Elem.write(e, xs, rest))
+
+def Frag.head(m: Nat, rest: Bits()) -> Bits():
+  True{} <> True{} <> List.append(&2, Bool, Nat.to_bits(6n, m), rest)
+
+def Frag.put(+e: Elem, +m: Nat, +k: Nat, +xs: Elem.list(e), rest: Elem.list(e) -> Bits()) -> Bits():
+  Frag.head(m, Elem.write(e, List.take(&2, Elem.of(e), xs, k), rest(List.drop(&2, Elem.of(e), xs, k))))
+
+def Frag.pick(+e: Elem, more: Elem.list(e) -> Bits(), +xs: Elem.list(e), rest: Bits(), below1: Bool, below2: Bool, below3: Bool, below4: Bool) -> Bits():
+  match below1 below2 below3 below4:
+    case True{} _ _ _:
+      Frag.put_last(e, xs, rest)
+    case False{} True{} _ _:
+      Frag.put(e, 1n, 16384n, xs, +ys => Frag.put_last(e, ys, rest))
+    case False{} False{} True{} _:
+      Frag.put(e, 2n, 32768n, xs, +ys => Frag.put_last(e, ys, rest))
+    case False{} False{} False{} True{}:
+      Frag.put(e, 3n, 49152n, xs, +ys => Frag.put_last(e, ys, rest))
+    case False{} False{} False{} False{}:
+      Frag.put(e, 4n, 65536n, xs, more)
+
+def Frag.all(+e: Elem, f: Nat, +xs: Elem.list(e), +rest: Bits()) -> Bits():
+  match f:
+    case 0n:
+      Frag.put_last(e, xs, rest)
+    case 1n++p:
+      +n = List.length(&2, Elem.of(e), xs)
+      Frag.pick(e, +ys => Frag.all(e, p, ys, rest), xs, rest, Nat.is_lt(n, 16384n), Nat.is_lt(n, 32768n), Nat.is_lt(n, 49152n), Nat.is_lt(n, 65536n))
+
+def Frag.write(+e: Elem, +xs: Elem.list(e), rem: Nat, +rest: Bits()) -> Bits():
+  Align.write(rem, Frag.all(e, 4n, xs, rest))
+
+# Unconstrained strings (§16.6, §17.5) and open types (§11.2).
+def Open.valid(+bs: B.Bytes()) -> Bool:
+  Bool.and(Frag.valid(List.length(&2, U32, bs)), B.all_bytes(bs))
 
 def Open.read(c: Cur) -> Rd(B.Bytes()):
-  Open.count(Len.read(c))
+  Frag.read(EOct{}, c)
 
-def Open.write(+bs: B.Bytes(), rem: Nat, rest: Bits()) -> Bits():
-  Len.write(List.length(&2, U32, bs), rem, Octets.write(bs, 0n, rest))
+def Open.write(+bs: B.Bytes(), rem: Nat, +rest: Bits()) -> Bits():
+  Frag.write(EOct{}, bs, rem, rest)
 
 def Open.after(rem: Nat) -> Nat:
   0n
 
 def UBitStr.valid(bs: Bits()) -> Bool:
-  Len.valid(List.length(&2, Bool, bs))
-
-def UBitStr.count(r: Rd(Nat)) -> Rd(Bits()):
-  match r:
-    case Fail{e}:
-      Fail{e}
-    case Done{(l, c)}:
-      Bits.read(l, c)
+  Frag.valid(List.length(&2, Bool, bs))
 
 def UBitStr.read(c: Cur) -> Rd(Bits()):
-  UBitStr.count(Len.read(c))
+  Frag.read(EBit{}, c)
 
-def UBitStr.write(+bs: Bits(), rem: Nat, rest: Bits()) -> Bits():
-  Len.write(List.length(&2, Bool, bs), rem, List.append(&2, Bool, bs, rest))
+def UBitStr.write(+bs: Bits(), rem: Nat, +rest: Bits()) -> Bits():
+  Frag.write(EBit{}, bs, rem, rest)
 
 def UBitStr.after(bs: Bits(), rem: Nat) -> Nat:
   Rem.add(List.length(&2, Bool, bs), 0n)
@@ -717,7 +866,7 @@ def Str.after(rem: Nat) -> Nat:
   0n
 
 def UStr.valid(+s: B.Bytes()) -> Bool:
-  Bool.and(Len.valid(List.length(&2, U32, s)), Str.all(s))
+  Bool.and(Frag.valid(List.length(&2, U32, s)), Str.all(s))
 
 def UStr.read(c: Cur) -> Rd(B.Bytes()):
   Str.check(Open.read(c))
@@ -1044,7 +1193,7 @@ def WBitStr.read(lo: Nat, diff: Nat, c: Cur) -> Rd(Bits()):
 
 # A PrintableString with an extension marker on its size (§30.4).
 def XStr.valid(lo: Nat, diff: Nat, +s: B.Bytes()) -> Bool:
-  Bool.and(Bool.or(Size.valid(lo, diff, List.length(&2, U32, s)), Len.valid(List.length(&2, U32, s))), Str.all(s))
+  Bool.and(Bool.or(Size.valid(lo, diff, List.length(&2, U32, s)), Frag.valid(List.length(&2, U32, s))), Str.all(s))
 
 def XStr.of(s: B.Bytes(), c: Cur, ok: Bool) -> Rd(B.Bytes()):
   match ok:

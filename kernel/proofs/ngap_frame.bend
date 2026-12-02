@@ -39,15 +39,54 @@ def App.len_body(+n: Nat, short: Bool, +x: Ap.Bits(), +t: Ap.Bits()) -> {List.ap
     case False{}:
       Equal.cong(Ap.Bits(), Ap.Bits(), l => True{} <> False{} <> l, List.append(&2, Bool, List.append(&2, Bool, Ap.Nat.to_bits(14n, n), x), t), List.append(&2, Bool, Ap.Nat.to_bits(14n, n), List.append(&2, Bool, x, t)), Equal.sym(Ap.Bits(), List.append(&2, Bool, Ap.Nat.to_bits(14n, n), List.append(&2, Bool, x, t)), List.append(&2, Bool, List.append(&2, Bool, Ap.Nat.to_bits(14n, n), x), t), PA.Bits.app_assoc(Ap.Nat.to_bits(14n, n), x, t)))
 
-def App.len(+n: Nat, +rem: Nat, +x: Ap.Bits(), +t: Ap.Bits()) -> {List.append(&2, Bool, Ap.Len.write(n, rem, x), t) == Ap.Len.write(n, rem, List.append(&2, Bool, x, t)) : Ap.Bits()}:
-  lb = App.len_body(n, Nat.is_lt(n, 128n), x, t)
-  %lb : {List.append(&2, Bool, Ap.Len.write(n, rem, x), t) == Ap.Align.write(rem, _) : Ap.Bits()}
-  App.align(rem, Ap.Len.body(n, Nat.is_lt(n, 128n), x), t)
+def App.elem(+e: Ap.Elem, +xs: Ap.Elem.list(e), +x: Ap.Bits(), +t: Ap.Bits()) -> {List.append(&2, Bool, Ap.Elem.write(e, xs, x), t) == Ap.Elem.write(e, xs, List.append(&2, Bool, x, t)) : Ap.Bits()}:
+  match e:
+    case Ap.EBit{}:
+      Equal.sym(Ap.Bits(), List.append(&2, Bool, xs, List.append(&2, Bool, x, t)), List.append(&2, Bool, List.append(&2, Bool, xs, x), t), PA.Bits.app_assoc(xs, x, t))
+    case Ap.EOct{}:
+      App.octets(xs, 0n, x, t)
+
+def App.last(+e: Ap.Elem, +xs: Ap.Elem.list(e), +x: Ap.Bits(), +t: Ap.Bits()) -> {List.append(&2, Bool, Ap.Frag.put_last(e, xs, x), t) == Ap.Frag.put_last(e, xs, List.append(&2, Bool, x, t)) : Ap.Bits()}:
+  +n = List.length(&2, Ap.Elem.of(e), xs)
+  %App.elem(e, xs, x, t) : {List.append(&2, Bool, Ap.Frag.put_last(e, xs, x), t) == Ap.Len.body(n, Nat.is_lt(n, 128n), _) : Ap.Bits()}
+  App.len_body(n, Nat.is_lt(n, 128n), Ap.Elem.write(e, xs, x), t)
+
+def App.frag(+e: Ap.Elem, +m: Nat, +k: Nat, +xs: Ap.Elem.list(e), +w: Ap.Bits(), +w2: Ap.Bits(), +t: Ap.Bits(), +h: {List.append(&2, Bool, w, t) == w2 : Ap.Bits()}) -> {List.append(&2, Bool, Ap.Frag.head(m, Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, k), w)), t) == Ap.Frag.head(m, Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, k), w2)) : Ap.Bits()}:
+  +a = List.take(&2, Ap.Elem.of(e), xs, k)
+  +z = Ap.Elem.write(e, a, w)
+  +mb = Ap.Nat.to_bits(6n, m)
+  %h : {List.append(&2, Bool, Ap.Frag.head(m, z), t) == Ap.Frag.head(m, Ap.Elem.write(e, a, _)) : Ap.Bits()}
+  %App.elem(e, a, w, t) : {List.append(&2, Bool, Ap.Frag.head(m, z), t) == Ap.Frag.head(m, _) : Ap.Bits()}
+  Equal.cong(Ap.Bits(), Ap.Bits(), l => True{} <> True{} <> l, List.append(&2, Bool, List.append(&2, Bool, mb, z), t), List.append(&2, Bool, mb, List.append(&2, Bool, z, t)), Equal.sym(Ap.Bits(), List.append(&2, Bool, mb, List.append(&2, Bool, z, t)), List.append(&2, Bool, List.append(&2, Bool, mb, z), t), PA.Bits.app_assoc(mb, z, t)))
+
+def App.pick(+e: Ap.Elem, +p: Nat, +xs: Ap.Elem.list(e), +x: Ap.Bits(), +t: Ap.Bits(), b1: Bool, b2: Bool, b3: Bool, b4: Bool, +ih: {List.append(&2, Bool, Ap.Frag.all(e, p, List.drop(&2, Ap.Elem.of(e), xs, 65536n), x), t) == Ap.Frag.all(e, p, List.drop(&2, Ap.Elem.of(e), xs, 65536n), List.append(&2, Bool, x, t)) : Ap.Bits()}) -> {List.append(&2, Bool, Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, x), xs, x, b1, b2, b3, b4), t) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, List.append(&2, Bool, x, t)), xs, List.append(&2, Bool, x, t), b1, b2, b3, b4) : Ap.Bits()}:
+  match b1 b2 b3 b4:
+    case True{} _ _ _:
+      App.last(e, xs, x, t)
+    case False{} True{} _ _:
+      +d = List.drop(&2, Ap.Elem.of(e), xs, 16384n)
+      App.frag(e, 1n, 16384n, xs, Ap.Frag.put_last(e, d, x), Ap.Frag.put_last(e, d, List.append(&2, Bool, x, t)), t, App.last(e, d, x, t))
+    case False{} False{} True{} _:
+      +d = List.drop(&2, Ap.Elem.of(e), xs, 32768n)
+      App.frag(e, 2n, 32768n, xs, Ap.Frag.put_last(e, d, x), Ap.Frag.put_last(e, d, List.append(&2, Bool, x, t)), t, App.last(e, d, x, t))
+    case False{} False{} False{} True{}:
+      +d = List.drop(&2, Ap.Elem.of(e), xs, 49152n)
+      App.frag(e, 3n, 49152n, xs, Ap.Frag.put_last(e, d, x), Ap.Frag.put_last(e, d, List.append(&2, Bool, x, t)), t, App.last(e, d, x, t))
+    case False{} False{} False{} False{}:
+      +d = List.drop(&2, Ap.Elem.of(e), xs, 65536n)
+      App.frag(e, 4n, 65536n, xs, Ap.Frag.all(e, p, d, x), Ap.Frag.all(e, p, d, List.append(&2, Bool, x, t)), t, ih)
+
+def App.all(+e: Ap.Elem, f: Nat, +xs: Ap.Elem.list(e), +x: Ap.Bits(), +t: Ap.Bits()) -> {List.append(&2, Bool, Ap.Frag.all(e, f, xs, x), t) == Ap.Frag.all(e, f, xs, List.append(&2, Bool, x, t)) : Ap.Bits()}:
+  match f:
+    case 0n:
+      App.last(e, xs, x, t)
+    case 1n++p:
+      +n = List.length(&2, Ap.Elem.of(e), xs)
+      App.pick(e, p, xs, x, t, Nat.is_lt(n, 16384n), Nat.is_lt(n, 32768n), Nat.is_lt(n, 49152n), Nat.is_lt(n, 65536n), App.all(e, p, List.drop(&2, Ap.Elem.of(e), xs, 65536n), x, t))
 
 def App.open(+bs: B.Bytes(), +rem: Nat, +x: Ap.Bits(), +t: Ap.Bits()) -> {List.append(&2, Bool, Ap.Open.write(bs, rem, x), t) == Ap.Open.write(bs, rem, List.append(&2, Bool, x, t)) : Ap.Bits()}:
-  ao = App.octets(bs, 0n, x, t)
-  %ao : {List.append(&2, Bool, Ap.Open.write(bs, rem, x), t) == Ap.Len.write(List.length(&2, U32, bs), rem, _) : Ap.Bits()}
-  App.len(List.length(&2, U32, bs), rem, Ap.Octets.write(bs, 0n, x), t)
+  %App.all(Ap.EOct{}, 4n, bs, x, t) : {List.append(&2, Bool, Ap.Open.write(bs, rem, x), t) == Ap.Align.write(rem, _) : Ap.Bits()}
+  App.align(rem, Ap.Frag.all(Ap.EOct{}, 4n, bs, x), t)
 
 def App.pdu(p: Fr.Pdu, +x: Ap.Bits(), +t: Ap.Bits()) -> {Fr.Pdu.bits(p, List.append(&2, Bool, x, t)) == List.append(&2, Bool, Fr.Pdu.bits(p, x), t) : Ap.Bits()}:
   match p:
