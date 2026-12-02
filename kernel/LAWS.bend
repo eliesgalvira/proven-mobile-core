@@ -1832,7 +1832,11 @@ law amf.ue_key.unknown:
 # GHSA-ch5j-wv55-jmr6: a PDU Session Establishment Request that fails
 # validation (the session identity, request type, DNN, slice, no association,
 # type, or no free address in the pool, TEID or SEID, #26) leaves the sessions and the PFCP
-# sequence as they were; the UE is told why and nothing else happens.
+# sequence as they were; the UE is told why and nothing else happens. Under a
+# context with a COUNT due (N.Nas.Ctx.due) the request is not read: the step
+# is the renewal's (nas_sec.count_exhaustion), which leaves the sessions and
+# the PFCP sequence as they were in every state where indexes are unique and
+# every session is owned (amf.indexes.unique, smf.sessions.owned).
 law smf.establish.reject_leaves_state:
   for +st: St.State
   for +entropy: B.Bytes()
@@ -1876,14 +1880,15 @@ law smf.establish.reject_leaves_state:
   for +em: {Mm.Mm.read(plain) == Done{Mm.Mm{Mm.UlNasTransport{}, fields, opts}} : Result<&2, &2, B.Err, Mm.Mm>}
   for +er: {St.Ue.phase(ue) == St.Registered{old, nh, released} : St.Phase}
   for +en: {U32.is_eq(I.Fields.byte1(fields), 1) == True{} : Bool}
-  for +nd: {N.Nas.Ctx.due(ctx2) == False{} : Bool}
   for +es: {Sm.Sm.read(I.Fields.lve2(fields)) == Done{Sm.Sm{psi, pti, Sm.EstablishmentRequest{}, sfields, sopts}} : Result<&2, &2, B.Err, Sm.Sm>}
   for +ef: {St.State.config(st) == Some{cfg} : Maybe<&2, St.Cfg>}
   for +ex: {Gs.Gsm.validate(cfg, psi, opts, sopts, Up.N4.up(st), St.State.sessions(st), entropy) == Gs.Refuse{cause} : Gs.Check}
   for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
-  {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)}
+  ({N.Nas.Ctx.due(ctx2) == False{} : Bool} -> {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)}
   & ({St.State.pfcp_seq(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.pfcp_seq(st) : U32}
-  & ({N.Nas.Count.room(N.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(N.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == [Ng.DlNas{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), N.Nas.Protected.msg(N.Nas.protect(ctx2, N.Ciphered{}, Gs.Gsm.dl_transport(psi, Gs.Gsm.reject(psi, pti, cause))))}] : List<&2, Ng.Act>}))
+  & ({N.Nas.Count.room(N.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(N.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == [Ng.DlNas{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), N.Nas.Protected.msg(N.Nas.protect(ctx2, N.Ciphered{}, Gs.Gsm.dl_transport(psi, Gs.Gsm.reject(psi, pti, cause))))}] : List<&2, Ng.Act>})))
+  & (({N.Nas.Ctx.due(ctx2) == True{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Gm.Gmm.renew(st, k, ue, entropy, ctx2, nh, St.State.config(st), St.Ue.supi(ue))) : Ng.Step()})
+  & ({N.Nas.Ctx.due(ctx2) == True{} : Bool} -> {St.Ues.unique(St.State.ues(st)) == True{} : Bool} -> {St.Sessions.owned(St.State.sessions(st), St.State.ues(st)) == True{} : Bool} -> {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)} & {St.State.pfcp_seq(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.pfcp_seq(st) : U32}))
 
 # GHSA-855g-699w-9w28: whichever later step fails, the session belongs to no
 # UE any more. While it is being created the UPF does not know it
@@ -2150,9 +2155,11 @@ law smf.sessions.known:
   & {St.Sessions.known(St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy)))) == True{} : Bool}
 
 # GHSA-x8ww-5xvf-qxg6: a PDU Session Modification Request gets Modification
-# Reject #31; the sessions are as they were. A later milestone that offers
-# modification must replace this law with one stating that contradictory
-# directives are rejected.
+# Reject #31; the sessions are as they were. Under a context with a COUNT due
+# the request is not read: the step is the renewal's, which keeps the
+# sessions as smf.establish.reject_leaves_state says. A later milestone that
+# offers modification must replace this law with one stating that
+# contradictory directives are rejected.
 law smf.modification.rejected:
   for +st: St.State
   for +entropy: B.Bytes()
@@ -2194,11 +2201,12 @@ law smf.modification.rejected:
   for +em: {Mm.Mm.read(plain) == Done{Mm.Mm{Mm.UlNasTransport{}, fields, opts}} : Result<&2, &2, B.Err, Mm.Mm>}
   for +er: {St.Ue.phase(ue) == St.Registered{old, nh, released} : St.Phase}
   for +en: {U32.is_eq(I.Fields.byte1(fields), 1) == True{} : Bool}
-  for +nd: {N.Nas.Ctx.due(ctx2) == False{} : Bool}
   for +es: {Sm.Sm.read(I.Fields.lve2(fields)) == Done{Sm.Sm{psi, pti, Sm.ModificationRequest{}, sfields, sopts}} : Result<&2, &2, B.Err, Sm.Sm>}
   for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
-  {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)}
-  & ({N.Nas.Count.room(N.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(N.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == [Ng.DlNas{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), N.Nas.Protected.msg(N.Nas.protect(ctx2, N.Ciphered{}, Gs.Gsm.dl_transport(psi, Gs.Gsm.modification_reject(psi, pti))))}] : List<&2, Ng.Act>})
+  ({N.Nas.Ctx.due(ctx2) == False{} : Bool} -> {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)}
+  & ({N.Nas.Count.room(N.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(N.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == [Ng.DlNas{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), N.Nas.Protected.msg(N.Nas.protect(ctx2, N.Ciphered{}, Gs.Gsm.dl_transport(psi, Gs.Gsm.modification_reject(psi, pti))))}] : List<&2, Ng.Act>}))
+  & (({N.Nas.Ctx.due(ctx2) == True{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Gm.Gmm.renew(st, k, ue, entropy, ctx2, nh, St.State.config(st), St.Ue.supi(ue))) : Ng.Step()})
+  & ({N.Nas.Ctx.due(ctx2) == True{} : Bool} -> {St.Ues.unique(St.State.ues(st)) == True{} : Bool} -> {St.Sessions.owned(St.State.sessions(st), St.State.ues(st)) == True{} : Bool} -> {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)}))
 
 # GHSA-g97g-v8mh-wg24: the Accept every session holds while the UPF creates it,
 # its QoS rules read as the UE reads them, carries at most sixteen packet

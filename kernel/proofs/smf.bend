@@ -1546,19 +1546,23 @@ def L.smf.deletion.answered(st, entropy, len, bytes, msg, rest, skey, s, guard, 
 
 # What a UL NAS Transport comes to
 # --------------------------------
-# A verified UL NAS Transport from a registered UE is answered by the N1 SM
-# message handler; the step is that answer rendered.
+# A verified UL NAS Transport from a registered UE is read by the N1 SM
+# message handler, the step that answer rendered, unless a COUNT of its
+# context is due: then the step is the renewal of its keys.
 
-def Transport.out(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, len: U32, +bytes: B.Bytes(), crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, c: Ap.Cur, +amf: B.Bytes(), +k: U32, +ran: B.Bytes(), +nas: B.Bytes(), uli: G.UserLocationInformation, +ue: S.Ue, +ctx: Sec.Nas.Ctx, prot: Sec.Nas.Protection, +plain: B.Bytes(), count: Sec.Nas.Count, +ctx2: Sec.Nas.Ctx, +old: Sec.Nas.Ctx, +nh: S.Nh, +released: Maybe<&2, S.Side>, +fields: List<&2, I.Field>, +opts: List<&2, I.Ie>, ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 46, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, ev: {V.UplinkNASTransport.view(ies) == Done{V.UplinkNASTransport.View{amf, ran, nas, uli}} : Result<&2, &2, B.Err, V.UplinkNASTransport.View>}, eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, eo: {Gmm.Gmm.owner(st, assoc, k, ran) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}, eu: {Sec.Nas.unprotect(ctx, nas) == Done{Sec.Unprotected{prot, plain, count, ctx2}} : Result<&2, &2, B.Err, Sec.Nas.Unprotected>}, em: {Mm.Mm.read(plain) == Done{Mm.Mm{Mm.UlNasTransport{}, fields, opts}} : Result<&2, &2, B.Err, Mm.Mm>}, +er: {S.Ue.phase(ue) == S.Registered{old, nh, released} : S.Phase}, en: {U32.is_eq(I.Fields.byte1(fields), 1) == True{} : Bool}, nd: {Sec.Nas.Ctx.due(ctx2) == False{} : Bool}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields)))) : N.Step()}:
-  +R : N.Step() = N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields))))
+def Transport.ul(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, len: U32, +bytes: B.Bytes(), crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, c: Ap.Cur, +amf: B.Bytes(), +k: U32, +ran: B.Bytes(), +nas: B.Bytes(), uli: G.UserLocationInformation, +ue: S.Ue, +ctx: Sec.Nas.Ctx, prot: Sec.Nas.Protection, +plain: B.Bytes(), count: Sec.Nas.Count, +ctx2: Sec.Nas.Ctx, +old: Sec.Nas.Ctx, +nh: S.Nh, +released: Maybe<&2, S.Side>, +fields: List<&2, I.Field>, +opts: List<&2, I.Ie>, +b: Bool, ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 46, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, ev: {V.UplinkNASTransport.view(ies) == Done{V.UplinkNASTransport.View{amf, ran, nas, uli}} : Result<&2, &2, B.Err, V.UplinkNASTransport.View>}, eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, eo: {Gmm.Gmm.owner(st, assoc, k, ran) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}, eu: {Sec.Nas.unprotect(ctx, nas) == Done{Sec.Unprotected{prot, plain, count, ctx2}} : Result<&2, &2, B.Err, Sec.Nas.Unprotected>}, em: {Mm.Mm.read(plain) == Done{Mm.Mm{Mm.UlNasTransport{}, fields, opts}} : Result<&2, &2, B.Err, Mm.Mm>}, +er: {S.Ue.phase(ue) == S.Registered{old, nh, released} : S.Phase}, nd: {Sec.Nas.Ctx.due(ctx2) == b : Bool}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == N.Step.of(st, Gmm.Gmm.ul_if(st, k, ue, entropy, ctx2, nh, fields, opts, b)) : N.Step()}:
+  +R : N.Step() = N.Step.of(st, Gmm.Gmm.ul_if(st, k, ue, entropy, ctx2, nh, fields, opts, b))
   seu = Equal.sym(Result<&2, &2, B.Err, Sec.Nas.Unprotected>, Sec.Nas.unprotect(ctx, nas), Done{Sec.Unprotected{prot, plain, count, ctx2}}, eu)
   sem = Equal.sym(Result<&2, &2, B.Err, Mm.Mm>, Mm.Mm.read(plain), Done{Mm.Mm{Mm.UlNasTransport{}, fields, opts}}, em)
   +ser = Equal.sym(S.Phase, S.Ue.phase(ue), S.Registered{old, nh, released}, er)
-  sen = Equal.sym(Bool, U32.is_eq(I.Fields.byte1(fields), 1), True{}, en)
-  snd = Equal.sym(Bool, Sec.Nas.Ctx.due(ctx2), False{}, nd)
+  snd = Equal.sym(Bool, Sec.Nas.Ctx.due(ctx2), b, nd)
   +eoc : {old == ctx : Sec.Nas.Ctx} = P.Some.inj(Sec.Nas.Ctx, old, ctx, (%er : {S.Phase.ctx(_) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}; ec))
   +soc = Equal.sym(Sec.Nas.Ctx, old, ctx, eoc)
-  PW.Rt.owned(V.UplinkNASTransport.View, x => {x == R : N.Step()}, st, entropy, assoc, stream, len, bytes, 0, 46, crit, value, ies, c, i => V.UplinkNASTransport.view(i), r => Gmm.Gmm.uplink_of_view(st, assoc, stream, entropy, r), m => Gmm.Gmm.uplink_key(st, assoc, ran, nas, entropy, m), o => Gmm.Gmm.uplink_ue(st, assoc, k, nas, entropy, o), V.UplinkNASTransport.View{amf, ran, nas, uli}, amf, k, ran, Some{ue}, ep, ei, {==}, eup, {==}, ev, {==}, eid, {==}, eo, (%ser : {N.Step.of(st, Gmm.Gmm.mm_in(st, k, ue, entropy, nas, _)) == R : N.Step()}; (%soc : {N.Step.of(st, Gmm.Gmm.opened(st, k, ue, entropy, Sec.Nas.unprotect(_, nas))) == R : N.Step()}; (%seu : {N.Step.of(st, Gmm.Gmm.opened(st, k, ue, entropy, _)) == R : N.Step()}; (%sem : {N.Step.of(st, Gmm.Gmm.protected(st, k, ue, entropy, count, ctx2, _)) == R : N.Step()}; (%ser : {N.Step.of(st, Gmm.Gmm.sphase(st, k, ue, entropy, count, ctx2, Mm.UlNasTransport{}, fields, opts, _)) == R : N.Step()}; (%snd : {N.Step.of(st, Gmm.Gmm.ul_if(st, k, ue, entropy, ctx2, nh, fields, opts, _)) == R : N.Step()}; (%sen : {N.Step.of(st, Gsm.Gsm.n1(st, k, ue, ctx2, opts, entropy, I.Fields.lve2(fields), _)) == R : N.Step()}; {==}))))))))
+  PW.Rt.owned(V.UplinkNASTransport.View, x => {x == R : N.Step()}, st, entropy, assoc, stream, len, bytes, 0, 46, crit, value, ies, c, i => V.UplinkNASTransport.view(i), r => Gmm.Gmm.uplink_of_view(st, assoc, stream, entropy, r), m => Gmm.Gmm.uplink_key(st, assoc, ran, nas, entropy, m), o => Gmm.Gmm.uplink_ue(st, assoc, k, nas, entropy, o), V.UplinkNASTransport.View{amf, ran, nas, uli}, amf, k, ran, Some{ue}, ep, ei, {==}, eup, {==}, ev, {==}, eid, {==}, eo, (%ser : {N.Step.of(st, Gmm.Gmm.mm_in(st, k, ue, entropy, nas, _)) == R : N.Step()}; (%soc : {N.Step.of(st, Gmm.Gmm.opened(st, k, ue, entropy, Sec.Nas.unprotect(_, nas))) == R : N.Step()}; (%seu : {N.Step.of(st, Gmm.Gmm.opened(st, k, ue, entropy, _)) == R : N.Step()}; (%sem : {N.Step.of(st, Gmm.Gmm.protected(st, k, ue, entropy, count, ctx2, _)) == R : N.Step()}; (%ser : {N.Step.of(st, Gmm.Gmm.sphase(st, k, ue, entropy, count, ctx2, Mm.UlNasTransport{}, fields, opts, _)) == R : N.Step()}; (%snd : {N.Step.of(st, Gmm.Gmm.ul_if(st, k, ue, entropy, ctx2, nh, fields, opts, _)) == R : N.Step()}; {==})))))))
+
+def Transport.out(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, c: Ap.Cur, +amf: B.Bytes(), +k: U32, +ran: B.Bytes(), +nas: B.Bytes(), uli: G.UserLocationInformation, +ue: S.Ue, +ctx: Sec.Nas.Ctx, prot: Sec.Nas.Protection, +plain: B.Bytes(), count: Sec.Nas.Count, +ctx2: Sec.Nas.Ctx, +old: Sec.Nas.Ctx, +nh: S.Nh, +released: Maybe<&2, S.Side>, +fields: List<&2, I.Field>, +opts: List<&2, I.Ie>, ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 46, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, ev: {V.UplinkNASTransport.view(ies) == Done{V.UplinkNASTransport.View{amf, ran, nas, uli}} : Result<&2, &2, B.Err, V.UplinkNASTransport.View>}, eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, eo: {Gmm.Gmm.owner(st, assoc, k, ran) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}, eu: {Sec.Nas.unprotect(ctx, nas) == Done{Sec.Unprotected{prot, plain, count, ctx2}} : Result<&2, &2, B.Err, Sec.Nas.Unprotected>}, em: {Mm.Mm.read(plain) == Done{Mm.Mm{Mm.UlNasTransport{}, fields, opts}} : Result<&2, &2, B.Err, Mm.Mm>}, +er: {S.Ue.phase(ue) == S.Registered{old, nh, released} : S.Phase}, en: {U32.is_eq(I.Fields.byte1(fields), 1) == True{} : Bool}, nd: {Sec.Nas.Ctx.due(ctx2) == False{} : Bool}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields)))) : N.Step()}:
+  sen = Equal.sym(Bool, U32.is_eq(I.Fields.byte1(fields), 1), True{}, en)
+  Equal.trans(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), N.Step.of(st, Gmm.Gmm.ul_if(st, k, ue, entropy, ctx2, nh, fields, opts, False{})), N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields)))), Transport.ul(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, False{}, ep, ei, ev, eid, eo, ec, eu, em, er, nd, eup), (%sen : {N.Step.of(st, Gsm.Gsm.n1(st, k, ue, ctx2, opts, entropy, I.Fields.lve2(fields), _)) == N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields)))) : N.Step()}; {==}))
 
 def Tx.rephase_sessions(key: U32, p: S.Phase, st: S.State) -> {S.State.sessions(S.Tx.apply(S.Rephase{key, p}, st)) == S.State.sessions(st) : Tb.Table(S.Session)}:
   match st:
@@ -1587,9 +1591,7 @@ def Rj.dl_acts(+st: S.State, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +plain: B.By
       %Equal.sym(Bool, Sec.Nas.Count.room(Sec.Nas.Count.next(d)), True{}, h2) : {K.Kernel.actions(N.Step.of(st, (S.Rephase{k, N.Out.left(S.Phase.with_ctx(S.Ue.phase(ue), Sec.Ctx{kk, Sec.Nas.Count.next(d), u}), _)}, List.append(&2, N.Act, N.Out.left_acts(k, ue, _), [x])))) == [x] : List<&2, N.Act>}
       {==}
 
-def L.smf.establish.reject_leaves_state(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, psi, pti, sfields, sopts, cfg, cause, ep, ei, ev, eid, eo, ec, eu, em, er, en, nd, es, ef, ex, eup):
-  eq = Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields)))), Transport.out(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, ep, ei, ev, eid, eo, ec, eu, em, er, en, nd, eup))
-  %eq : {S.State.sessions(K.Kernel.state(_)) == S.State.sessions(st) : Tb.Table(S.Session)} & ({S.State.pfcp_seq(K.Kernel.state(_)) == S.State.pfcp_seq(st) : U32} & ({Sec.Nas.Count.room(Sec.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {Sec.Nas.Count.room(Sec.Nas.Count.next(Sec.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {K.Kernel.actions(_) == [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), Sec.Nas.Protected.msg(Sec.Nas.protect(ctx2, Sec.Ciphered{}, Gsm.Gsm.dl_transport(psi, Gsm.Gsm.reject(psi, pti, cause))))}] : List<&2, N.Act>}))
+def Rj.establish(+st: S.State, +entropy: B.Bytes(), +k: U32, +ue: S.Ue, +ctx2: Sec.Nas.Ctx, +fields: List<&2, I.Field>, +opts: List<&2, I.Ie>, +psi: U32, +pti: U32, +sfields: List<&2, I.Field>, +sopts: List<&2, I.Ie>, +cfg: S.Cfg, +cause: U32, +es: {Sm.Sm.read(I.Fields.lve2(fields)) == Done{Sm.Sm{psi, pti, Sm.EstablishmentRequest{}, sfields, sopts}} : Result<&2, &2, B.Err, Sm.Sm>}, +ef: {S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>}, +ex: {Gsm.Gsm.validate(cfg, psi, opts, sopts, Up.N4.up(st), S.State.sessions(st), entropy) == Gsm.Refuse{cause} : Gsm.Check}) -> {S.State.sessions(K.Kernel.state(N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields)))))) == S.State.sessions(st) : Tb.Table(S.Session)} & ({S.State.pfcp_seq(K.Kernel.state(N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields)))))) == S.State.pfcp_seq(st) : U32} & ({Sec.Nas.Count.room(Sec.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {Sec.Nas.Count.room(Sec.Nas.Count.next(Sec.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {K.Kernel.actions(N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields))))) == [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), Sec.Nas.Protected.msg(Sec.Nas.protect(ctx2, Sec.Ciphered{}, Gsm.Gsm.dl_transport(psi, Gsm.Gsm.reject(psi, pti, cause))))}] : List<&2, N.Act>})):
   ses = Equal.sym(Result<&2, &2, B.Err, Sm.Sm>, Sm.Sm.read(I.Fields.lve2(fields)), Done{Sm.Sm{psi, pti, Sm.EstablishmentRequest{}, sfields, sopts}}, es)
   %ses : {S.State.sessions(K.Kernel.state(N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, _)))) == S.State.sessions(st) : Tb.Table(S.Session)} & ({S.State.pfcp_seq(K.Kernel.state(N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, _)))) == S.State.pfcp_seq(st) : U32} & ({Sec.Nas.Count.room(Sec.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {Sec.Nas.Count.room(Sec.Nas.Count.next(Sec.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {K.Kernel.actions(N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, _))) == [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), Sec.Nas.Protected.msg(Sec.Nas.protect(ctx2, Sec.Ciphered{}, Gsm.Gsm.dl_transport(psi, Gsm.Gsm.reject(psi, pti, cause))))}] : List<&2, N.Act>}))
   sef = Equal.sym(Maybe<&2, S.Cfg>, S.State.config(st), Some{cfg}, ef)
@@ -1599,13 +1601,204 @@ def L.smf.establish.reject_leaves_state(st, entropy, assoc, stream, len, bytes, 
   +plain2 = Gsm.Gsm.dl_transport(psi, Gsm.Gsm.reject(psi, pti, cause))
   (PF.Fs.pair_l({S.State.sessions(K.Kernel.state(N.Step.of(st, N.Out.dl(k, ue, ctx2, plain2)))) == S.State.sessions(st) : Tb.Table(S.Session)}, {S.State.pfcp_seq(K.Kernel.state(N.Step.of(st, N.Out.dl(k, ue, ctx2, plain2)))) == S.State.pfcp_seq(st) : U32}, Rj.rephased_keeps(st, k, ue, N.Out.told_dl(k, ue, ctx2, plain2))), (PF.Fs.pair_r({S.State.sessions(K.Kernel.state(N.Step.of(st, N.Out.dl(k, ue, ctx2, plain2)))) == S.State.sessions(st) : Tb.Table(S.Session)}, {S.State.pfcp_seq(K.Kernel.state(N.Step.of(st, N.Out.dl(k, ue, ctx2, plain2)))) == S.State.pfcp_seq(st) : U32}, Rj.rephased_keeps(st, k, ue, N.Out.told_dl(k, ue, ctx2, plain2))), h1 => h2 => Rj.dl_acts(st, k, ue, ctx2, plain2, h1, h2)))
 
-def L.smf.modification.rejected(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, psi, pti, sfields, sopts, ep, ei, ev, eid, eo, ec, eu, em, er, en, nd, es, eup):
-  eq = Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields)))), Transport.out(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, ep, ei, ev, eid, eo, ec, eu, em, er, en, nd, eup))
-  %eq : {S.State.sessions(K.Kernel.state(_)) == S.State.sessions(st) : Tb.Table(S.Session)} & ({Sec.Nas.Count.room(Sec.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {Sec.Nas.Count.room(Sec.Nas.Count.next(Sec.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {K.Kernel.actions(_) == [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), Sec.Nas.Protected.msg(Sec.Nas.protect(ctx2, Sec.Ciphered{}, Gsm.Gsm.dl_transport(psi, Gsm.Gsm.modification_reject(psi, pti))))}] : List<&2, N.Act>})
+def Rj.modification(+st: S.State, +entropy: B.Bytes(), +k: U32, +ue: S.Ue, +ctx2: Sec.Nas.Ctx, +fields: List<&2, I.Field>, +opts: List<&2, I.Ie>, +psi: U32, +pti: U32, +sfields: List<&2, I.Field>, +sopts: List<&2, I.Ie>, +es: {Sm.Sm.read(I.Fields.lve2(fields)) == Done{Sm.Sm{psi, pti, Sm.ModificationRequest{}, sfields, sopts}} : Result<&2, &2, B.Err, Sm.Sm>}) -> {S.State.sessions(K.Kernel.state(N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields)))))) == S.State.sessions(st) : Tb.Table(S.Session)} & ({Sec.Nas.Count.room(Sec.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {Sec.Nas.Count.room(Sec.Nas.Count.next(Sec.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {K.Kernel.actions(N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields))))) == [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), Sec.Nas.Protected.msg(Sec.Nas.protect(ctx2, Sec.Ciphered{}, Gsm.Gsm.dl_transport(psi, Gsm.Gsm.modification_reject(psi, pti))))}] : List<&2, N.Act>}):
   ses = Equal.sym(Result<&2, &2, B.Err, Sm.Sm>, Sm.Sm.read(I.Fields.lve2(fields)), Done{Sm.Sm{psi, pti, Sm.ModificationRequest{}, sfields, sopts}}, es)
   %ses : {S.State.sessions(K.Kernel.state(N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, _)))) == S.State.sessions(st) : Tb.Table(S.Session)} & ({Sec.Nas.Count.room(Sec.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {Sec.Nas.Count.room(Sec.Nas.Count.next(Sec.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {K.Kernel.actions(N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, _))) == [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), Sec.Nas.Protected.msg(Sec.Nas.protect(ctx2, Sec.Ciphered{}, Gsm.Gsm.dl_transport(psi, Gsm.Gsm.modification_reject(psi, pti))))}] : List<&2, N.Act>})
   +plain2 = Gsm.Gsm.dl_transport(psi, Gsm.Gsm.modification_reject(psi, pti))
   (PF.Fs.pair_l({S.State.sessions(K.Kernel.state(N.Step.of(st, N.Out.dl(k, ue, ctx2, plain2)))) == S.State.sessions(st) : Tb.Table(S.Session)}, {S.State.pfcp_seq(K.Kernel.state(N.Step.of(st, N.Out.dl(k, ue, ctx2, plain2)))) == S.State.pfcp_seq(st) : U32}, Rj.rephased_keeps(st, k, ue, N.Out.told_dl(k, ue, ctx2, plain2))), h1 => h2 => Rj.dl_acts(st, k, ue, ctx2, plain2, h1, h2))
+
+# A renewal keeps the sessions
+# ----------------------------
+# Every row a renewal puts has the identity of the UE's row (only its phase,
+# ngKSI and last downlink message change), so where indexes are unique it
+# evicts no row, and where every session is owned it keeps every session.
+
+def Kp.Keeps(+st: S.State, +o: N.GOut()) -> Type:
+  {S.State.sessions(K.Kernel.state(N.Step.of(st, o))) == S.State.sessions(st) : Tb.Table(S.Session)} & {S.State.pfcp_seq(K.Kernel.state(N.Step.of(st, o))) == S.State.pfcp_seq(st) : U32}
+
+# A row with its phase, ngKSI and last downlink message left out: the
+# identity it is indexed by, which a renewal keeps.
+def Kp.id(+u: S.Ue) -> S.Ue:
+  S.Ue.with_dl(S.Ue.with_ngksi(u, 0), S.Created{}, [])
+
+def Kp.id_phase(+ue: S.Ue, +p: S.Phase) -> {Kp.id(S.Ue.with_phase(ue, p)) == Kp.id(ue) : S.Ue}:
+  match ue:
+    case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
+      {==}
+
+def Kp.id_dl(+ue: S.Ue, +p: S.Phase, +dl: B.Bytes()) -> {Kp.id(S.Ue.with_dl(ue, p, dl)) == Kp.id(ue) : S.Ue}:
+  match ue:
+    case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
+      {==}
+
+def Kp.id_ngksi(+ue: S.Ue, +x: U32) -> {Kp.id(S.Ue.with_ngksi(ue, x)) == Kp.id(ue) : S.Ue}:
+  match ue:
+    case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
+      {==}
+
+def Kp.conf_id(+u: S.Ue, +w: S.Ue) -> {S.Ue.conflicts(u, w) == S.Ue.conflicts(Kp.id(u), w) : Bool}:
+  match u:
+    case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
+      {==}
+
+def Kp.conf(+u: S.Ue, +u0: S.Ue, +e: {Kp.id(u) == Kp.id(u0) : S.Ue}, +w: S.Ue) -> {S.Ue.conflicts(u, w) == S.Ue.conflicts(u0, w) : Bool}:
+  +c2 : {S.Ue.conflicts(Kp.id(u), w) == S.Ue.conflicts(Kp.id(u0), w) : Bool} = (%e : {S.Ue.conflicts(Kp.id(u), w) == S.Ue.conflicts(_, w) : Bool}; {==})
+  Equal.trans(Bool, S.Ue.conflicts(u, w), S.Ue.conflicts(Kp.id(u0), w), S.Ue.conflicts(u0, w), Equal.trans(Bool, S.Ue.conflicts(u, w), S.Ue.conflicts(Kp.id(u), w), S.Ue.conflicts(Kp.id(u0), w), Kp.conf_id(u, w), c2), Equal.sym(Bool, S.Ue.conflicts(u0, w), S.Ue.conflicts(Kp.id(u0), w), Kp.conf_id(u0, w)))
+
+def Kp.nor(+x: Bool, +y: Bool, +e: {Bool.not(Bool.or(x, y)) == True{} : Bool}) -> {Bool.and(Bool.not(x), y) == False{} : Bool}:
+  match x:
+    case True{}:
+      Empty.absurd({Bool.and(Bool.not(True{}), y) == False{} : Bool}, P.Refute.bool(e))
+    case False{}:
+      P.Bool.not_true(y, e)
+
+def Kp.clear_none(+j: U32, +v: S.Ue, +u: S.Ue, +e: {Kp.id(u) == Kp.id(v) : S.Ue}, +ues: Tb.Table(S.Ue), +ec: {S.Ues.clear(j, v, ues) == True{} : Bool}) -> {S.Ues.sift(S.Victims{j, u}, ues) == [] : Tb.Table(S.Ue)}:
+  match ues:
+    case Nil{}:
+      {==}
+    case (+k1, +x) <> +more:
+      +ek = Kp.nor(U32.is_eq(k1, j), S.Ue.conflicts(v, x), P.Bool.and_true_l(Bool.not(S.Row.conflicts(j, v, k1, x)), S.Ues.clear(j, v, more), ec))
+      %Equal.sym(Bool, S.Ue.conflicts(u, x), S.Ue.conflicts(v, x), Kp.conf(u, v, e, x)) : {Tb.Table.keep(S.Ue, k1, x, S.Ues.sift(S.Victims{j, u}, more), Bool.and(Bool.not(U32.is_eq(k1, j)), _)) == [] : Tb.Table(S.Ue)}
+      %Equal.sym(Bool, Bool.and(Bool.not(U32.is_eq(k1, j)), S.Ue.conflicts(v, x)), False{}, ek) : {Tb.Table.keep(S.Ue, k1, x, S.Ues.sift(S.Victims{j, u}, more), _) == [] : Tb.Table(S.Ue)}
+      Kp.clear_none(j, v, u, e, more, P.Bool.and_true_r(Bool.not(S.Row.conflicts(j, v, k1, x)), S.Ues.clear(j, v, more), ec))
+
+def Kp.none_row(+k: U32, +u0: S.Ue, +u: S.Ue, +e: {Kp.id(u) == Kp.id(u0) : S.Ue}, +j: U32, +v: S.Ue, +more: Tb.Table(S.Ue), +b: Bool, +eb: {U32.is_eq(j, k) == b : Bool}, +eun: {Bool.and(S.Ues.clear(j, v, more), S.Ues.unique(more)) == True{} : Bool}, +eg: {Tb.Table.hit(S.Ue, v, Tb.Table.get(S.Ue, k, more), b) == Some{u0} : Maybe<&2, S.Ue>}, ih: {S.Ues.unique(more) == True{} : Bool} -> {Tb.Table.get(S.Ue, k, more) == Some{u0} : Maybe<&2, S.Ue>} -> {S.Ues.sift(S.Victims{k, u}, more) == [] : Tb.Table(S.Ue)}) -> {Tb.Table.keep(S.Ue, j, v, S.Ues.sift(S.Victims{k, u}, more), Bool.and(Bool.not(b), S.Ue.conflicts(u, v))) == [] : Tb.Table(S.Ue)}:
+  match b:
+    case True{}:
+      +ev = Equal.sym(S.Ue, v, u0, P.Some.inj(S.Ue, v, u0, eg))
+      +hv : {Kp.id(u) == Kp.id(v) : S.Ue} = (%ev : {Kp.id(u) == Kp.id(_) : S.Ue}; e)
+      %P.U32.eq_of_is_eq(j, k, eb) : {S.Ues.sift(S.Victims{_, u}, more) == [] : Tb.Table(S.Ue)}
+      Kp.clear_none(j, v, u, hv, more, P.Bool.and_true_l(S.Ues.clear(j, v, more), S.Ues.unique(more), eun))
+    case False{}:
+      +rc = PT.Uniq.clear_get(j, v, more, k, u0, P.Bool.and_true_l(S.Ues.clear(j, v, more), S.Ues.unique(more), eun), eg)
+      +cv = Equal.trans(Bool, S.Ue.conflicts(u0, v), S.Ue.conflicts(v, u0), False{}, PT.Ue.conflicts_sym(u0, v), P.Bool.or_false_r(U32.is_eq(k, j), S.Ue.conflicts(v, u0), rc))
+      %Equal.sym(Bool, S.Ue.conflicts(u, v), False{}, Equal.trans(Bool, S.Ue.conflicts(u, v), S.Ue.conflicts(u0, v), False{}, Kp.conf(u, u0, e, v), cv)) : {Tb.Table.keep(S.Ue, j, v, S.Ues.sift(S.Victims{k, u}, more), _) == [] : Tb.Table(S.Ue)}
+      ih(P.Bool.and_true_r(S.Ues.clear(j, v, more), S.Ues.unique(more), eun), eg)
+
+def Kp.none(+k: U32, +u0: S.Ue, +u: S.Ue, +e: {Kp.id(u) == Kp.id(u0) : S.Ue}, +ues: Tb.Table(S.Ue), +eun: {S.Ues.unique(ues) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, ues) == Some{u0} : Maybe<&2, S.Ue>}) -> {S.Ues.evicted(k, u, ues) == [] : Tb.Table(S.Ue)}:
+  match ues:
+    case Nil{}:
+      Empty.absurd({S.Ues.evicted(k, u, []) == [] : Tb.Table(S.Ue)}, P.Refute.none_some(S.Ue, u0, eg))
+    case (+j, +v) <> +more:
+      Kp.none_row(k, u0, u, e, j, v, more, U32.is_eq(j, k), {==}, eun, eg, e1 => e2 => Kp.none(k, u0, u, e, more, e1, e2))
+
+def Kp.has_row(+k: U32, +u0: S.Ue, +u: S.Ue, +e: {Kp.id(u) == Kp.id(u0) : S.Ue}, +ues: Tb.Table(S.Ue), +eun: {S.Ues.unique(ues) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, ues) == Some{u0} : Maybe<&2, S.Ue>}, +j: U32, +v: S.Ue, +ev: {Tb.Table.get(S.Ue, j, ues) == Some{v} : Maybe<&2, S.Ue>}, +c: Bool, +ec: {U32.is_eq(k, j) == c : Bool}) -> {Tb.Table.present(S.Ue, Tb.Table.hit(S.Ue, u, Tb.Table.get(S.Ue, j, S.Ues.sift(S.Clear{k, u}, ues)), c)) == True{} : Bool}:
+  match c:
+    case True{}:
+      {==}
+    case False{}:
+      +ne = Equal.trans(Bool, U32.is_eq(j, k), U32.is_eq(k, j), False{}, P.U32.sym(j, k), ec)
+      +cv = Equal.trans(Bool, S.Ue.conflicts(u, v), S.Ue.conflicts(u0, v), False{}, Kp.conf(u, u0, e, v), PT.Uniq.apart(ues, k, j, u0, v, eun, eg, ev, ne))
+      %Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, j, S.Ues.sift(S.Clear{k, u}, ues)), Some{v}, PT.Sift.get(S.Clear{k, u}, j, v, ues, ev, PT.Tk.keeps_clear(j, v, k, u, ne, cv))) : {Tb.Table.present(S.Ue, _) == True{} : Bool}
+      {==}
+
+def Kp.has_put(+k: U32, +u0: S.Ue, +u: S.Ue, +e: {Kp.id(u) == Kp.id(u0) : S.Ue}, +ues: Tb.Table(S.Ue), +eun: {S.Ues.unique(ues) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, ues) == Some{u0} : Maybe<&2, S.Ue>}, +j: U32, +m: Maybe<&2, S.Ue>, +em: {Tb.Table.get(S.Ue, j, ues) == m : Maybe<&2, S.Ue>}, +eh: {Tb.Table.present(S.Ue, m) == True{} : Bool}) -> {Tb.Table.has(S.Ue, j, S.Ues.put(k, u, ues)) == True{} : Bool}:
+  match m:
+    case None{}:
+      Empty.absurd({Tb.Table.has(S.Ue, j, S.Ues.put(k, u, ues)) == True{} : Bool}, P.Refute.bool(eh))
+    case Some{+v}:
+      Kp.has_row(k, u0, u, e, ues, eun, eg, j, v, em, U32.is_eq(k, j), {==})
+
+def Kp.kept(+k: U32, +u0: S.Ue, +u: S.Ue, +e: {Kp.id(u) == Kp.id(u0) : S.Ue}, +ues: Tb.Table(S.Ue), +eun: {S.Ues.unique(ues) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, ues) == Some{u0} : Maybe<&2, S.Ue>}, +ss: Tb.Table(S.Session), +eo: {S.Sessions.owned(ss, ues) == True{} : Bool}) -> {S.Sessions.sift(S.SOwned{S.Ues.put(k, u, ues)}, ss) == ss : Tb.Table(S.Session)}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+j, +t) <> +more:
+      +left = S.Ues.put(k, u, ues)
+      +x = S.Session.ue(t)
+      +et = P.Bool.or_mono(Bool.not(Tb.Table.present(U32, S.Session.tag(t))), Tb.Table.has(S.Ue, x, ues), Tb.Table.has(S.Ue, x, left), P.Bool.and_true_l(S.Session.owned(t, ues), S.Sessions.owned(more, ues), eo), eh => Kp.has_put(k, u0, u, e, ues, eun, eg, x, Tb.Table.get(S.Ue, x, ues), {==}, eh))
+      +ih = Kp.kept(k, u0, u, e, ues, eun, eg, more, P.Bool.and_true_r(S.Session.owned(t, ues), S.Sessions.owned(more, ues), eo))
+      %Equal.sym(Bool, S.Session.owned(t, left), True{}, et) : {Tb.Table.keep(S.Session, j, t, S.Sessions.sift(S.SOwned{left}, more), _) == (j, t) <> more : Tb.Table(S.Session)}
+      %Equal.sym(Tb.Table(S.Session), S.Sessions.sift(S.SOwned{left}, more), more, ih) : {(j, t) <> _ == (j, t) <> more : Tb.Table(S.Session)}
+      {==}
+
+def Kp.place(+st: S.State, +k: U32, +u0: S.Ue, +u: S.Ue, +e: {Kp.id(u) == Kp.id(u0) : S.Ue}, +eun: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eow: {S.Sessions.owned(S.State.sessions(st), S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u0} : Maybe<&2, S.Ue>}) -> Kp.Keeps(st, Gmm.Gmm.place(st, k, u)):
+  match st:
+    case S.State{config, subs, assocs, +ues, +sessions, +pfcp_seq, next_ue, n4}:
+      +st0 : S.State = S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}
+      %Equal.sym(Tb.Table(S.Ue), S.Ues.evicted(k, u, ues), [], Kp.none(k, u0, u, e, ues, eun, eg)) : Kp.Keeps(st0, N.Out.join(Up.N4.deletions(Gmm.Gmm.sessions(_, sessions), pfcp_seq), (S.Put{k, u}, Gmm.Gmm.evict(_))))
+      (Kp.kept(k, u0, u, e, ues, eun, eg, sessions, eow), {==})
+
+def Kp.prepend(+st: S.State, +a: N.Act, +o: N.GOut(), h: Kp.Keeps(st, o)) -> Kp.Keeps(st, N.Out.prepend(a, o)):
+  match o:
+    case (tx, acts):
+      h
+
+def Kp.also(+st: S.State, +o: N.GOut(), +more: List<&2, N.Act>, h: Kp.Keeps(st, o)) -> Kp.Keeps(st, N.Out.also(o, more)):
+  match o:
+    case (tx, acts):
+      h
+
+def Kp.prepend_all(+st: S.State, +acts: List<&2, N.Act>, +o: N.GOut(), h: Kp.Keeps(st, o)) -> Kp.Keeps(st, N.Out.prepend_all(acts, o)):
+  match acts:
+    case Nil{}:
+      h
+    case +a <> +more:
+      Kp.prepend(st, a, N.Out.prepend_all(more, o), Kp.prepend_all(st, more, o, h))
+
+def Kp.subs(+s: S.State, +x: List<&2, Au.Subscriber>) -> {S.State.sessions(S.Tx.apply(S.Subs{x}, s)) == S.State.sessions(s) : Tb.Table(S.Session)} & {S.State.pfcp_seq(S.Tx.apply(S.Subs{x}, s)) == S.State.pfcp_seq(s) : U32}:
+  match s:
+    case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      ({==}, {==})
+
+def Kp.join_subs(+st: S.State, +o: N.GOut(), +x: List<&2, Au.Subscriber>, h: Kp.Keeps(st, o)) -> Kp.Keeps(st, N.Out.join(o, (S.Subs{x}, []))):
+  match o:
+    case (+tx, acts):
+      match h:
+        case (h1, h2):
+          +s1 = S.Tx.apply(tx, st)
+          (Equal.trans(Tb.Table(S.Session), S.State.sessions(S.Tx.apply(S.Subs{x}, s1)), S.State.sessions(s1), S.State.sessions(st), PF.Fs.pair_l({S.State.sessions(S.Tx.apply(S.Subs{x}, s1)) == S.State.sessions(s1) : Tb.Table(S.Session)}, {S.State.pfcp_seq(S.Tx.apply(S.Subs{x}, s1)) == S.State.pfcp_seq(s1) : U32}, Kp.subs(s1, x)), h1), Equal.trans(U32, S.State.pfcp_seq(S.Tx.apply(S.Subs{x}, s1)), S.State.pfcp_seq(s1), S.State.pfcp_seq(st), PF.Fs.pair_r({S.State.sessions(S.Tx.apply(S.Subs{x}, s1)) == S.State.sessions(s1) : Tb.Table(S.Session)}, {S.State.pfcp_seq(S.Tx.apply(S.Subs{x}, s1)) == S.State.pfcp_seq(s1) : U32}, Kp.subs(s1, x)), h2))
+
+def Kp.release(+st: S.State, +k: U32, +u0: S.Ue, +ue: S.Ue, +cause: G.Cause, +e: {Kp.id(ue) == Kp.id(u0) : S.Ue}, +eun: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eow: {S.Sessions.owned(S.State.sessions(st), S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u0} : Maybe<&2, S.Ue>}) -> Kp.Keeps(st, Gmm.Gmm.release(st, k, ue, cause)):
+  +ph : S.Phase = S.Releasing{S.Guard{0}}
+  +ur = S.Ue.with_phase(ue, ph)
+  +more : List<&2, N.Act> = N.TimerStart{Some{k}, k, N.Ue.guard_ms()} <> Ho.Ho.leg_drop(k, S.Ue.phase(ue), cause)
+  Kp.prepend(st, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), cause}, N.Out.also(Gmm.Gmm.place(st, k, ur), more), Kp.also(st, Gmm.Gmm.place(st, k, ur), more, Kp.place(st, k, u0, ur, Equal.trans(S.Ue, Kp.id(ur), Kp.id(ue), Kp.id(u0), Kp.id_phase(ue, ph), e), eun, eow, eg)))
+
+def Kp.placed(+st: S.State, +k: U32, +u0: S.Ue, +ue: S.Ue, +ue2: S.Ue, +acts: List<&2, N.Act>, +room: Bool, +e: {Kp.id(ue) == Kp.id(u0) : S.Ue}, +e2: {Kp.id(ue2) == Kp.id(u0) : S.Ue}, +eun: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eow: {S.Sessions.owned(S.State.sessions(st), S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u0} : Maybe<&2, S.Ue>}) -> Kp.Keeps(st, Gmm.Gmm.placed(st, k, ue, ue2, acts, room)):
+  match room:
+    case True{}:
+      Kp.also(st, Gmm.Gmm.place(st, k, ue2), List.append(&2, N.Act, acts, [N.TimerStart{Some{k}, k, N.Ue.guard_ms()}]), Kp.place(st, k, u0, ue2, e2, eun, eow, eg))
+    case False{}:
+      Kp.prepend_all(st, acts, Gmm.Gmm.release(st, k, ue, N.Ngap.nas_cause(G.CauseNas.unspecified())), Kp.release(st, k, u0, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), e, eun, eow, eg))
+
+def Kp.renewed(+st: S.State, +k: U32, +u0: S.Ue, +ue: S.Ue, +nas: B.Bytes(), +av: Au.Av, +resynced: Bool, +nh: S.Nh, +r: N.Told(), +e: {Kp.id(ue) == Kp.id(u0) : S.Ue}, +eun: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eow: {S.Sessions.owned(S.State.sessions(st), S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u0} : Maybe<&2, S.Ue>}) -> Kp.Keeps(st, Gmm.Gmm.renewed(st, k, ue, nas, av, resynced, nh, r)):
+  match r:
+    case (+c, +acts):
+      +ph : S.Phase = S.Renewing{S.Guard{0}, c, nh, S.Challenge{av, resynced}}
+      Kp.placed(st, k, u0, ue, S.Ue.with_dl(ue, ph, nas), acts, N.Out.room(c), e, Equal.trans(S.Ue, Kp.id(S.Ue.with_dl(ue, ph, nas)), Kp.id(ue), Kp.id(u0), Kp.id_dl(ue, ph, nas), e), eun, eow, eg)
+
+def Kp.rechallenge(+st: S.State, +k: U32, +u0: S.Ue, +ue: S.Ue, +sub: Au.Subscriber, +snn: B.Bytes(), +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +resynced: Bool, +e: {Kp.id(ue) == Kp.id(u0) : S.Ue}, +eun: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eow: {S.Sessions.owned(S.State.sessions(st), S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u0} : Maybe<&2, S.Ue>}) -> Kp.Keeps(st, Gmm.Gmm.rechallenge(st, k, ue, sub, snn, entropy, ctx, nh, resynced)):
+  +sub2 = Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub)))
+  +av = Au.Av.make(sub2, snn, List.take(&2, U32, entropy, 16n))
+  +nas = Gmm.Gmm.auth_request(S.Ue.ngksi(ue), av)
+  +r = N.Out.seal(ctx, Sec.Ciphered{}, nas, m => Gmm.Gmm.dl(k, ue, m))
+  Kp.join_subs(st, Gmm.Gmm.renewed(st, k, ue, nas, av, resynced, nh, r), Au.Subscribers.update(sub2, S.State.subs(st)), Kp.renewed(st, k, u0, ue, nas, av, resynced, nh, r, e, eun, eow, eg))
+
+def Kp.renew_sub(+st: S.State, +k: U32, +u0: S.Ue, +ue: S.Ue, +snn: B.Bytes(), +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +m: Maybe<&2, Au.Subscriber>, +e: {Kp.id(ue) == Kp.id(u0) : S.Ue}, +eun: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eow: {S.Sessions.owned(S.State.sessions(st), S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u0} : Maybe<&2, S.Ue>}) -> Kp.Keeps(st, Gmm.Gmm.renew_sub(st, k, ue, snn, entropy, ctx, nh, m)):
+  match m:
+    case None{}:
+      Kp.release(st, k, u0, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), e, eun, eow, eg)
+    case Some{+sub}:
+      +x = U32.xor(S.Ue.ngksi(ue), 1)
+      Kp.rechallenge(st, k, u0, S.Ue.with_ngksi(ue, x), sub, snn, entropy, ctx, nh, False{}, Equal.trans(S.Ue, Kp.id(S.Ue.with_ngksi(ue, x)), Kp.id(ue), Kp.id(u0), Kp.id_ngksi(ue, x), e), eun, eow, eg)
+
+def Kp.renew(+st: S.State, +k: U32, +ue: S.Ue, +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +cfg: Maybe<&2, S.Cfg>, +supi: Maybe<&2, B.Digits()>, +eun: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eow: {S.Sessions.owned(S.State.sessions(st), S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}) -> Kp.Keeps(st, Gmm.Gmm.renew(st, k, ue, entropy, ctx, nh, cfg, supi)):
+  match cfg supi:
+    case Some{+c} Some{+s}:
+      Kp.renew_sub(st, k, ue, ue, Au.Ausf.snn(S.Cfg.plmn(c)), entropy, ctx, nh, Au.Subscribers.find(s, S.State.subs(st)), {==}, eun, eow, eg)
+    case Some{c} None{}:
+      Kp.release(st, k, ue, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), {==}, eun, eow, eg)
+    case None{} Some{s}:
+      Kp.release(st, k, ue, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), {==}, eun, eow, eg)
+    case None{} None{}:
+      Kp.release(st, k, ue, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), {==}, eun, eow, eg)
+
+def L.smf.establish.reject_leaves_state(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, psi, pti, sfields, sopts, cfg, cause, ep, ei, ev, eid, eo, ec, eu, em, er, en, es, ef, ex, eup):
+  (nd => (%Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields)))), Transport.out(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, ep, ei, ev, eid, eo, ec, eu, em, er, en, nd, eup)) : {S.State.sessions(K.Kernel.state(_)) == S.State.sessions(st) : Tb.Table(S.Session)} & ({S.State.pfcp_seq(K.Kernel.state(_)) == S.State.pfcp_seq(st) : U32} & ({Sec.Nas.Count.room(Sec.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {Sec.Nas.Count.room(Sec.Nas.Count.next(Sec.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {K.Kernel.actions(_) == [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), Sec.Nas.Protected.msg(Sec.Nas.protect(ctx2, Sec.Ciphered{}, Gsm.Gsm.dl_transport(psi, Gsm.Gsm.reject(psi, pti, cause))))}] : List<&2, N.Act>})); Rj.establish(st, entropy, k, ue, ctx2, fields, opts, psi, pti, sfields, sopts, cfg, cause, es, ef, ex)), (dd => Transport.ul(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, True{}, ep, ei, ev, eid, eo, ec, eu, em, er, dd, eup), dd => eun => eow => (%Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), N.Step.of(st, Gmm.Gmm.renew(st, k, ue, entropy, ctx2, nh, S.State.config(st), S.Ue.supi(ue))), Transport.ul(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, True{}, ep, ei, ev, eid, eo, ec, eu, em, er, dd, eup)) : {S.State.sessions(K.Kernel.state(_)) == S.State.sessions(st) : Tb.Table(S.Session)} & {S.State.pfcp_seq(K.Kernel.state(_)) == S.State.pfcp_seq(st) : U32}; Kp.renew(st, k, ue, entropy, ctx2, nh, S.State.config(st), S.Ue.supi(ue), eun, eow, PF.Fs.pair_l({Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, {U32.is_eq(S.Ue.assoc(ue), assoc) == True{} : Bool}, PT.Own.get(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran, ue, eo))))))
+
+def L.smf.modification.rejected(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, psi, pti, sfields, sopts, ep, ei, ev, eid, eo, ec, eu, em, er, en, es, eup):
+  (nd => (%Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), N.Step.of(st, Gsm.Gsm.message(st, k, ue, ctx2, opts, entropy, Sm.Sm.read(I.Fields.lve2(fields)))), Transport.out(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, ep, ei, ev, eid, eo, ec, eu, em, er, en, nd, eup)) : {S.State.sessions(K.Kernel.state(_)) == S.State.sessions(st) : Tb.Table(S.Session)} & ({Sec.Nas.Count.room(Sec.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {Sec.Nas.Count.room(Sec.Nas.Count.next(Sec.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {K.Kernel.actions(_) == [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), Sec.Nas.Protected.msg(Sec.Nas.protect(ctx2, Sec.Ciphered{}, Gsm.Gsm.dl_transport(psi, Gsm.Gsm.modification_reject(psi, pti))))}] : List<&2, N.Act>}); Rj.modification(st, entropy, k, ue, ctx2, fields, opts, psi, pti, sfields, sopts, es)), (dd => Transport.ul(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, True{}, ep, ei, ev, eid, eo, ec, eu, em, er, dd, eup), dd => eun => eow => PF.Fs.pair_l({S.State.sessions(K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == S.State.sessions(st) : Tb.Table(S.Session)}, {S.State.pfcp_seq(K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == S.State.pfcp_seq(st) : U32}, (%Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), N.Step.of(st, Gmm.Gmm.renew(st, k, ue, entropy, ctx2, nh, S.State.config(st), S.Ue.supi(ue))), Transport.ul(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, k, ran, nas, uli, ue, ctx, prot, plain, count, ctx2, old, nh, released, fields, opts, True{}, ep, ei, ev, eid, eo, ec, eu, em, er, dd, eup)) : {S.State.sessions(K.Kernel.state(_)) == S.State.sessions(st) : Tb.Table(S.Session)} & {S.State.pfcp_seq(K.Kernel.state(_)) == S.State.pfcp_seq(st) : U32}; Kp.renew(st, k, ue, entropy, ctx2, nh, S.State.config(st), S.Ue.supi(ue), eun, eow, PF.Fs.pair_l({Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, {U32.is_eq(S.Ue.assoc(ue), assoc) == True{} : Bool}, PT.Own.get(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran, ue, eo)))))))
 
 # Guards left alone
 # -----------------
