@@ -389,8 +389,8 @@ def Gmm.auth_again(+st: S.State, +key: U32, +ue: S.Ue, +sub: Au.Subscriber, snn:
 
 # An authentication given up: a registration's with Authentication Reject; a
 # renewal's by releasing the UE, as Authentication Reject would make it count
-# its USIM invalid for 5GS (TS 24.501 §5.4.1.3.5) over a failure it reported
-# itself.
+# its USIM invalid for 5GS (TS 24.501 §5.4.1.3.5) though it answered under
+# the keys in force.
 def Gmm.auth_fail(st: S.State, +key: U32, +ue: S.Ue, how: Auth) -> N.GOut():
   match how:
     case Registering{}:
@@ -534,14 +534,13 @@ def Gmm.renew_verified(+st: S.State, key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: 
     case True{}:
       Gmm.renew_keys(st, key, ue, ctx, nh, av, S.State.config(st), S.Ue.supi(ue))
     case False{}:
-      Gmm.auth_reject(st, key, ue)
+      Gmm.auth_fail(st, key, ue, Renewal{ctx, nh})
 
-# A wrong RES* to the renewal's challenge gets Authentication Reject, as the
-# UE does not hold the subscription's key.
+# A wrong or missing RES* gives the renewal up (Gmm.auth_fail).
 def Gmm.renew_response(st: S.State, key: U32, ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +av: Au.Av, res: Maybe<&2, B.Bytes()>) -> N.GOut():
   match res:
     case None{}:
-      Gmm.auth_reject(st, key, ue)
+      Gmm.auth_fail(st, key, ue, Renewal{ctx, nh})
     case Some{r}:
       Gmm.renew_verified(st, key, ue, ctx, nh, av, Au.Ausf.verify(av, r))
 

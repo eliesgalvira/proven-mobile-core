@@ -1619,12 +1619,12 @@ def W.renew_verified(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh:
     case True{}:
       W.renew_keys(st, key, ue, ctx, nh, av, S.State.config(st), S.Ue.supi(ue), k, u, eu, h2)
     case False{}:
-      W.auth_reject(st, key, ue, k, u, eu, h2)
+      W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
 
 def W.renew_response(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +av: Au.Av, +res: Maybe<&2, B.Bytes()>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.renew_response(st, key, ue, ctx, nh, av, res)):
   match res:
     case None{}:
-      W.auth_reject(st, key, ue, k, u, eu, h2)
+      W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
     case Some{+r}:
       W.renew_verified(st, key, ue, ctx, nh, av, Au.Ausf.verify(av, r), k, u, eu, h2)
 

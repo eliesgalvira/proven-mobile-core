@@ -3564,12 +3564,12 @@ def Lw.renew_verified(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh
     case True{}:
       Lw.renew_keys(st, key, ue, ctx, nh, av, S.State.config(st), S.Ue.supi(ue), p0, eg, ep, hp, ec, ek, ehome, ev)
     case False{}:
-      Lw.auth_reject(st, key, ue, ek, ehome)
+      Lw.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), ek, ehome)
 
 def Lw.renew_response(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +av: Au.Av, +res: Maybe<&2, B.Bytes()>, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.renew_response(st, key, ue, ctx, nh, av, res)) == True{} : Bool}:
   match res:
     case None{}:
-      Lw.auth_reject(st, key, ue, ek, ehome)
+      Lw.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), ek, ehome)
     case Some{+r}:
       Lw.renew_verified(st, key, ue, ctx, nh, av, Au.Ausf.verify(av, r), p0, eg, ep, hp, ec, ek, ehome, ev)
 
