@@ -371,7 +371,7 @@ law nas_sec.downlink_count_never_reused:
 # in force instead of being read (Gm.Gmm.renew; a COUNT that crosses on the
 # downlink waits for it, as no other step has fresh entropy for a RAND).
 # The challenge is sealed only at a COUNT with room, and a context left with
-# none releases the UE (Gm.Gmm.renewed_if); a COUNT with no room seals
+# none releases the UE (Gm.Gmm.placed); a COUNT with no room seals
 # nothing (Ng.Out.seal). A verified response takes keys from the new K_AMF
 # into use under the algorithms in force, from downlink COUNT 0 with no
 # uplink COUNT (Gm.Gmm.nas_ctx), unless they equal the keys in force, which
@@ -412,6 +412,7 @@ law nas_sec.count_exhaustion:
   for +ul: Maybe<&2, N.Nas.Count>
   for +key: U32
   for +u: St.Ue
+  for +u2: St.Ue
   for +msg: B.Bytes()
   for +av: Au.Av
   for +cx: N.Nas.Ctx
@@ -436,11 +437,12 @@ law nas_sec.count_exhaustion:
   & {N.Nas.Count.due_ul(Some{d}) == N.Nas.Count.due(d) : Bool}
   & {N.Nas.Count.due_ul(None{}) == False{} : Bool}
   & ({N.Nas.Count.room(d) == False{} : Bool} -> {Ng.Out.seal(N.Ctx{keys, d, ul}, prot, msg, m => Gm.Gmm.dl(key, u, m)) == (N.Ctx{keys, d, ul}, []) : Ng.Told()})
-  & {Gm.Gmm.renewed_if(st, key, u, msg, av, nh, cx, acts, True{}) == Ng.Out.also(Gm.Gmm.place(st, key, St.Ue.with_dl(u, St.Renewing{St.Guard{0}, cx, nh, St.Challenge{av}}, msg)), List.append(&2, Ng.Act, acts, [Ng.TimerStart{Some{key}, key, Ng.Ue.guard_ms()}])) : Ng.GOut()}
-  & {Gm.Gmm.renewed_if(st, key, u, msg, av, nh, cx, acts, False{}) == Ng.Out.prepend_all(acts, Gm.Gmm.release(st, key, u, Ng.Ngap.nas_cause(G.CauseNas.unspecified()))) : Ng.GOut()}
+  & {Gm.Gmm.placed(st, key, u, u2, acts, True{}) == Ng.Out.also(Gm.Gmm.place(st, key, u2), List.append(&2, Ng.Act, acts, [Ng.TimerStart{Some{key}, key, Ng.Ue.guard_ms()}])) : Ng.GOut()}
+  & {Gm.Gmm.placed(st, key, u, u2, acts, False{}) == Ng.Out.prepend_all(acts, Gm.Gmm.release(st, key, u, Ng.Ngap.nas_cause(G.CauseNas.unspecified()))) : Ng.GOut()}
+  & {Gm.Gmm.renewed(st, key, u, msg, av, nh, (cx, acts)) == Gm.Gmm.placed(st, key, u, St.Ue.with_dl(u, St.Renewing{St.Guard{0}, cx, nh, St.Challenge{av}}, msg), acts, Ng.Out.room(cx)) : Ng.GOut()}
   & {Gm.Gmm.nas_ctx(ka, ea, ia) == N.Ctx{N.Keys{K.kdf.k_nas_int(ka, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(ka, N.Nas.Ea.id(ea)), ea, ia, 1}, N.Count{0, 0}, None{}} : N.Nas.Ctx}
   & {Gm.Gmm.rekey_if(st, key, u, old, nh, ea, ia, cx, True{}) == Gm.Gmm.release(st, key, u, Ng.Ngap.nas_cause(G.CauseNas.unspecified())) : Ng.GOut()}
-  & {Gm.Gmm.rekey_told(st, key, u, old, nh, msg, (cx, acts)) == Ng.Out.also(Gm.Gmm.place(st, key, St.Ue.with_dl(u, St.Renewing{St.Guard{0}, cx, nh, St.Rekey{old}}, msg)), List.append(&2, Ng.Act, acts, [Ng.TimerStart{Some{key}, key, Ng.Ue.guard_ms()}])) : Ng.GOut()}
+  & {Gm.Gmm.rekey_told(st, key, u, old, nh, msg, (cx, acts)) == Gm.Gmm.placed(st, key, u, St.Ue.with_dl(u, St.Renewing{St.Guard{0}, cx, nh, St.Rekey{old}}, msg), acts, Ng.Out.room(cx)) : Ng.GOut()}
   & {Gm.Gmm.rekeyed(key, u, cx, nh, St.Rekey{old}) == (St.Rephase{key, St.Registered{cx, nh, None{}}}, [Ng.TimerCancel{key}, Ng.Note{F.Info{}, "5GMM: NAS keys renewed"}]) : Ng.GOut()}
   & {St.Phase.retired(St.Renewing{St.Guard{0}, cx, nh, St.Rekey{old}}) == Some{old} : Maybe<&2, N.Nas.Ctx>}
 

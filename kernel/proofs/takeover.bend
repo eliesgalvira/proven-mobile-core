@@ -1467,19 +1467,20 @@ def W.plain(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +r: Result<
     case Done{Mm.Mm{mt, +fields, +opts}}:
       W.phase(st, key, ue, entropy, mt, fields, opts, S.Ue.phase(ue), k, u, eu, h2)
 
-def W.accept_left(+st: S.State, +key: U32, +ue: S.Ue, +k_amf: B.Bytes(), +k_gnb: B.Bytes(), +accept: B.Bytes(), +reg: B.Bytes(), +tmsi: U32, +c: Sec.Nas.Ctx, +acts: List<&2, N.Act>, +room: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}, +ht: {S.Maybe.same_u32(Some{tmsi}, S.Ue.tmsi(u)) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.accept_left(st, key, ue, k_amf, k_gnb, accept, reg, tmsi, c, acts, room)):
+# A context put, or released when its context has no room left (Gmm.placed):
+# the context put conflicts with u by u's SUPI at most (hp).
+def W.placed(+st: S.State, +key: U32, +ue: S.Ue, +ue2: S.Ue, +acts: List<&2, N.Act>, +room: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}, +hp: {Bool.or(Bool.not(S.Ue.conflicts(ue2, u)), S.Ue.secures(ue2, S.Ue.supi(u))) == True{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.placed(st, key, ue, ue2, acts, room)):
   match room:
     case True{}:
-      +ph : S.Phase = S.ContextSetup{S.Guard{0}, c, S.Nh.initial(k_amf, k_gnb), False{}, False{}}
-      +ue2 = S.Ue.with_tmsi(S.Ue.with_reg(S.Ue.with_dl(ue, ph, accept), reg), tmsi)
-      Tk.ok_also(k, u, S.State.ues(st), Gmm.Gmm.place(st, key, ue2), List.append(&2, N.Act, acts, [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]), Tk.place(k, u, st, key, ue2, eu, Tk.k1(k, key, ue, u, h2), Tk.h_tmsi(ue, ph, accept, reg, tmsi, u, Tk.k2(k, key, ue, u, h2), ht)))
+      Tk.ok_also(k, u, S.State.ues(st), Gmm.Gmm.place(st, key, ue2), List.append(&2, N.Act, acts, [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]), Tk.place(k, u, st, key, ue2, eu, Tk.k1(k, key, ue, u, h2), hp))
     case False{}:
       Tk.ok_prepend_all(k, u, S.State.ues(st), acts, Gmm.Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified())), W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2))
 
 def W.accept_told(+st: S.State, +key: U32, +ue: S.Ue, +k_amf: B.Bytes(), +k_gnb: B.Bytes(), +accept: B.Bytes(), +reg: B.Bytes(), +tmsi: U32, +r: N.Told(), +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}, +ht: {S.Maybe.same_u32(Some{tmsi}, S.Ue.tmsi(u)) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.accept_told(st, key, ue, k_amf, k_gnb, accept, reg, tmsi, r)):
   match r:
     case (+c, +acts):
-      W.accept_left(st, key, ue, k_amf, k_gnb, accept, reg, tmsi, c, acts, N.Out.room(c), k, u, eu, h2, ht)
+      +ph : S.Phase = S.ContextSetup{S.Guard{0}, c, S.Nh.initial(k_amf, k_gnb), False{}, False{}}
+      W.placed(st, key, ue, S.Ue.with_tmsi(S.Ue.with_reg(S.Ue.with_dl(ue, ph, accept), reg), tmsi), acts, N.Out.room(c), k, u, eu, h2, Tk.h_tmsi(ue, ph, accept, reg, tmsi, u, Tk.k2(k, key, ue, u, h2), ht))
 
 def W.sm_complete(+st: S.State, +key: U32, +ue: S.Ue, +k_amf: B.Bytes(), +ctx: Sec.Nas.Ctx, +count: Sec.Nas.Count, +opts: List<&2, I.Ie>, +cfg: Maybe<&2, S.Cfg>, +m: Maybe<&2, U32>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}, +hm: {Tk.free(S.State.ues(st), m) == True{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.sm_complete(st, key, ue, k_amf, ctx, count, opts, cfg, m)):
   match cfg m:
@@ -1524,19 +1525,11 @@ def Tk.row_ngksi(+key: U32, +ue: S.Ue, +x: U32, +k: U32, +u: S.Ue, +h2: {S.Row.c
     case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
       h2
 
-def W.renewed_if(+st: S.State, +key: U32, +ue: S.Ue, +nas: B.Bytes(), +av: Au.Av, +nh: S.Nh, +c: Sec.Nas.Ctx, +acts: List<&2, N.Act>, +room: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.renewed_if(st, key, ue, nas, av, nh, c, acts, room)):
-  match room:
-    case True{}:
-      +ph : S.Phase = S.Renewing{S.Guard{0}, c, nh, S.Challenge{av}}
-      +ue2 = S.Ue.with_dl(ue, ph, nas)
-      Tk.ok_also(k, u, S.State.ues(st), Gmm.Gmm.place(st, key, ue2), List.append(&2, N.Act, acts, [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]), Tk.place(k, u, st, key, ue2, eu, Tk.k1(k, key, ue, u, h2), Tk.h_dl(ue, ph, nas, u, Tk.k2(k, key, ue, u, h2))))
-    case False{}:
-      Tk.ok_prepend_all(k, u, S.State.ues(st), acts, Gmm.Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified())), W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2))
-
 def W.renewed(+st: S.State, +key: U32, +ue: S.Ue, +nas: B.Bytes(), +av: Au.Av, +nh: S.Nh, +r: N.Told(), +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.renewed(st, key, ue, nas, av, nh, r)):
   match r:
     case (+c, +acts):
-      W.renewed_if(st, key, ue, nas, av, nh, c, acts, N.Out.room(c), k, u, eu, h2)
+      +ph : S.Phase = S.Renewing{S.Guard{0}, c, nh, S.Challenge{av}}
+      W.placed(st, key, ue, S.Ue.with_dl(ue, ph, nas), acts, N.Out.room(c), k, u, eu, h2, Tk.h_dl(ue, ph, nas, u, Tk.k2(k, key, ue, u, h2)))
 
 def W.rechallenge(+st: S.State, +key: U32, +ue: S.Ue, +sub: Au.Subscriber, +snn: B.Bytes(), +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.rechallenge(st, key, ue, sub, snn, entropy, ctx, nh)):
   +sub2 = Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub)))
@@ -1578,8 +1571,7 @@ def W.rekey_told(+st: S.State, +key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, +nh: S.N
   match r:
     case (+c, +acts):
       +ph : S.Phase = S.Renewing{S.Guard{0}, c, nh, S.Rekey{old}}
-      +ue2 = S.Ue.with_dl(ue, ph, smc)
-      Tk.ok_also(k, u, S.State.ues(st), Gmm.Gmm.place(st, key, ue2), List.append(&2, N.Act, acts, [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]), Tk.place(k, u, st, key, ue2, eu, Tk.k1(k, key, ue, u, h2), Tk.h_dl(ue, ph, smc, u, Tk.k2(k, key, ue, u, h2))))
+      W.placed(st, key, ue, S.Ue.with_dl(ue, ph, smc), acts, N.Out.room(c), k, u, eu, h2, Tk.h_dl(ue, ph, smc, u, Tk.k2(k, key, ue, u, h2)))
 
 def W.rekey_if(+st: S.State, +key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, +nh: S.Nh, +ea: Sec.Nas.Ea, +ia: Sec.Nas.Ia, +new: Sec.Nas.Ctx, +same: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.rekey_if(st, key, ue, old, nh, ea, ia, new, same)):
   match same:
