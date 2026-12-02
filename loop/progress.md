@@ -19,7 +19,7 @@ The project began on 2026-10-30 with a feasibility study of Open5GS and Bend 2.
   - the AMF's N2 handover guard reports ho-failure-in-target-5GC-ngran-node-or-target-system, pinned in octets (c4f98a9, df2add1, `amf.handover.guard_cause`, §9.3.1.2);
   - a Setup Response naming a session more than once never confirms it (efce70b, d4336f9, e16c017, `smf.establish.named_twice`, §10.4);
   - an NGAP message's syntax is judged before the state, and a class 1 request gets its procedure's failure message (69456d5, `amf.errors.*`, `amf.ng_setup.syntax`, `amf.path_switch.syntax`, `amf.path_switch.before_setup`, `amf.handover.required_syntax`, §10);
-  - a UPF that restarted, told by a larger Recovery Time Stamp in a Heartbeat, has its sessions given up and the association asked for again, the UEs staying registered (0df3957, `smf.upf.sessions_lost`, `smf.upf.heartbeat_keeps`, TS 23.527 §4.2, TS 23.007 §19A);
+  - a UPF that restarted, told by a larger Recovery Time Stamp in its answer to a Heartbeat Request of ours or by cause 72, has the association asked for again and then its sessions given up one at a time, the UEs staying registered (`smf.upf.*`, TS 23.527 §4.2, TS 23.007 §19A, TS 29.244 §6.2.6.2);
   - APER lengths from 16K on go in fragments (d691f3b, be8a711, `aper.fragments.sent`, `aper.open_type.exact`, X.691 §11.9.3.8).
 
   Left to other lanes: PFCP response correlation by address and port (the Rust edge), PDUSessionResourceToReleaseListHOCmd (the NGAP generator under `tools/`) and pycrate boundary cases at 16383, 16384 and 131072 bits (`loop/decisions.md`).

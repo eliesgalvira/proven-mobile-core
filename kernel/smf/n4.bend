@@ -10,7 +10,8 @@ import ../amf/ngap.bend as N
 # N4: the SMF's PFCP messages to the UPF (TS 29.244, the subset of
 # docs/research/eupf-pfcp.md) and the association with it, which the SMF
 # starts: T1 = 3 s, N1 = 3, a 10 s pause, then again; heartbeats every 30 s
-# once up, on timer 0 (S.N4.timer).
+# once up, and before that the sessions of the last association given up one
+# every 2 ms, on timer 0 (S.N4.timer).
 
 def N4.t1_ms() -> U32:
   3000
@@ -20,6 +21,9 @@ def N4.pause_ms() -> U32:
 
 def N4.heartbeat_ms() -> U32:
   30000
+
+def N4.clear_ms() -> U32:
+  2
 
 def N4.n1() -> U32:
   3
@@ -190,29 +194,46 @@ def N4.accepted(c: Maybe<&2, U32>) -> Bool:
 # ---------------
 # A request goes again unchanged, T1 apart, up to N1 times (TS 29.244 §6.4).
 # Without an answer to the Association Setup Request the SMF pauses; without
-# one to a Heartbeat Request the association is lost, and asked for again.
+# one to a Heartbeat Request the association is lost, and asked for again, as
+# when the UPF restarted or says it has none. A session message goes to the UPF
+# once the association is set up (§6.2.6.2.1), and the sessions of the last
+# one are given up then (Gsm.clear).
+
+# The association is up: sessions are set up, switched and handed over on it.
+def Link.up(l: S.Link) -> Bool:
+  match l:
+    case S.Up{stamp}:
+      True{}
+    case S.Waiting{S.Heartbeat{stamp}, request, seq, resent}:
+      True{}
+    case _:
+      False{}
+
+def N4.up(st: S.State) -> Bool:
+  Link.up(S.N4.link(S.State.n4(st)))
 
 # The request sent, timer 0 started for T1, the link waiting on its answer.
 def N4.wait(+req: S.Req, +request: B.Bytes(), +seq: U32, +resent: U32) -> N.GOut():
   (S.Aside{S.SetLink{S.Waiting{req, request, seq, resent}}}, [N.Pfcp{None{}, request}, N.TimerStart{None{}, S.N4.timer(), N4.t1_ms()}])
 
-def N4.asked(+st: S.State, cfg: Maybe<&2, S.Cfg>) -> N.GOut():
+# The Association Setup Request numbered seq, the next request n after the
+# number the state holds.
+def N4.asked(+st: S.State, +seq: U32, n: U32, cfg: Maybe<&2, S.Cfg>) -> N.GOut():
   match cfg:
     case None{}:
       (S.Keep{}, [])
     case Some{c}:
-      +seq = S.State.pfcp_seq(st)
-      N.Out.join((S.Aside{S.BumpSeq{1}}, []), N4.wait(S.Setup{}, N4.assoc_setup(c, S.N4.recovery(S.State.n4(st)), seq), seq, 0))
+      N.Out.join((S.Aside{S.BumpSeq{n}}, []), N4.wait(S.Setup{}, N4.assoc_setup(c, S.N4.recovery(S.State.n4(st)), seq), seq, 0))
 
 def N4.pause() -> N.GOut():
   (S.Aside{S.SetLink{S.Paused{}}}, [N.TimerStart{None{}, S.N4.timer(), N4.pause_ms()}, N.Note{F.Warn{}, "PFCP: no association with the UPF; trying again later"}])
 
 # Config, the pause over or the association lost: a new Association Setup Request.
 def N4.start(+st: S.State) -> N.GOut():
-  N4.asked(st, S.State.config(st))
+  N4.asked(st, S.State.pfcp_seq(st), 1, S.State.config(st))
 
 # A Heartbeat Request on an association whose UPF has that stamp.
-def N4.beat(+st: S.State, stamp: Maybe<&2, U32>) -> N.GOut():
+def N4.beat(+st: S.State, stamp: S.Stamp) -> N.GOut():
   +seq = S.State.pfcp_seq(st)
   N.Out.join((S.Aside{S.BumpSeq{1}}, []), N4.wait(S.Heartbeat{stamp}, N4.heartbeat(Pf.Type.heartbeat_request(), S.N4.recovery(S.State.n4(st)), seq), seq, 0))
 
@@ -230,152 +251,211 @@ def N4.again(+st: S.State, +req: S.Req, +request: B.Bytes(), +seq: U32, +resent:
     case False{}:
       N4.gave_up(st, req)
 
-# Timer 0 fired.
+# Timer 0 started for the next session to give up.
+def N4.turn() -> List<&2, N.Act>:
+  [N.TimerStart{None{}, S.N4.timer(), N4.clear_ms()}]
+
+# An association set up, or a session of the last one given up: the next one's
+# turn, or, with none left, the association is up and its first Heartbeat
+# Request goes (TS 23.527 §4.2).
+def N4.cleared(+st: S.State, +stamp: S.Stamp, m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> N.GOut():
+  match m:
+    case None{}:
+      N.Out.also(N4.beat(st, stamp), [N.Note{F.Info{}, "PFCP: association with the UPF up"}])
+    case Some{found}:
+      (S.Aside{S.SetLink{S.Clearing{stamp}}}, N4.turn())
+
+def N4.assoc_answer(+st: S.State, ok: Bool) -> N.GOut():
+  match ok:
+    case True{}:
+      N4.cleared(st, S.Unknown{}, S.Sessions.living(S.State.sessions(st)))
+    case False{}:
+      N4.pause()
+
+def N4.assoc_seq(+st: S.State, msg: Pf.Msg, ok: Bool) -> N.GOut():
+  match ok:
+    case True{}:
+      N4.assoc_answer(st, N4.accepted(N4.cause(msg)))
+    case False{}:
+      N.Out.warn("PFCP: Association Setup Response for no pending request")
+
+# An Association Setup Response answers the Association Setup Request
+# outstanding, by its sequence number. The stamp in it is not read (TS 23.527
+# §4.2).
+def N4.assoc_for(+st: S.State, link: S.Link, +msg: Pf.Msg) -> N.GOut():
+  match link:
+    case S.Waiting{S.Setup{}, request, seq, resent}:
+      N4.assoc_seq(st, msg, U32.is_eq(seq, Pf.Msg.seq(msg)))
+    case _:
+      N.Out.warn("PFCP: Association Setup Response for no pending request")
+
+def N4.assoc_response(+st: S.State, msg: Pf.Msg) -> N.GOut():
+  N4.assoc_for(st, S.N4.link(S.State.n4(st)), msg)
+
+# A restart of the UPF
+# --------------------
+# TS 23.007 §19A: a stamp larger than the one known is of a UPF that
+# restarted; with a smaller one, or none, the message is discarded. A Heartbeat
+# Request carries no sequence number of ours, so anyone who can write the UPF's
+# address could send one: its stamp is no proof. One larger than the stamp known
+# is answered and has a Heartbeat Request of ours ask the UPF itself; the first
+# one heard before any answer is kept, as §19A wants, and an answer with another
+# one prevails over it.
+
+# A stamp that is later says the UPF restarted; any other is the UPF's own.
+def Stamp.newer(newer: Bool) -> Cmp:
+  match newer:
+    case True{}:
+      GT{}
+    case False{}:
+      EQ{}
+
+# The answer to a Heartbeat Request of ours, stamp s, against what is known.
+def Stamp.against(known: S.Stamp, +s: U32) -> Cmp:
+  match known:
+    case S.Unknown{}:
+      EQ{}
+    case S.Heard{v}:
+      Stamp.newer(U32.is_gt(s, v))
+    case S.Known{v}:
+      U32.cmp(s, v)
+
+# A stamp heard where none is known.
+def Stamp.hear(known: S.Stamp, s: U32) -> S.Stamp:
+  match known:
+    case S.Unknown{}:
+      S.Heard{s}
+    case other:
+      other
+
+# The sessions of a UPF that restarted are gone, and so is the association.
+def N4.restarted(+st: S.State) -> N.GOut():
+  N.Out.also(N4.start(st), [N.Note{F.Warn{}, "PFCP: the UPF restarted; association asked for again"}])
+
+def N4.discarded() -> N.GOut():
+  N.Out.warn("PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one")
+
+def N4.alive_as(+st: S.State, stamp: U32, c: Cmp) -> N.GOut():
+  match c:
+    case EQ{}:
+      (S.Aside{S.SetLink{S.Up{stamp}}}, [N.TimerStart{None{}, S.N4.timer(), N4.heartbeat_ms()}])
+    case GT{}:
+      N4.restarted(st)
+    case LT{}:
+      N4.discarded()
+
+def N4.alive_stamp(+st: S.State, known: S.Stamp, stamp: Maybe<&2, U32>) -> N.GOut():
+  match stamp:
+    case None{}:
+      N4.discarded()
+    case Some{+s}:
+      N4.alive_as(st, s, Stamp.against(known, s))
+
+def N4.alive_seq(+st: S.State, known: S.Stamp, stamp: Maybe<&2, U32>, ok: Bool) -> N.GOut():
+  match ok:
+    case True{}:
+      N4.alive_stamp(st, known, stamp)
+    case False{}:
+      (S.Keep{}, [])
+
+# A Heartbeat Response answers the Heartbeat Request outstanding, by its sequence number.
+def N4.alive_for(+st: S.State, link: S.Link, +msg: Pf.Msg) -> N.GOut():
+  match link:
+    case S.Waiting{S.Heartbeat{known}, request, s, resent}:
+      N4.alive_seq(st, known, N4.stamp(msg), U32.is_eq(s, Pf.Msg.seq(msg)))
+    case _:
+      (S.Keep{}, [])
+
+def N4.alive(+st: S.State, msg: Pf.Msg) -> N.GOut():
+  N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)
+
+def N4.answer(+st: S.State, +seq: U32) -> N.GOut():
+  (S.Keep{}, [N.Pfcp{None{}, N4.heartbeat(Pf.Type.heartbeat_response(), S.N4.recovery(S.State.n4(st)), seq)}])
+
+# A Heartbeat Request on an association that is up, its stamp against the one known.
+def N4.asked_up(+st: S.State, +seq: U32, +known: U32, c: Cmp) -> N.GOut():
+  match c:
+    case EQ{}:
+      N4.answer(st, seq)
+    case GT{}:
+      N.Out.also(N.Out.join(N4.answer(st, seq), N4.beat(st, S.Known{known})), [N.Note{F.Warn{}, "PFCP: Heartbeat Request with a later Recovery Time Stamp; asking the UPF for its own"}])
+    case LT{}:
+      N4.discarded()
+
+# One while the answer to ours, or the turn of the next session, is waited for:
+# the stamp it gives is kept if it is the first, the link otherwise as it was.
+def N4.asked_old(+st: S.State, +seq: U32, l: S.Link, old: Bool) -> N.GOut():
+  match old:
+    case True{}:
+      N4.discarded()
+    case False{}:
+      N.Out.join(N4.answer(st, seq), (S.Aside{S.SetLink{l}}, []))
+
+def Stamp.old(known: S.Stamp, +s: U32) -> Bool:
+  match known:
+    case S.Known{v}:
+      U32.is_lt(s, v)
+    case _:
+      False{}
+
+def N4.asked_at(+st: S.State, +seq: U32, +s: U32, link: S.Link) -> N.GOut():
+  match link:
+    case S.Up{+known}:
+      N4.asked_up(st, seq, known, U32.cmp(s, known))
+    case S.Waiting{S.Heartbeat{+known}, request, q, resent}:
+      N4.asked_old(st, seq, S.Waiting{S.Heartbeat{Stamp.hear(known, s)}, request, q, resent}, Stamp.old(known, s))
+    case S.Clearing{+known}:
+      N4.asked_old(st, seq, S.Clearing{Stamp.hear(known, s)}, Stamp.old(known, s))
+    case _:
+      N4.answer(st, seq)
+
+# A Heartbeat Request from the UPF, answered at any time.
+def N4.asked_by(+st: S.State, +seq: U32, stamp: Maybe<&2, U32>) -> N.GOut():
+  match stamp:
+    case None{}:
+      N4.discarded()
+    case Some{+s}:
+      N4.asked_at(st, seq, s, S.N4.link(S.State.n4(st)))
+
+def N4.heartbeat_answer(+st: S.State, +msg: Pf.Msg) -> N.GOut():
+  N4.asked_by(st, Pf.Msg.seq(msg), N4.stamp(msg))
+
+# A session request refused with cause 72, No established PFCP Association
+# (TS 29.244 §8.2.1): the UPF restarted unnoticed, and the association is asked
+# for again, unless it is already. Its request is numbered after the one the
+# refusal itself may send.
+def N4.none_there(c: Maybe<&2, U32>) -> Bool:
+  match c:
+    case Some{72}:
+      True{}
+    case _:
+      False{}
+
+def Link.set_up(l: S.Link) -> Bool:
+  match l:
+    case S.Clearing{stamp}:
+      True{}
+    case other:
+      Link.up(other)
+
+def N4.again_if(+st: S.State, o: N.GOut(), gone: Bool) -> N.GOut():
+  match gone:
+    case True{}:
+      N.Out.also(N.Out.join(o, N4.asked(st, U32.add(S.State.pfcp_seq(st), 1), 2, S.State.config(st))), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}])
+    case False{}:
+      o
+
+def N4.refused(+st: S.State, +msg: Pf.Msg, o: N.GOut()) -> N.GOut():
+  N4.again_if(st, o, Bool.and(N4.none_there(N4.cause(msg)), Link.set_up(S.N4.link(S.State.n4(st)))))
+
+# Timer 0 fired, the association not being cleared.
 def N4.expired(+st: S.State, link: S.Link) -> N.GOut():
   match link:
-    case S.Idle{}:
-      (S.Keep{}, [])
     case S.Waiting{req, request, seq, +resent}:
       N4.again(st, req, request, seq, resent, U32.is_lt(resent, N4.n1()))
     case S.Paused{}:
       N4.start(st)
     case S.Up{stamp}:
-      N4.beat(st, stamp)
-
-def N4.fired(+st: S.State) -> N.GOut():
-  N4.expired(st, S.N4.link(S.State.n4(st)))
-
-# An association set up anew ends the sessions of the one before (TS 29.244
-# §6.2.6.2.2), given up here as lost says. The stamp in the response is not
-# read (TS 23.527 §4.2): the first Heartbeat Request asks for it at once.
-def N4.assoc_answer(+st: S.State, lost: Unit -> N.GOut(), ok: Bool) -> N.GOut():
-  match ok:
-    case True{}:
-      N.Out.join(lost(Unit{}), N.Out.also(N4.beat(st, None{}), [N.Note{F.Info{}, "PFCP: association with the UPF up"}]))
-    case False{}:
-      N4.pause()
-
-def N4.assoc_seq(+st: S.State, lost: Unit -> N.GOut(), msg: Pf.Msg, ok: Bool) -> N.GOut():
-  match ok:
-    case True{}:
-      N4.assoc_answer(st, lost, N4.accepted(N4.cause(msg)))
-    case False{}:
-      N.Out.warn("PFCP: Association Setup Response for no pending request")
-
-# An Association Setup Response answers the Association Setup Request outstanding, by its sequence number.
-def N4.assoc_for(+st: S.State, lost: Unit -> N.GOut(), link: S.Link, +msg: Pf.Msg) -> N.GOut():
-  match link:
-    case S.Waiting{S.Setup{}, request, seq, resent}:
-      N4.assoc_seq(st, lost, msg, U32.is_eq(seq, Pf.Msg.seq(msg)))
-    case _:
-      N.Out.warn("PFCP: Association Setup Response for no pending request")
-
-def N4.assoc_response(+st: S.State, lost: Unit -> N.GOut(), msg: Pf.Msg) -> N.GOut():
-  N4.assoc_for(st, lost, S.N4.link(S.State.n4(st)), msg)
-
-# The stamp of a Heartbeat against the one known (TS 23.007 §19A): a larger
-# one is of a UPF that restarted; with a smaller one, or none, the message is
-# discarded.
-def N4.against(known: Maybe<&2, U32>, stamp: Maybe<&2, U32>) -> Cmp:
-  match known stamp:
-    case Some{k} Some{s}:
-      U32.cmp(s, k)
-    case None{} Some{s}:
-      EQ{}
-    case _ None{}:
-      LT{}
-
-# The UPF restarted: its sessions are lost, and so is the association.
-def N4.restarted(+st: S.State, lost: Unit -> N.GOut()) -> N.GOut():
-  N.Out.also(N.Out.join(lost(Unit{}), N4.start(st)), [N.Note{F.Warn{}, "PFCP: the UPF restarted; its sessions are given up"}])
-
-def N4.discarded() -> N.GOut():
-  N.Out.warn("PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one")
-
-def N4.alive_as(+st: S.State, lost: Unit -> N.GOut(), stamp: Maybe<&2, U32>, c: Cmp) -> N.GOut():
-  match c:
-    case EQ{}:
-      (S.Aside{S.SetLink{S.Up{stamp}}}, [N.TimerStart{None{}, S.N4.timer(), N4.heartbeat_ms()}])
-    case GT{}:
-      N4.restarted(st, lost)
-    case LT{}:
-      N4.discarded()
-
-def N4.alive_seq(+st: S.State, lost: Unit -> N.GOut(), known: Maybe<&2, U32>, +stamp: Maybe<&2, U32>, ok: Bool) -> N.GOut():
-  match ok:
-    case True{}:
-      N4.alive_as(st, lost, stamp, N4.against(known, stamp))
-    case False{}:
-      (S.Keep{}, [])
-
-# A Heartbeat Response answers the Heartbeat Request outstanding, by its sequence number.
-def N4.alive_for(+st: S.State, lost: Unit -> N.GOut(), link: S.Link, +msg: Pf.Msg) -> N.GOut():
-  match link:
-    case S.Waiting{S.Heartbeat{known}, request, s, resent}:
-      N4.alive_seq(st, lost, known, N4.stamp(msg), U32.is_eq(s, Pf.Msg.seq(msg)))
+      N4.beat(st, S.Known{stamp})
     case _:
       (S.Keep{}, [])
-
-def N4.alive(+st: S.State, lost: Unit -> N.GOut(), msg: Pf.Msg) -> N.GOut():
-  N4.alive_for(st, lost, S.N4.link(S.State.n4(st)), msg)
-
-# The stamp an association that is up knows.
-def Link.stamp(l: S.Link) -> Maybe<&2, U32>:
-  match l:
-    case S.Up{stamp}:
-      stamp
-    case S.Waiting{S.Heartbeat{stamp}, request, seq, resent}:
-      stamp
-    case _:
-      None{}
-
-def N4.answer(+st: S.State, +seq: U32) -> N.GOut():
-  (S.Keep{}, [N.Pfcp{None{}, N4.heartbeat(Pf.Type.heartbeat_response(), S.N4.recovery(S.State.n4(st)), seq)}])
-
-def N4.asked_as(+st: S.State, lost: Unit -> N.GOut(), +seq: U32, c: Cmp) -> N.GOut():
-  match c:
-    case EQ{}:
-      N4.answer(st, seq)
-    case GT{}:
-      N.Out.join(N4.answer(st, seq), N4.restarted(st, lost))
-    case LT{}:
-      N4.discarded()
-
-# A Heartbeat Request from the UPF, answered at any time.
-def N4.heartbeat_answer(+st: S.State, lost: Unit -> N.GOut(), +msg: Pf.Msg) -> N.GOut():
-  N4.asked_as(st, lost, Pf.Msg.seq(msg), N4.against(Link.stamp(S.N4.link(S.State.n4(st))), N4.stamp(msg)))
-
-def Link.up(l: S.Link) -> Bool:
-  match l:
-    case S.Up{stamp}:
-      True{}
-    case S.Waiting{S.Heartbeat{stamp}, request, seq, resent}:
-      True{}
-    case _:
-      False{}
-
-def N4.up(st: S.State) -> Bool:
-  Link.up(S.N4.link(S.State.n4(st)))
-
-# The messages of the UPF that say it holds none of its sessions any more, on
-# the association as it stands (TS 23.007 §19A, TS 29.244 §6.2.6.2.2): a
-# Heartbeat Request, or the answer to the Heartbeat Request outstanding, with a
-# Recovery Time Stamp larger than the one known; and the answer to the
-# Association Setup Request outstanding that accepts it.
-def N4.newer(known: Maybe<&2, U32>, stamp: Maybe<&2, U32>) -> Bool:
-  match known stamp:
-    case Some{k} Some{s}:
-      U32.is_gt(s, k)
-    case _ _:
-      False{}
-
-def N4.ends(l: S.Link, +msg: Pf.Msg) -> Bool:
-  match l:
-    case S.Waiting{S.Setup{}, request, seq, resent}:
-      Bool.and(U32.is_eq(Pf.Msg.kind(msg), 6), Bool.and(U32.is_eq(seq, Pf.Msg.seq(msg)), N4.accepted(N4.cause(msg))))
-    case S.Waiting{S.Heartbeat{known}, request, seq, resent}:
-      Bool.and(N4.newer(known, N4.stamp(msg)), Bool.or(U32.is_eq(Pf.Msg.kind(msg), 1), Bool.and(U32.is_eq(Pf.Msg.kind(msg), 2), U32.is_eq(seq, Pf.Msg.seq(msg)))))
-    case S.Up{known}:
-      Bool.and(N4.newer(known, N4.stamp(msg)), U32.is_eq(Pf.Msg.kind(msg), 1))
-    case _:
-      False{}

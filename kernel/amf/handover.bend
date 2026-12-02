@@ -173,7 +173,7 @@ def Ho.required_cfg(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.
     case None{}:
       Ho.fail(key, ue, Ho.radio(G.CauseRadioNetwork.unspecified()))
     case Some{+cfg}:
-      Ho.prepare(key, ue, ctx, nh, t, cfg, cause, container, Ho.setup_items(cfg, items, S.Sessions.of_ue(key, S.State.sessions(st))))
+      Ho.prepare(key, ue, ctx, nh, t, cfg, cause, container, Ho.setup_items(cfg, items, Gsm.Gsm.usable(st, key)))
 
 # A UE whose context has no room left can be told nothing and waits for its
 # guard to release it (Ho.settle), which a handover would start again.

@@ -8,6 +8,7 @@ import ../frame.bend as F
 import ../table.bend as Tb
 import ../state.bend as S
 import ../nas/security.bend as Sec
+import ../smf/gsm.bend as Gsm
 import ../smf/switch.bend as Sw
 import ./ngap.bend as N
 
@@ -53,7 +54,7 @@ def Ps.free(+st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.By
     case False{}:
       Ps.fail(assoc, stream, amf, ran, items, N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified()))
     case True{}:
-      +rows = S.Sessions.of_ue(key, S.State.sessions(st))
+      +rows = Gsm.Gsm.usable(st, key)
       Ps.go(st, assoc, stream, amf, ran, items, ts, key, ue, ctx, nh, rows, Sw.Sw.any(ts, rows))
 
 # Only a registered UE, whose SUPI 5G-AKA has verified, is switched.

@@ -1,1071 +1,1418 @@
 import Base
 import ../bytes.bend as B
 import ../tlv.bend as T
-import ../ngap/gen/types.bend as G
-import ../nas/security.bend as Sec
 import ../pfcp.bend as Pf
 import ../frame.bend as F
 import ../table.bend as Tb
 import ../state.bend as S
 import ../step.bend as K
+import ../nas/security.bend as Sec
+import ../nas/sm.bend as Sm
+import ../ngap/gen/types.bend as G
 import ../amf/ngap.bend as N
+import ../amf/route.bend as R
+import ../amf/handover.bend as Ho
 import ../smf/n4.bend as Up
 import ../smf/gsm.bend as Gsm
 import ../LAWS.bend as L
 import ./lib.bend as P
 import ./walk.bend as PW
-import ./fresh.bend as PF
 import ./takeover.bend as PT
 import ./liveness.bend as PL
 import ./smf.bend as PSm
-import ./owed.bend as PO
-import ./release.bend as PRb
+import ./owed.bend as POw
+import ./aper.bend as PAp
 
-# The sessions the UPF lost (Gsm.Gsm.lost): the laws of a UPF that restarted or
-# took an association set up anew.
+# The N4 association (smf.upf.*)
+# ------------------------------
+def Us.read(+st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}) -> {N.Step.of(st, Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1))) == K.Kernel.step(st, F.PfcpData{len, bytes}, entropy) : N.Step()}:
+  %Equal.sym(B.Read(Pf.Msg), Pf.Msg.read(bytes), Done{(msg, rest)}, em) : {N.Step.of(st, Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1))) == N.Step.of(st, Gsm.Gsm.pfcp_msg(st, _)) : N.Step()}
+  {==}
 
-# The session table
-# -----------------
-# Every live row of a table has its key among the rows forgotten.
-def Us.covers(+rows: Tb.Table(S.Session), t: Tb.Table(S.Session)) -> Bool:
+def Us.request(+st: S.State, +msg: Pf.Msg, +ek: {Pf.Msg.kind(msg) == 1 : U32}) -> {Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)) == Up.N4.asked_by(st, Pf.Msg.seq(msg), Up.N4.stamp(msg)) : N.GOut()}:
+  (%Equal.sym(U32, Pf.Msg.kind(msg), 1, ek) : {Gsm.Gsm.pfcp_k1(st, msg, _, U32.is_eq(_, 1)) == Up.N4.asked_by(st, Pf.Msg.seq(msg), Up.N4.stamp(msg)) : N.GOut()}; {==})
+
+def Us.response(+st: S.State, +msg: Pf.Msg, +ek: {Pf.Msg.kind(msg) == 2 : U32}) -> {Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)) == Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg) : N.GOut()}:
+  (%Equal.sym(U32, Pf.Msg.kind(msg), 2, ek) : {Gsm.Gsm.pfcp_k1(st, msg, _, U32.is_eq(_, 1)) == Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg) : N.GOut()}; {==})
+
+def Us.taken(+st: S.State, +msg: Pf.Msg, +ek: {Pf.Msg.kind(msg) == 6 : U32}) -> {Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)) == Up.N4.assoc_for(st, S.N4.link(S.State.n4(st)), msg) : N.GOut()}:
+  (%Equal.sym(U32, Pf.Msg.kind(msg), 6, ek) : {Gsm.Gsm.pfcp_k1(st, msg, _, U32.is_eq(_, 1)) == Up.N4.assoc_for(st, S.N4.link(S.State.n4(st)), msg) : N.GOut()}; {==})
+
+# What its messages do: nothing but the link and the sequence numbers.
+def Us.also(+a: N.GOut(), +n: List<&2, N.Act>, +ha: {PSm.Ex.still(N.Out.tx(a)) == True{} : Bool}) -> {PSm.Ex.still(N.Out.tx(N.Out.also(a, n))) == True{} : Bool}:
+  match a:
+    case (+ta, +aa):
+      ha
+
+def Us.start(+st: S.State) -> {PSm.Ex.still(N.Out.tx(Up.N4.start(st))) == True{} : Bool}:
+  PSm.Ex.asked(st, S.State.pfcp_seq(st), 1, S.State.config(st))
+
+def Us.restarted(+st: S.State) -> {PSm.Ex.still(N.Out.tx(Up.N4.restarted(st))) == True{} : Bool}:
+  Us.also(Up.N4.start(st), [N.Note{F.Warn{}, "PFCP: the UPF restarted; association asked for again"}], Us.start(st))
+
+def Us.cleared(+st: S.State, +stamp: S.Stamp, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> {PSm.Ex.still(N.Out.tx(Up.N4.cleared(st, stamp, m))) == True{} : Bool}:
+  match m:
+    case None{}:
+      {==}
+    case Some{found}:
+      {==}
+
+def Us.answer_if(+st: S.State, +ok: Bool) -> {PSm.Ex.still(N.Out.tx(Up.N4.assoc_answer(st, ok))) == True{} : Bool}:
+  match ok:
+    case True{}:
+      Us.cleared(st, S.Unknown{}, S.Sessions.living(S.State.sessions(st)))
+    case False{}:
+      {==}
+
+def Us.assoc_seq(+st: S.State, +msg: Pf.Msg, +ok: Bool) -> {PSm.Ex.still(N.Out.tx(Up.N4.assoc_seq(st, msg, ok))) == True{} : Bool}:
+  match ok:
+    case True{}:
+      Us.answer_if(st, Up.N4.accepted(Up.N4.cause(msg)))
+    case False{}:
+      {==}
+
+def Us.assoc_for(+st: S.State, +msg: Pf.Msg, +l: S.Link) -> {PSm.Ex.still(N.Out.tx(Up.N4.assoc_for(st, l, msg))) == True{} : Bool}:
+  match l:
+    case S.Idle{}:
+      {==}
+    case S.Waiting{S.Setup{}, request, +seq, resent}:
+      Us.assoc_seq(st, msg, U32.is_eq(seq, Pf.Msg.seq(msg)))
+    case S.Waiting{S.Heartbeat{+known}, +request, +seq, +resent}:
+      {==}
+    case S.Paused{}:
+      {==}
+    case S.Clearing{+known}:
+      {==}
+    case S.Up{+known}:
+      {==}
+
+def Us.alive_as(+st: S.State, +v: U32, +c: Cmp) -> {PSm.Ex.still(N.Out.tx(Up.N4.alive_as(st, v, c))) == True{} : Bool}:
+  match c:
+    case EQ{}:
+      {==}
+    case GT{}:
+      Us.restarted(st)
+    case LT{}:
+      {==}
+
+def Us.alive_stamp(+st: S.State, +known: S.Stamp, +stamp: Maybe<&2, U32>) -> {PSm.Ex.still(N.Out.tx(Up.N4.alive_stamp(st, known, stamp))) == True{} : Bool}:
+  match stamp:
+    case None{}:
+      {==}
+    case Some{+v}:
+      Us.alive_as(st, v, Up.Stamp.against(known, v))
+
+def Us.alive_seq(+st: S.State, +known: S.Stamp, +stamp: Maybe<&2, U32>, +ok: Bool) -> {PSm.Ex.still(N.Out.tx(Up.N4.alive_seq(st, known, stamp, ok))) == True{} : Bool}:
+  match ok:
+    case True{}:
+      Us.alive_stamp(st, known, stamp)
+    case False{}:
+      {==}
+
+def Us.alive_for(+st: S.State, +msg: Pf.Msg, +l: S.Link) -> {PSm.Ex.still(N.Out.tx(Up.N4.alive_for(st, l, msg))) == True{} : Bool}:
+  match l:
+    case S.Idle{}:
+      {==}
+    case S.Waiting{S.Setup{}, request, +seq, resent}:
+      {==}
+    case S.Waiting{S.Heartbeat{+known}, +request, +seq, +resent}:
+      Us.alive_seq(st, known, Up.N4.stamp(msg), U32.is_eq(seq, Pf.Msg.seq(msg)))
+    case S.Paused{}:
+      {==}
+    case S.Clearing{+known}:
+      {==}
+    case S.Up{+known}:
+      {==}
+
+def Us.asked_up(+st: S.State, +seq: U32, +known: U32, +c: Cmp) -> {PSm.Ex.still(N.Out.tx(Up.N4.asked_up(st, seq, known, c))) == True{} : Bool}:
+  match c:
+    case EQ{}:
+      {==}
+    case GT{}:
+      {==}
+    case LT{}:
+      {==}
+
+def Us.asked_old(+st: S.State, +seq: U32, +l: S.Link, +old: Bool) -> {PSm.Ex.still(N.Out.tx(Up.N4.asked_old(st, seq, l, old))) == True{} : Bool}:
+  match old:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def Us.asked_at(+st: S.State, +seq: U32, +v: U32, +l: S.Link) -> {PSm.Ex.still(N.Out.tx(Up.N4.asked_at(st, seq, v, l))) == True{} : Bool}:
+  match l:
+    case S.Idle{}:
+      {==}
+    case S.Waiting{S.Setup{}, request, +q, resent}:
+      {==}
+    case S.Waiting{S.Heartbeat{+known}, +request, +q, +resent}:
+      Us.asked_old(st, seq, S.Waiting{S.Heartbeat{Up.Stamp.hear(known, v)}, request, q, resent}, Up.Stamp.old(known, v))
+    case S.Paused{}:
+      {==}
+    case S.Clearing{+known}:
+      Us.asked_old(st, seq, S.Clearing{Up.Stamp.hear(known, v)}, Up.Stamp.old(known, v))
+    case S.Up{+known}:
+      Us.asked_up(st, seq, known, U32.cmp(v, known))
+
+def Us.asked_by(+st: S.State, +seq: U32, +stamp: Maybe<&2, U32>) -> {PSm.Ex.still(N.Out.tx(Up.N4.asked_by(st, seq, stamp))) == True{} : Bool}:
+  match stamp:
+    case None{}:
+      {==}
+    case Some{+v}:
+      Us.asked_at(st, seq, v, S.N4.link(S.State.n4(st)))
+
+def Us.keeps(+st: S.State, +o: N.GOut(), +h: {PSm.Ex.still(N.Out.tx(o)) == True{} : Bool}) -> {S.State.sessions(K.Kernel.state(N.Step.of(st, o))) == S.State.sessions(st) : Tb.Table(S.Session)} & {S.State.ues(K.Kernel.state(N.Step.of(st, o))) == S.State.ues(st) : Tb.Table(S.Ue)}:
+  match o:
+    case (+tx, +acts):
+      (PSm.Ex.sessions(tx, st, h), PSm.Ex.ues(tx, st, h))
+
+def Us.kind_if(+st: S.State, +msg: Pf.Msg, +a: Bool, +ea: {U32.is_eq(Pf.Msg.kind(msg), 1) == a : Bool}, +b: Bool, +eb: {U32.is_eq(Pf.Msg.kind(msg), 2) == b : Bool}, +h: {Bool.or(a, Bool.or(b, U32.is_eq(Pf.Msg.kind(msg), 6))) == True{} : Bool}) -> {PSm.Ex.still(N.Out.tx(Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)))) == True{} : Bool}:
+  match a b:
+    case True{} _:
+      +e = P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 1, ea)
+      (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.asked_by(st, Pf.Msg.seq(msg), Up.N4.stamp(msg)), Us.request(st, msg, e)) : {PSm.Ex.still(N.Out.tx(_)) == True{} : Bool}; Us.asked_by(st, Pf.Msg.seq(msg), Up.N4.stamp(msg)))
+    case False{} True{}:
+      +e = P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 2, eb)
+      (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg), Us.response(st, msg, e)) : {PSm.Ex.still(N.Out.tx(_)) == True{} : Bool}; Us.alive_for(st, msg, S.N4.link(S.State.n4(st))))
+    case False{} False{}:
+      +e = P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 6, h)
+      (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.assoc_for(st, S.N4.link(S.State.n4(st)), msg), Us.taken(st, msg, e)) : {PSm.Ex.still(N.Out.tx(_)) == True{} : Bool}; Us.assoc_for(st, msg, S.N4.link(S.State.n4(st))))
+
+def L.smf.upf.node_keeps(st, entropy, len, bytes, msg, rest, em, ek):
+  (%Us.read(st, entropy, len, bytes, msg, rest, em) : {S.State.sessions(K.Kernel.state(_)) == S.State.sessions(st) : Tb.Table(S.Session)} & {S.State.ues(K.Kernel.state(_)) == S.State.ues(st) : Tb.Table(S.Ue)}; Us.keeps(st, Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Us.kind_if(st, msg, U32.is_eq(Pf.Msg.kind(msg), 1), {==}, U32.is_eq(Pf.Msg.kind(msg), 2), {==}, ek)))
+
+def Us.set(+x: S.State, +l: S.Link) -> {S.N4.link(S.State.n4(S.Tx.apply(S.Aside{S.SetLink{l}}, x))) == l : S.Link}:
+  match x:
+    case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, S.N4{recovery, link}}:
+      {==}
+
+def Us.stamp(+msg: Pf.Msg, +t: T.Tlv, +v: U32, +et: {T.Tlvs.find(96, Pf.Msg.ies(msg)) == Some{t} : Maybe<&2, T.Tlv>}, +er: {Pf.Word.read(T.Tlv.body(t)) == Done{v} : Result<&2, &2, B.Err, U32>}) -> {Up.N4.stamp(msg) == Some{v} : Maybe<&2, U32>}:
+  (%Equal.sym(Maybe<&2, T.Tlv>, T.Tlvs.find(96, Pf.Msg.ies(msg)), Some{t}, et) : {Up.N4.word_of(_) == Some{v} : Maybe<&2, U32>}; (%Equal.sym(Result<&2, &2, B.Err, U32>, Pf.Word.read(T.Tlv.body(t)), Done{v}, er) : {Up.N4.value_of(_) == Some{v} : Maybe<&2, U32>}; {==}))
+
+def Us.unstamped(+msg: Pf.Msg, +et: {T.Tlvs.find(96, Pf.Msg.ies(msg)) == None{} : Maybe<&2, T.Tlv>}) -> {Up.N4.stamp(msg) == None{} : Maybe<&2, U32>}:
+  (%Equal.sym(Maybe<&2, T.Tlv>, T.Tlvs.find(96, Pf.Msg.ies(msg)), None{}, et) : {Up.N4.word_of(_) == None{} : Maybe<&2, U32>}; {==})
+
+# The step of a Heartbeat Request.
+def Us.asks(+st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}, +ek: {Pf.Msg.kind(msg) == 1 : U32}, +m: Maybe<&2, U32>, +es: {Up.N4.stamp(msg) == m : Maybe<&2, U32>}) -> {K.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == N.Step.of(st, Up.N4.asked_by(st, Pf.Msg.seq(msg), m)) : N.Step()}:
+  (%Us.read(st, entropy, len, bytes, msg, rest, em) : {_ == N.Step.of(st, Up.N4.asked_by(st, Pf.Msg.seq(msg), m)) : N.Step()}; (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.asked_by(st, Pf.Msg.seq(msg), Up.N4.stamp(msg)), Us.request(st, msg, ek)) : {N.Step.of(st, _) == N.Step.of(st, Up.N4.asked_by(st, Pf.Msg.seq(msg), m)) : N.Step()}; (%Equal.sym(Maybe<&2, U32>, Up.N4.stamp(msg), m, es) : {N.Step.of(st, Up.N4.asked_by(st, Pf.Msg.seq(msg), _)) == N.Step.of(st, Up.N4.asked_by(st, Pf.Msg.seq(msg), m)) : N.Step()}; {==})))
+
+def Us.heard_same(+st: S.State, +msg: Pf.Msg, +v: U32, +h: U32, +el: {S.N4.link(S.State.n4(st)) == S.Up{h} : S.Link}, +ec: {U32.cmp(v, h) == EQ{} : Cmp}) -> {N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st)))) == (st, [N.Pfcp{None{}, Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}]) : N.Step()}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Up{h}, el) : {N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, _)) == (st, [N.Pfcp{None{}, Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}]) : N.Step()}; (%Equal.sym(Cmp, U32.cmp(v, h), EQ{}, ec) : {N.Step.of(st, Up.N4.asked_up(st, Pf.Msg.seq(msg), h, _)) == (st, [N.Pfcp{None{}, Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}]) : N.Step()}; {==}))
+
+def Us.heard_old(+st: S.State, +msg: Pf.Msg, +v: U32, +h: U32, +el: {S.N4.link(S.State.n4(st)) == S.Up{h} : S.Link}, +ec: {U32.cmp(v, h) == LT{} : Cmp}) -> {N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st)))) == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Up{h}, el) : {N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, _)) == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}; (%Equal.sym(Cmp, U32.cmp(v, h), LT{}, ec) : {N.Step.of(st, Up.N4.asked_up(st, Pf.Msg.seq(msg), h, _)) == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}; {==}))
+
+def Us.heard_new(+st: S.State, +msg: Pf.Msg, +v: U32, +h: U32, +el: {S.N4.link(S.State.n4(st)) == S.Up{h} : S.Link}, +ec: {U32.cmp(v, h) == GT{} : Cmp}) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st))))))) == S.Waiting{S.Heartbeat{S.Known{h}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {K.Kernel.actions(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st))))) == [N.Pfcp{None{}, Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}, N.Pfcp{None{}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Warn{}, "PFCP: Heartbeat Request with a later Recovery Time Stamp; asking the UPF for its own"}] : List<&2, N.Act>}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Up{h}, el) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, _))))) == S.Waiting{S.Heartbeat{S.Known{h}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {K.Kernel.actions(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, _))) == [N.Pfcp{None{}, Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}, N.Pfcp{None{}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Warn{}, "PFCP: Heartbeat Request with a later Recovery Time Stamp; asking the UPF for its own"}] : List<&2, N.Act>}; (%Equal.sym(Cmp, U32.cmp(v, h), GT{}, ec) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.asked_up(st, Pf.Msg.seq(msg), h, _))))) == S.Waiting{S.Heartbeat{S.Known{h}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {K.Kernel.actions(N.Step.of(st, Up.N4.asked_up(st, Pf.Msg.seq(msg), h, _))) == [N.Pfcp{None{}, Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}, N.Pfcp{None{}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Warn{}, "PFCP: Heartbeat Request with a later Recovery Time Stamp; asking the UPF for its own"}] : List<&2, N.Act>}; (Us.set(S.Tx.apply(S.Aside{S.BumpSeq{1}}, st), S.Waiting{S.Heartbeat{S.Known{h}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}), {==})))
+
+def Us.sends_self(+bs: B.Bytes()) -> {Bool.or(B.bytes_eq(bs, bs), False{}) == True{} : Bool}:
+  P.Bool.or_l(B.bytes_eq(bs, bs), False{}, P.Bytes.eq_refl(bs))
+
+def Us.heard_first(+st: S.State, +msg: Pf.Msg, +v: U32, +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{S.Unknown{}}, request, q, resent} : S.Link}) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st))))))) == S.Waiting{S.Heartbeat{S.Heard{v}}, request, q, resent} : S.Link} & {N.Acts.sends(Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg)), K.Kernel.actions(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st)))))) == True{} : Bool}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Heartbeat{S.Unknown{}}, request, q, resent}, el) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, _))))) == S.Waiting{S.Heartbeat{S.Heard{v}}, request, q, resent} : S.Link} & {N.Acts.sends(Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg)), K.Kernel.actions(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, _)))) == True{} : Bool}; (Us.set(st, S.Waiting{S.Heartbeat{S.Heard{v}}, request, q, resent}), Us.sends_self(Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg)))))
+
+def Us.heard_second(+st: S.State, +msg: Pf.Msg, +v: U32, +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{S.Heard{h}}, request, q, resent} : S.Link}) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st))))))) == S.Waiting{S.Heartbeat{S.Heard{h}}, request, q, resent} : S.Link}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Heartbeat{S.Heard{h}}, request, q, resent}, el) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, _))))) == S.Waiting{S.Heartbeat{S.Heard{h}}, request, q, resent} : S.Link}; Us.set(st, S.Waiting{S.Heartbeat{S.Heard{h}}, request, q, resent}))
+
+def Us.heard_clearing(+st: S.State, +msg: Pf.Msg, +v: U32, +h: U32, +el: {S.N4.link(S.State.n4(st)) == S.Clearing{S.Unknown{}} : S.Link}) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st))))))) == S.Clearing{S.Heard{v}} : S.Link}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Clearing{S.Unknown{}}, el) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, _))))) == S.Clearing{S.Heard{v}} : S.Link}; Us.set(st, S.Clearing{S.Heard{v}}))
+
+def Us.waits_old(+st: S.State, +msg: Pf.Msg, +v: U32, +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{S.Known{h}}, request, q, resent} : S.Link}, +ec: {U32.is_lt(v, h) == True{} : Bool}) -> {N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st)))) == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Heartbeat{S.Known{h}}, request, q, resent}, el) : {N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, _)) == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}; (%Equal.sym(Bool, U32.is_lt(v, h), True{}, ec) : {N.Step.of(st, Up.N4.asked_old(st, Pf.Msg.seq(msg), S.Waiting{S.Heartbeat{S.Known{h}}, request, q, resent}, _)) == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}; {==}))
+
+def Us.waits_kept(+st: S.State, +msg: Pf.Msg, +v: U32, +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{S.Known{h}}, request, q, resent} : S.Link}, +ec: {U32.is_lt(v, h) == False{} : Bool}) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st))))))) == S.Waiting{S.Heartbeat{S.Known{h}}, request, q, resent} : S.Link} & {K.Kernel.actions(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st))))) == [N.Pfcp{None{}, Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}] : List<&2, N.Act>}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Heartbeat{S.Known{h}}, request, q, resent}, el) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, _))))) == S.Waiting{S.Heartbeat{S.Known{h}}, request, q, resent} : S.Link} & {K.Kernel.actions(N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, _))) == [N.Pfcp{None{}, Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}] : List<&2, N.Act>}; (%Equal.sym(Bool, U32.is_lt(v, h), False{}, ec) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.asked_old(st, Pf.Msg.seq(msg), S.Waiting{S.Heartbeat{S.Known{h}}, request, q, resent}, _))))) == S.Waiting{S.Heartbeat{S.Known{h}}, request, q, resent} : S.Link} & {K.Kernel.actions(N.Step.of(st, Up.N4.asked_old(st, Pf.Msg.seq(msg), S.Waiting{S.Heartbeat{S.Known{h}}, request, q, resent}, _))) == [N.Pfcp{None{}, Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}] : List<&2, N.Act>}; (Us.set(st, S.Waiting{S.Heartbeat{S.Known{h}}, request, q, resent}), {==})))
+
+def L.smf.upf.heartbeat_heard(st, entropy, len, bytes, msg, rest, t, v, h, request, q, resent, em, ek):
+  (+et => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.asked_by(st, Pf.Msg.seq(msg), None{})), Us.asks(st, entropy, len, bytes, msg, rest, em, ek, None{}, Us.unstamped(msg, et))) : {_ == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}; {==}), +et => +er => (+el => +ec => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st)))), Us.asks(st, entropy, len, bytes, msg, rest, em, ek, Some{v}, Us.stamp(msg, t, v, et, er))) : {_ == (st, [N.Pfcp{None{}, Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}]) : N.Step()}; Us.heard_same(st, msg, v, h, el, ec)), (+el => +ec => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st)))), Us.asks(st, entropy, len, bytes, msg, rest, em, ek, Some{v}, Us.stamp(msg, t, v, et, er))) : {_ == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}; Us.heard_old(st, msg, v, h, el, ec)), (+el => +ec => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st)))), Us.asks(st, entropy, len, bytes, msg, rest, em, ek, Some{v}, Us.stamp(msg, t, v, et, er))) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Heartbeat{S.Known{h}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {K.Kernel.actions(_) == [N.Pfcp{None{}, Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}, N.Pfcp{None{}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Warn{}, "PFCP: Heartbeat Request with a later Recovery Time Stamp; asking the UPF for its own"}] : List<&2, N.Act>}; Us.heard_new(st, msg, v, h, el, ec)), (+el => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st)))), Us.asks(st, entropy, len, bytes, msg, rest, em, ek, Some{v}, Us.stamp(msg, t, v, et, er))) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Heartbeat{S.Heard{v}}, request, q, resent} : S.Link} & {N.Acts.sends(Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg)), K.Kernel.actions(_)) == True{} : Bool}; Us.heard_first(st, msg, v, h, request, q, resent, el)), (+el => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st)))), Us.asks(st, entropy, len, bytes, msg, rest, em, ek, Some{v}, Us.stamp(msg, t, v, et, er))) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Heartbeat{S.Heard{h}}, request, q, resent} : S.Link}; Us.heard_second(st, msg, v, h, request, q, resent, el)), (+el => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st)))), Us.asks(st, entropy, len, bytes, msg, rest, em, ek, Some{v}, Us.stamp(msg, t, v, et, er))) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Clearing{S.Heard{v}} : S.Link}; Us.heard_clearing(st, msg, v, h, el)), (+el => +ec => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st)))), Us.asks(st, entropy, len, bytes, msg, rest, em, ek, Some{v}, Us.stamp(msg, t, v, et, er))) : {_ == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}; Us.waits_old(st, msg, v, h, request, q, resent, el, ec)), +el => +ec => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.asked_at(st, Pf.Msg.seq(msg), v, S.N4.link(S.State.n4(st)))), Us.asks(st, entropy, len, bytes, msg, rest, em, ek, Some{v}, Us.stamp(msg, t, v, et, er))) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Heartbeat{S.Known{h}}, request, q, resent} : S.Link} & {K.Kernel.actions(_) == [N.Pfcp{None{}, Up.N4.heartbeat(2, S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}] : List<&2, N.Act>}; Us.waits_kept(st, msg, v, h, request, q, resent, el, ec))))))))))
+
+def Us.answers(+st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}, +ek: {Pf.Msg.kind(msg) == 2 : U32}) -> {K.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)) : N.Step()}:
+  (%Us.read(st, entropy, len, bytes, msg, rest, em) : {_ == N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)) : N.Step()}; (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg), Us.response(st, msg, ek)) : {N.Step.of(st, _) == N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)) : N.Step()}; {==}))
+
+def Us.answered_other(+st: S.State, +msg: Pf.Msg, +known: S.Stamp, +request: B.Bytes(), +q: U32, +resent: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}, +eq: {U32.is_eq(q, Pf.Msg.seq(msg)) == False{} : Bool}) -> {N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)) == (st, []) : N.Step()}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Heartbeat{known}, request, q, resent}, el) : {N.Step.of(st, Up.N4.alive_for(st, _, msg)) == (st, []) : N.Step()}; (%Equal.sym(Bool, U32.is_eq(q, Pf.Msg.seq(msg)), False{}, eq) : {N.Step.of(st, Up.N4.alive_seq(st, known, Up.N4.stamp(msg), _)) == (st, []) : N.Step()}; {==}))
+
+def Us.answered_up(+st: S.State, +msg: Pf.Msg, +h: U32, +el: {S.N4.link(S.State.n4(st)) == S.Up{h} : S.Link}) -> {N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)) == (st, []) : N.Step()}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Up{h}, el) : {N.Step.of(st, Up.N4.alive_for(st, _, msg)) == (st, []) : N.Step()}; {==})
+
+def Us.answered_clearing(+st: S.State, +msg: Pf.Msg, +known: S.Stamp, +el: {S.N4.link(S.State.n4(st)) == S.Clearing{known} : S.Link}) -> {N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)) == (st, []) : N.Step()}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Clearing{known}, el) : {N.Step.of(st, Up.N4.alive_for(st, _, msg)) == (st, []) : N.Step()}; {==})
+
+def Us.answered_setup(+st: S.State, +msg: Pf.Msg, +request: B.Bytes(), +q: U32, +resent: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Setup{}, request, q, resent} : S.Link}) -> {N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)) == (st, []) : N.Step()}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Setup{}, request, q, resent}, el) : {N.Step.of(st, Up.N4.alive_for(st, _, msg)) == (st, []) : N.Step()}; {==})
+
+def Us.answered_at(+st: S.State, +msg: Pf.Msg, +known: S.Stamp, +request: B.Bytes(), +resent: U32, +t: T.Tlv, +v: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, Pf.Msg.seq(msg), resent} : S.Link}, +et: {T.Tlvs.find(96, Pf.Msg.ies(msg)) == Some{t} : Maybe<&2, T.Tlv>}, +er: {Pf.Word.read(T.Tlv.body(t)) == Done{v} : Result<&2, &2, B.Err, U32>}) -> {N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)) == N.Step.of(st, Up.N4.alive_as(st, v, Up.Stamp.against(known, v))) : N.Step()}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Heartbeat{known}, request, Pf.Msg.seq(msg), resent}, el) : {N.Step.of(st, Up.N4.alive_for(st, _, msg)) == N.Step.of(st, Up.N4.alive_as(st, v, Up.Stamp.against(known, v))) : N.Step()}; (%Equal.sym(Bool, U32.is_eq(Pf.Msg.seq(msg), Pf.Msg.seq(msg)), True{}, P.U32.is_eq_refl(Pf.Msg.seq(msg))) : {N.Step.of(st, Up.N4.alive_seq(st, known, Up.N4.stamp(msg), _)) == N.Step.of(st, Up.N4.alive_as(st, v, Up.Stamp.against(known, v))) : N.Step()}; (%Equal.sym(Maybe<&2, U32>, Up.N4.stamp(msg), Some{v}, Us.stamp(msg, t, v, et, er)) : {N.Step.of(st, Up.N4.alive_stamp(st, known, _)) == N.Step.of(st, Up.N4.alive_as(st, v, Up.Stamp.against(known, v))) : N.Step()}; {==})))
+
+def Us.is_up(+st: S.State, +v: U32) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.alive_as(st, v, EQ{}))))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(N.Step.of(st, Up.N4.alive_as(st, v, EQ{})))) == True{} : Bool}:
+  (Us.set(st, S.Up{v}), {==})
+
+def Us.sends_more(+bs: B.Bytes(), +more: List<&2, N.Act>) -> {N.Acts.sends(bs, N.Pfcp{None{}, bs} <> more) == True{} : Bool}:
+  P.Bool.or_l(B.bytes_eq(bs, bs), N.Acts.sends(bs, more), P.Bytes.eq_refl(bs))
+
+def Us.is_gone(+st: S.State, +v: U32, +cfg: S.Cfg, +eg: {S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>}) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.alive_as(st, v, GT{}))))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), K.Kernel.actions(N.Step.of(st, Up.N4.alive_as(st, v, GT{})))) == True{} : Bool}:
+  (%Equal.sym(Maybe<&2, S.Cfg>, S.State.config(st), Some{cfg}, eg) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, N.Out.also(Up.N4.asked(st, S.State.pfcp_seq(st), 1, _), [N.Note{F.Warn{}, "PFCP: the UPF restarted; association asked for again"}]))))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), K.Kernel.actions(N.Step.of(st, N.Out.also(Up.N4.asked(st, S.State.pfcp_seq(st), 1, _), [N.Note{F.Warn{}, "PFCP: the UPF restarted; association asked for again"}])))) == True{} : Bool}; (Us.set(S.Tx.apply(S.Aside{S.BumpSeq{1}}, st), S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}), Us.sends_more(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), [N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Warn{}, "PFCP: the UPF restarted; association asked for again"}])))
+
+def Us.later(+v: U32, +h: U32, +b: Bool, +e: {U32.is_gt(v, h) == b : Bool}) -> {Up.Stamp.against(S.Heard{h}, v) == Up.Stamp.newer(b) : Cmp}:
+  (%Equal.sym(Bool, U32.is_gt(v, h), b, e) : {Up.Stamp.newer(_) == Up.Stamp.newer(b) : Cmp}; {==})
+
+def L.smf.upf.heartbeat_answered(st, entropy, len, bytes, msg, rest, known, t, v, h, request, q, resent, cfg, em, ek):
+  (+el => +eq => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {_ == (st, []) : N.Step()}; Us.answered_other(st, msg, known, request, q, resent, el, eq)), (+el => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {_ == (st, []) : N.Step()}; Us.answered_up(st, msg, h, el)), (+el => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {_ == (st, []) : N.Step()}; Us.answered_clearing(st, msg, known, el)), (+el => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {_ == (st, []) : N.Step()}; Us.answered_setup(st, msg, request, q, resent, el)), +et => +er => (+el => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(_)) == True{} : Bool}; (%Equal.sym(N.Step(), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), N.Step.of(st, Up.N4.alive_as(st, v, Up.Stamp.against(S.Unknown{}, v))), Us.answered_at(st, msg, S.Unknown{}, request, resent, t, v, el, et, er)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(_)) == True{} : Bool}; Us.is_up(st, v))), (+el => +ec => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(_)) == True{} : Bool}; (%Equal.sym(N.Step(), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), N.Step.of(st, Up.N4.alive_as(st, v, Up.Stamp.against(S.Heard{h}, v))), Us.answered_at(st, msg, S.Heard{h}, request, resent, t, v, el, et, er)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(_)) == True{} : Bool}; (%Equal.sym(Cmp, Up.Stamp.against(S.Heard{h}, v), EQ{}, Us.later(v, h, False{}, ec)) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.alive_as(st, v, _))))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(N.Step.of(st, Up.N4.alive_as(st, v, _)))) == True{} : Bool}; Us.is_up(st, v)))), (+el => +ec => +eg => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), K.Kernel.actions(_)) == True{} : Bool}; (%Equal.sym(N.Step(), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), N.Step.of(st, Up.N4.alive_as(st, v, Up.Stamp.against(S.Heard{h}, v))), Us.answered_at(st, msg, S.Heard{h}, request, resent, t, v, el, et, er)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), K.Kernel.actions(_)) == True{} : Bool}; (%Equal.sym(Cmp, Up.Stamp.against(S.Heard{h}, v), GT{}, Us.later(v, h, True{}, ec)) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.alive_as(st, v, _))))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), K.Kernel.actions(N.Step.of(st, Up.N4.alive_as(st, v, _)))) == True{} : Bool}; Us.is_gone(st, v, cfg, eg)))), (+el => +ec => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(_)) == True{} : Bool}; (%Equal.sym(N.Step(), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), N.Step.of(st, Up.N4.alive_as(st, v, Up.Stamp.against(S.Known{h}, v))), Us.answered_at(st, msg, S.Known{h}, request, resent, t, v, el, et, er)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(_)) == True{} : Bool}; (%Equal.sym(Cmp, Up.Stamp.against(S.Known{h}, v), EQ{}, ec) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.alive_as(st, v, _))))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(N.Step.of(st, Up.N4.alive_as(st, v, _)))) == True{} : Bool}; Us.is_up(st, v)))), (+el => +ec => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {_ == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}; (%Equal.sym(N.Step(), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), N.Step.of(st, Up.N4.alive_as(st, v, Up.Stamp.against(S.Known{h}, v))), Us.answered_at(st, msg, S.Known{h}, request, resent, t, v, el, et, er)) : {_ == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}; (%Equal.sym(Cmp, Up.Stamp.against(S.Known{h}, v), LT{}, ec) : {N.Step.of(st, Up.N4.alive_as(st, v, _)) == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}; {==}))), +el => +ec => +eg => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), K.Kernel.actions(_)) == True{} : Bool}; (%Equal.sym(N.Step(), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), N.Step.of(st, Up.N4.alive_as(st, v, Up.Stamp.against(S.Known{h}, v))), Us.answered_at(st, msg, S.Known{h}, request, resent, t, v, el, et, er)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), K.Kernel.actions(_)) == True{} : Bool}; (%Equal.sym(Cmp, Up.Stamp.against(S.Known{h}, v), GT{}, ec) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.alive_as(st, v, _))))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), K.Kernel.actions(N.Step.of(st, Up.N4.alive_as(st, v, _)))) == True{} : Bool}; Us.is_gone(st, v, cfg, eg)))))))))))))
+
+# The sessions of the last association stay to be given up
+# ----------------------------------------------------------
+def Us.lives_in(+k: U32, +t: S.Session, +more: Tb.Table(S.Session), +e: {S.Sessions.lives(k, more) == True{} : Bool}, +k0: U32) -> {S.Sessions.lives(k, (k0, t) <> more) == True{} : Bool}:
+  P.Bool.or_r(Bool.and(U32.is_eq(k0, k), S.SPhase.live(S.Session.phase(t))), S.Sessions.lives(k, more), e)
+
+def Us.within_cons(ss: Tb.Table(S.Session), +more: Tb.Table(S.Session), +k0: U32, +t0: S.Session, +e: {S.Sessions.within(ss, more) == True{} : Bool}) -> {S.Sessions.within(ss, (k0, t0) <> more) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k, +t) <> +rest:
+      +d = Bool.not(S.SPhase.live(S.Session.phase(t)))
+      P.Bool.and_intro(Bool.or(d, S.Sessions.lives(k, (k0, t0) <> more)), S.Sessions.within(rest, (k0, t0) <> more), P.Bool.or_mono(d, S.Sessions.lives(k, more), S.Sessions.lives(k, (k0, t0) <> more), P.Bool.and_true_l(Bool.or(d, S.Sessions.lives(k, more)), S.Sessions.within(rest, more), e), h => Us.lives_in(k, t0, more, h, k0)), Us.within_cons(rest, more, k0, t0, P.Bool.and_true_r(Bool.or(d, S.Sessions.lives(k, more)), S.Sessions.within(rest, more), e)))
+
+def Us.alive(+k: U32, +x: Bool, +y: Bool) -> {Bool.or(Bool.not(x), Bool.or(Bool.and(U32.is_eq(k, k), x), y)) == True{} : Bool}:
+  match x:
+    case True{}:
+      (%Equal.sym(Bool, U32.is_eq(k, k), True{}, P.U32.is_eq_refl(k)) : {Bool.or(Bool.and(_, True{}), y) == True{} : Bool}; {==})
+    case False{}:
+      {==}
+
+def Us.within_self(ss: Tb.Table(S.Session)) -> {S.Sessions.within(ss, ss) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k, +t) <> +rest:
+      +l = S.SPhase.live(S.Session.phase(t))
+      P.Bool.and_intro(Bool.or(Bool.not(l), S.Sessions.lives(k, (k, t) <> rest)), S.Sessions.within(rest, (k, t) <> rest), Us.alive(k, l, S.Sessions.lives(k, rest)), Us.within_cons(rest, rest, k, t, Us.within_self(rest)))
+
+def Us.within_sift(+v: S.SSieve, ss: Tb.Table(S.Session), +b: Tb.Table(S.Session), +e: {S.Sessions.within(ss, b) == True{} : Bool}) -> {S.Sessions.within(S.Sessions.sift(v, ss), b) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k, +t) <> +rest:
+      +d = Bool.or(Bool.not(S.SPhase.live(S.Session.phase(t))), S.Sessions.lives(k, b))
+      +he = P.Bool.and_true_r(d, S.Sessions.within(rest, b), e)
+      P.Keep.by(S.Session, tb => {S.Sessions.within(tb, b) == True{} : Bool}, k, t, S.Sessions.sift(v, rest), S.SSieve.keeps(v, k, t), e1 => h => P.Bool.and_intro(d, S.Sessions.within(S.Sessions.sift(v, rest), b), P.Bool.and_true_l(d, S.Sessions.within(rest, b), e), h), Us.within_sift(v, rest, b, he))
+
+# A change in place makes none live that was not.
+def Us.follows(+a: Bool, +l: Bool, +x: Bool, +h: {Bool.or(Bool.not(l), x) == True{} : Bool}, +c: {Bool.or(Bool.not(a), l) == True{} : Bool}) -> {Bool.or(Bool.not(a), x) == True{} : Bool}:
+  match a l:
+    case True{} True{}:
+      h
+    case True{} False{}:
+      Empty.absurd({Bool.or(Bool.not(True{}), x) == True{} : Bool}, P.Refute.bool(c))
+    case False{} _:
+      {==}
+
+def Us.changed(+t: S.Session, +v: S.SVar, +x: Bool, +b: Bool, +c: Bool, +ec: {S.SVar.follows(v, t) == c : Bool}, +h: {Bool.or(Bool.not(S.SPhase.live(S.Session.phase(t))), x) == True{} : Bool}) -> {Bool.or(Bool.not(S.SPhase.live(S.Session.phase(S.Session.revar_if(t, v, Bool.and(b, c))))), x) == True{} : Bool}:
+  match t b c:
+    case S.Session{id, +var} True{} True{}:
+      Us.follows(S.SPhase.live(S.SVar.phase(v)), S.SPhase.live(S.SVar.phase(var)), x, h, ec)
+    case S.Session{id, var} True{} False{}:
+      h
+    case S.Session{id, var} False{} _:
+      h
+
+def Us.within_revar(+key: U32, +v: S.SVar, ss: Tb.Table(S.Session), +b: Tb.Table(S.Session), +e: {S.Sessions.within(ss, b) == True{} : Bool}) -> {S.Sessions.within(S.Sessions.revar(key, v, ss), b) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k, +t) <> +rest:
+      +d = Bool.or(Bool.not(S.SPhase.live(S.Session.phase(t))), S.Sessions.lives(k, b))
+      +t2 = S.Session.revar_if(t, v, Bool.and(U32.is_eq(k, key), S.SVar.follows(v, t)))
+      P.Bool.and_intro(Bool.or(Bool.not(S.SPhase.live(S.Session.phase(t2))), S.Sessions.lives(k, b)), S.Sessions.within(S.Sessions.revar(key, v, rest), b), Us.changed(t, v, S.Sessions.lives(k, b), U32.is_eq(k, key), S.SVar.follows(v, t), {==}, P.Bool.and_true_l(d, S.Sessions.within(rest, b), e)), Us.within_revar(key, v, rest, b, P.Bool.and_true_r(d, S.Sessions.within(rest, b), e)))
+
+def Wi.pre(+st0: S.State) -> Bool:
+  Bool.not(Up.N4.up(st0))
+
+def Wi.inv(+st0: S.State, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session)) -> Bool:
+  S.Sessions.within(ss, S.State.sessions(st0))
+
+def Wi.tx_put(+st0: S.State, +ep: {Wi.pre(st0) == True{} : Bool}, +key: U32, +ue: S.Ue, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Wi.inv(st0, ues, ss) == True{} : Bool}, +h: {PL.Lv.homedw(st0, S.Put{key, ue}, ues) == True{} : Bool}) -> {Wi.inv(st0, S.Ues.put(key, ue, ues), S.Sessions.sift(S.SOwned{S.Ues.put(key, ue, ues)}, ss)) == True{} : Bool}:
+  Us.within_sift(S.SOwned{S.Ues.put(key, ue, ues)}, ss, S.State.sessions(st0), e)
+
+def Wi.tx_rephase(+st0: S.State, +ep: {Wi.pre(st0) == True{} : Bool}, +key: U32, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Wi.inv(st0, ues, ss) == True{} : Bool}, +h: {PL.Lv.homedw(st0, S.Rephase{key, p, sent}, ues) == True{} : Bool}) -> {Wi.inv(st0, S.Ues.rephase(key, p, sent, ues), ss) == True{} : Bool}:
+  e
+
+def Wi.tx_owe(+st0: S.State, +ep: {Wi.pre(st0) == True{} : Bool}, +key: U32, +psi: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Wi.inv(st0, ues, ss) == True{} : Bool}) -> {Wi.inv(st0, S.Ues.owe(key, psi, ues), ss) == True{} : Bool}:
+  e
+
+def Wi.tx_del(+st0: S.State, +ep: {Wi.pre(st0) == True{} : Bool}, +key: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Wi.inv(st0, ues, ss) == True{} : Bool}) -> {Wi.inv(st0, S.Ues.del(key, ues), S.Sessions.drop_ue(key, ss)) == True{} : Bool}:
+  Us.within_sift(S.SOthers{key}, ss, S.State.sessions(st0), e)
+
+def Wi.tx_put_session(+st0: S.State, +ep: {Wi.pre(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Wi.inv(st0, ues, ss) == True{} : Bool}, +up: {Up.N4.up(st0) == True{} : Bool}, +h: {PL.Lv.puts(key, s, ues) == True{} : Bool}) -> {Wi.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
+  P.Bool.contra({Wi.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}, Up.N4.up(st0), up, P.Bool.not_true(Up.N4.up(st0), ep))
+
+def Wi.tx_revar(+st0: S.State, +ep: {Wi.pre(st0) == True{} : Bool}, +key: U32, +v: S.SVar, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Wi.inv(st0, ues, ss) == True{} : Bool}, +h: {PL.Lv.revar_ok(st0, v) == True{} : Bool}) -> {Wi.inv(st0, ues, S.Sessions.revar(key, v, ss)) == True{} : Bool}:
+  Us.within_revar(key, v, ss, S.State.sessions(st0), e)
+
+def Wi.tx_del_session(+st0: S.State, +ep: {Wi.pre(st0) == True{} : Bool}, +key: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Wi.inv(st0, ues, ss) == True{} : Bool}) -> {Wi.inv(st0, ues, S.Sessions.del(key, ss)) == True{} : Bool}:
+  Us.within_sift(S.SExcept{key}, ss, S.State.sessions(st0), e)
+
+def Us.within_mark(+k: U32, +v: S.SVar, x: S.State, +b: Tb.Table(S.Session), +e: {S.Sessions.within(S.State.sessions(x), b) == True{} : Bool}) -> {S.Sessions.within(S.State.sessions(S.Tx.apply(S.Both{S.Aside{S.Revar{k, v}}, S.Aside{S.BumpSeq{1}}}, x)), b) == True{} : Bool}:
+  match x:
+    case S.State{config, subs, assocs, ues, +sessions, pfcp_seq, next_ue, n4}:
+      Us.within_revar(k, v, sessions, b, e)
+
+def Us.within_gone(+k: U32, x: S.State, +b: Tb.Table(S.Session), +e: {S.Sessions.within(S.State.sessions(x), b) == True{} : Bool}) -> {S.Sessions.within(S.State.sessions(S.Tx.apply(S.Aside{S.DelSession{k}}, x)), b) == True{} : Bool}:
+  match x:
+    case S.State{config, subs, assocs, ues, +sessions, pfcp_seq, next_ue, n4}:
+      Us.within_sift(S.SExcept{k}, sessions, b, e)
+
+def Us.within_del(+k: U32, +s: S.Session, +seq: U32, +more: Tb.Table(S.Session), +known: Bool, +x: S.State, +b: Tb.Table(S.Session), +e: {S.Sessions.within(S.State.sessions(x), b) == True{} : Bool}, ih: @+q:U32 -> @+y:S.State -> @+h:{S.Sessions.within(S.State.sessions(y), b) == True{} : Bool} -> {S.Sessions.within(S.State.sessions(S.Tx.apply(N.Out.tx(Up.N4.deletions(more, q)), y)), b) == True{} : Bool}) -> {S.Sessions.within(S.State.sessions(S.Tx.apply(N.Out.tx(Up.N4.delete_if(k, s, seq, q => Up.N4.deletions(more, q), known)), x)), b) == True{} : Bool}:
+  match known:
+    case True{}:
+      +request = Up.N4.delete(S.Session.up_seid(s), seq)
+      +v : S.SVar = S.SVar{S.Session.up_seid(s), seq, S.Deleting{S.Guard{0}, request}}
+      +tx : S.Tx = S.Both{S.Aside{S.Revar{k, v}}, S.Aside{S.BumpSeq{1}}}
+      +a : N.GOut() = (tx, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{None{}, k, Up.N4.t1_ms()}])
+      +d = Up.N4.deletions(more, U32.add(seq, 1))
+      (%Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, d)), S.Both{tx, N.Out.tx(d)}, PW.Out.tx_join(a, d)) : {S.Sessions.within(S.State.sessions(S.Tx.apply(_, x)), b) == True{} : Bool}; ih(U32.add(seq, 1), S.Tx.apply(tx, x), Us.within_mark(k, v, x, b, e)))
+    case False{}:
+      +a : N.GOut() = (S.Aside{S.DelSession{k}}, [])
+      +d = Up.N4.deletions(more, seq)
+      (%Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, d)), S.Both{S.Aside{S.DelSession{k}}, N.Out.tx(d)}, PW.Out.tx_join(a, d)) : {S.Sessions.within(S.State.sessions(S.Tx.apply(_, x)), b) == True{} : Bool}; ih(seq, S.Tx.apply(S.Aside{S.DelSession{k}}, x), Us.within_gone(k, x, b, e)))
+
+# The deletions of rows change sessions in place and forget some.
+def Us.within_dels(rows: Tb.Table(S.Session), +seq: U32, +x: S.State, +b: Tb.Table(S.Session), +e: {S.Sessions.within(S.State.sessions(x), b) == True{} : Bool}) -> {S.Sessions.within(S.State.sessions(S.Tx.apply(N.Out.tx(Up.N4.deletions(rows, seq)), x)), b) == True{} : Bool}:
+  match rows:
+    case Nil{}:
+      e
+    case (+k, +s) <> +more:
+      Us.within_del(k, s, seq, more, S.Session.known(s), x, b, e, +q => +y => +h => Us.within_dels(more, q, y, b, h))
+
+def Us.within_down(+st0: S.State, +a: U32, +s: S.State, +e: {Wi.inv(st0, S.State.ues(s), S.State.sessions(s)) == True{} : Bool}) -> {S.Sessions.within(S.State.sessions(K.Kernel.state(R.Route.drop(s, a))), S.State.sessions(st0)) == True{} : Bool}:
+  match s:
+    case S.State{+config, +subs, +assocs, +ues, +sessions, +pfcp_seq, +next_ue, +n4}:
+      +rows = S.Sessions.sift(S.SOrphan{S.Ues.drop_assoc(a, ues)}, sessions)
+      +x : S.State = S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}
+      Us.within_sift(S.SOwned{S.Ues.drop_assoc(a, ues)}, S.State.sessions(S.Tx.apply(N.Out.tx(Up.N4.deletions(rows, pfcp_seq)), x)), S.State.sessions(st0), Us.within_dels(rows, pfcp_seq, x, S.State.sessions(st0), e))
+
+def Us.within_step(+st: S.State, +ev: F.Evt, +entropy: B.Bytes(), +eu: {Up.N4.up(st) == False{} : Bool}) -> {S.Sessions.within(S.State.sessions(K.Kernel.state(K.Kernel.step(st, ev, entropy))), S.State.sessions(st)) == True{} : Bool}:
+  PL.Inv.step(~Wi.inv, ~Wi.pre, ~Wi.tx_put, ~Wi.tx_rephase, ~Wi.tx_owe, ~Wi.tx_del, ~Wi.tx_put_session, ~Wi.tx_revar, ~Wi.tx_del_session, ~(+st0 => a => s => e1 => Us.within_down(st0, a, s, e1)), st, ev, entropy, P.Bool.not_false(Up.N4.up(st), eu), Us.within_self(S.State.sessions(st)))
+
+def Us.and_false(b: Bool) -> {Bool.and(b, False{}) == False{} : Bool}:
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+# No session belongs to a UE after a step that makes none, when none did before.
+def Us.dead(+k: U32, ss: Tb.Table(S.Session), +e: {S.Sessions.dying(ss) == True{} : Bool}) -> {S.Sessions.lives(k, ss) == False{} : Bool}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k0, +t) <> +more:
+      +l = S.SPhase.live(S.Session.phase(t))
+      P.Bool.or_false(Bool.and(U32.is_eq(k0, k), l), S.Sessions.lives(k, more), (%Equal.sym(Bool, l, False{}, P.Bool.not_true(l, P.Bool.and_true_l(Bool.not(l), S.Sessions.dying(more), e))) : {Bool.and(U32.is_eq(k0, k), _) == False{} : Bool}; Us.and_false(U32.is_eq(k0, k))), Us.dead(k, more, P.Bool.and_true_r(Bool.not(l), S.Sessions.dying(more), e)))
+
+def Us.dying_within(ss: Tb.Table(S.Session), +b: Tb.Table(S.Session), +e: {S.Sessions.dying(b) == True{} : Bool}, +h: {S.Sessions.within(ss, b) == True{} : Bool}) -> {S.Sessions.dying(ss) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k, +t) <> +more:
+      +d = Bool.not(S.SPhase.live(S.Session.phase(t)))
+      P.Bool.and_intro(d, S.Sessions.dying(more), P.Bool.or_true_l(d, S.Sessions.lives(k, b), Us.dead(k, b, e), P.Bool.and_true_l(Bool.or(d, S.Sessions.lives(k, b)), S.Sessions.within(more, b), h)), Us.dying_within(more, b, e, P.Bool.and_true_r(Bool.or(d, S.Sessions.lives(k, b)), S.Sessions.within(more, b), h)))
+
+# The link up only when no session belonged to a UE
+# --------------------------------------------------
+def Lk.ok(+st0: S.State, +x: S.State) -> Bool:
+  Bool.or(Bool.not(Up.N4.up(x)), S.Sessions.dying(S.State.sessions(st0)))
+
+def Lk.down(+u: Bool, +x: Bool, +d: Bool, +e: {u == False{} : Bool}, +h: {Bool.or(Bool.not(x), Bool.or(u, d)) == True{} : Bool}) -> {Bool.or(Bool.not(x), d) == True{} : Bool}:
+  match u:
+    case True{}:
+      Empty.absurd({Bool.or(Bool.not(x), d) == True{} : Bool}, P.Refute.bool(Equal.sym(Bool, True{}, False{}, e)))
+    case False{}:
+      h
+
+def Lk.tx(+st0: S.State, +eu: {Up.N4.up(st0) == False{} : Bool}, +tx: S.Tx, +x: S.State, +ues: Tb.Table(S.Ue), +e: {Lk.ok(st0, x) == True{} : Bool}, +h: {PL.Lv.homedw(st0, tx, ues) == True{} : Bool}) -> {Lk.ok(st0, S.Tx.apply(tx, x)) == True{} : Bool}:
+  match tx x:
+    case S.Keep{} _:
+      e
+    case S.Put{key, ue} S.State{config, subs, assocs, us, sessions, pfcp_seq, next_ue, n4}:
+      e
+    case S.Rephase{key, p, +sent} S.State{config, subs, assocs, us, sessions, pfcp_seq, next_ue, n4}:
+      e
+    case S.Owe{key, psi} S.State{config, subs, assocs, us, sessions, pfcp_seq, next_ue, n4}:
+      e
+    case S.Del{key} S.State{config, subs, assocs, us, sessions, pfcp_seq, next_ue, n4}:
+      e
+    case S.Aside{S.SetLink{+l}} S.State{config, subs, assocs, us, sessions, pfcp_seq, next_ue, S.N4{recovery, link}}:
+      Lk.down(Up.N4.up(st0), Up.Link.up(l), S.Sessions.dying(S.State.sessions(st0)), eu, h)
+    case S.Aside{S.PutSession{k, s}} S.State{config, subs, assocs, us, sessions, pfcp_seq, next_ue, n4}:
+      e
+    case S.Aside{S.Revar{k, v}} S.State{config, subs, assocs, us, sessions, pfcp_seq, next_ue, n4}:
+      e
+    case S.Aside{S.DelSession{k}} S.State{config, subs, assocs, us, sessions, pfcp_seq, next_ue, n4}:
+      e
+    case S.Aside{S.Subs{new}} S.State{config, subs, assocs, us, sessions, pfcp_seq, next_ue, n4}:
+      e
+    case S.Aside{S.BumpUe{k}} S.State{config, subs, assocs, us, sessions, pfcp_seq, next_ue, n4}:
+      e
+    case S.Aside{S.BumpSeq{n}} S.State{config, subs, assocs, us, sessions, pfcp_seq, next_ue, n4}:
+      e
+    case S.Both{+a, +b} _:
+      Lk.tx(st0, eu, b, S.Tx.apply(a, x), PT.Tk.ues(a, ues), Lk.tx(st0, eu, a, x, ues, e, P.Bool.and_true_l(PL.Lv.homedw(st0, a, ues), PL.Lv.homedw(st0, b, PT.Tk.ues(a, ues)), h)), P.Bool.and_true_r(PL.Lv.homedw(st0, a, ues), PL.Lv.homedw(st0, b, PT.Tk.ues(a, ues)), h))
+
+def Lk.out(+st: S.State, +eu: {Up.N4.up(st) == False{} : Bool}, +o: N.GOut(), +h: {PL.Lv.okw(st, o) == True{} : Bool}) -> {Lk.ok(st, K.Kernel.state(N.Step.of(st, o))) == True{} : Bool}:
+  match o:
+    case (+tx, +acts):
+      Lk.tx(st, eu, tx, st, S.State.ues(st), P.Bool.or_l(Bool.not(Up.N4.up(st)), S.Sessions.dying(S.State.sessions(st)), P.Bool.not_false(Up.N4.up(st), eu)), P.Bool.and_true_r(PL.Lv.actsw(st, acts), PL.Lv.homedw(st, tx, S.State.ues(st)), h))
+
+# The deletions touch no link.
+def Lk.del(+k: U32, +s: S.Session, +seq: U32, +more: Tb.Table(S.Session), +known: Bool, +x: S.State, ih: @+q:U32 -> @+y:S.State -> {Up.N4.up(S.Tx.apply(N.Out.tx(Up.N4.deletions(more, q)), y)) == Up.N4.up(y) : Bool}) -> {Up.N4.up(S.Tx.apply(N.Out.tx(Up.N4.delete_if(k, s, seq, q => Up.N4.deletions(more, q), known)), x)) == Up.N4.up(x) : Bool}:
+  match known x:
+    case True{} S.State{+config, +subs, +assocs, +ues, +sessions, +pfcp_seq, +next_ue, +n4}:
+      +request = Up.N4.delete(S.Session.up_seid(s), seq)
+      +tx : S.Tx = S.Both{S.Aside{S.Revar{k, S.SVar{S.Session.up_seid(s), seq, S.Deleting{S.Guard{0}, request}}}}, S.Aside{S.BumpSeq{1}}}
+      +a : N.GOut() = (tx, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{None{}, k, Up.N4.t1_ms()}])
+      +d = Up.N4.deletions(more, U32.add(seq, 1))
+      +x0 : S.State = S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}
+      (%Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, d)), S.Both{tx, N.Out.tx(d)}, PW.Out.tx_join(a, d)) : {Up.N4.up(S.Tx.apply(_, x0)) == Up.N4.up(x0) : Bool}; ih(U32.add(seq, 1), S.Tx.apply(tx, x0)))
+    case False{} S.State{+config, +subs, +assocs, +ues, +sessions, +pfcp_seq, +next_ue, +n4}:
+      +a : N.GOut() = (S.Aside{S.DelSession{k}}, [])
+      +d = Up.N4.deletions(more, seq)
+      +x0 : S.State = S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}
+      (%Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, d)), S.Both{S.Aside{S.DelSession{k}}, N.Out.tx(d)}, PW.Out.tx_join(a, d)) : {Up.N4.up(S.Tx.apply(_, x0)) == Up.N4.up(x0) : Bool}; ih(seq, S.Tx.apply(S.Aside{S.DelSession{k}}, x0)))
+
+def Lk.dels(rows: Tb.Table(S.Session), +seq: U32, +x: S.State) -> {Up.N4.up(S.Tx.apply(N.Out.tx(Up.N4.deletions(rows, seq)), x)) == Up.N4.up(x) : Bool}:
+  match rows:
+    case Nil{}:
+      {==}
+    case (+k, +s) <> +more:
+      Lk.del(k, s, seq, more, S.Session.known(s), x, +q => +y => Lk.dels(more, q, y))
+
+def Lk.drop(+st0: S.State, +a: U32, s: S.State, +e: {Lk.ok(st0, s) == True{} : Bool}) -> {Lk.ok(st0, K.Kernel.state(R.Route.drop(s, a))) == True{} : Bool}:
+  match s:
+    case S.State{+config, +subs, +assocs, +ues, +sessions, +pfcp_seq, +next_ue, +n4}:
+      +rows = S.Sessions.sift(S.SOrphan{S.Ues.drop_assoc(a, ues)}, sessions)
+      +x : S.State = S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}
+      (%Equal.sym(Bool, Up.N4.up(S.Tx.apply(N.Out.tx(Up.N4.deletions(rows, pfcp_seq)), x)), Up.N4.up(x), Lk.dels(rows, pfcp_seq, x)) : {Bool.or(Bool.not(_), S.Sessions.dying(S.State.sessions(st0))) == True{} : Bool}; e)
+
+def Lk.reset(+st: S.State, +eu: {Up.N4.up(st) == False{} : Bool}, +a: U32) -> {Lk.ok(st, K.Kernel.state(R.Route.reset(st, a))) == True{} : Bool}:
+  Lk.drop(st, a, K.Kernel.state(N.Step.of(st, Ho.Ho.down(st, a))), Lk.out(st, eu, Ho.Ho.down(st, a), PL.Lv.ok_w(st, Ho.Ho.down(st, a), PL.Lw.ho_down(st, a))))
+
+def Lk.assocs(+st0: S.State, x: S.State, +as: Tb.Table(B.Bytes()), +e: {Lk.ok(st0, x) == True{} : Bool}) -> {Lk.ok(st0, S.State.with_assocs(x, as)) == True{} : Bool}:
+  match x:
+    case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      e
+
+def Lk.config(+st: S.State, +eu: {Up.N4.up(st) == False{} : Bool}, +tlvs: List<&2, T.Tlv>, +entropy: B.Bytes(), +ok: Bool) -> {Lk.ok(st, K.Kernel.state(K.Kernel.config(ok, st, tlvs, entropy))) == True{} : Bool}:
+  match st ok:
+    case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4} True{}:
+      {==}
+    case S.State{+config, +subs, +assocs, +ues, +sessions, +pfcp_seq, +next_ue, +n4} False{}:
+      P.Bool.or_l(Bool.not(Up.Link.up(S.N4.link(n4))), S.Sessions.dying(sessions), P.Bool.not_false(Up.Link.up(S.N4.link(n4)), eu))
+
+def Lk.step(+st: S.State, +ev: F.Evt, +entropy: B.Bytes(), +eu: {Up.N4.up(st) == False{} : Bool}) -> {Lk.ok(st, K.Kernel.state(K.Kernel.step(st, ev, entropy))) == True{} : Bool}:
+  +here = P.Bool.or_l(Bool.not(Up.N4.up(st)), S.Sessions.dying(S.State.sessions(st)), P.Bool.not_false(Up.N4.up(st), eu))
+  PL.Lv.walk(o => {Lk.ok(st, K.Kernel.state(o)) == True{} : Bool}, st, ev, entropy, acts => h => cx => nr => here, +a => ns => +id => +ok => +acts => h => cx => er => Lk.assocs(st, K.Kernel.state(R.Route.reset(st, a)), S.Assocs.set(a, id, S.State.assocs(K.Kernel.state(R.Route.reset(st, a))), ok), Lk.reset(st, eu, a)), +tlvs => Lk.config(st, eu, tlvs, entropy, S.Cfg.complete(tlvs)), +a => Lk.reset(st, eu, a), +o => h => Lk.out(st, eu, o, h))
+
+def Lk.lost(+x: Bool, +d0: Bool, +d: Bool, +h: {Bool.or(x, d0) == True{} : Bool}, f: {d0 == True{} : Bool} -> {d == True{} : Bool}) -> {Bool.or(x, d) == True{} : Bool}:
+  P.Bool.or_mono(x, d0, d, h, f)
+
+def L.smf.upf.lost_until_turn(st, ev, entropy, k, eu):
+  +r = K.Kernel.step(st, ev, entropy)
+  (Us.within_step(st, ev, entropy, eu), (Lk.lost(Bool.not(Up.N4.up(K.Kernel.state(r))), S.Sessions.dying(S.State.sessions(st)), S.Sessions.dying(S.State.sessions(K.Kernel.state(r))), Lk.step(st, ev, entropy, eu), +e => Us.dying_within(S.State.sessions(K.Kernel.state(r)), S.State.sessions(st), e, Us.within_step(st, ev, entropy, eu))), (%Equal.sym(Bool, Up.N4.up(st), False{}, eu) : {Gsm.Gsm.usable_if(S.Sessions.of_ue(k, S.State.sessions(st)), _) == [] : Tb.Table(S.Session)}; {==})))
+
+# An association set up
+# ---------------------
+def Us.is_clear(+st: S.State, +stamp: S.Stamp) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.cleared(st, stamp, None{}))))) == S.Waiting{S.Heartbeat{stamp}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {K.Kernel.actions(N.Step.of(st, Up.N4.cleared(st, stamp, None{}))) == [N.Pfcp{None{}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Info{}, "PFCP: association with the UPF up"}] : List<&2, N.Act>}:
+  (Us.set(S.Tx.apply(S.Aside{S.BumpSeq{1}}, st), S.Waiting{S.Heartbeat{stamp}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}), {==})
+
+def Us.takes(+st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +request: B.Bytes(), +resent: U32, +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}, +ek: {Pf.Msg.kind(msg) == 6 : U32}, +ec: {Up.N4.accepted(Up.N4.cause(msg)) == True{} : Bool}, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Setup{}, request, Pf.Msg.seq(msg), resent} : S.Link}) -> {K.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == N.Step.of(st, Up.N4.cleared(st, S.Unknown{}, S.Sessions.living(S.State.sessions(st)))) : N.Step()}:
+  (%Us.read(st, entropy, len, bytes, msg, rest, em) : {_ == N.Step.of(st, Up.N4.cleared(st, S.Unknown{}, S.Sessions.living(S.State.sessions(st)))) : N.Step()}; (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.assoc_for(st, S.N4.link(S.State.n4(st)), msg), Us.taken(st, msg, ek)) : {N.Step.of(st, _) == N.Step.of(st, Up.N4.cleared(st, S.Unknown{}, S.Sessions.living(S.State.sessions(st)))) : N.Step()}; (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Setup{}, request, Pf.Msg.seq(msg), resent}, el) : {N.Step.of(st, Up.N4.assoc_for(st, _, msg)) == N.Step.of(st, Up.N4.cleared(st, S.Unknown{}, S.Sessions.living(S.State.sessions(st)))) : N.Step()}; (%Equal.sym(Bool, U32.is_eq(Pf.Msg.seq(msg), Pf.Msg.seq(msg)), True{}, P.U32.is_eq_refl(Pf.Msg.seq(msg))) : {N.Step.of(st, Up.N4.assoc_seq(st, msg, _)) == N.Step.of(st, Up.N4.cleared(st, S.Unknown{}, S.Sessions.living(S.State.sessions(st)))) : N.Step()}; (%Equal.sym(Bool, Up.N4.accepted(Up.N4.cause(msg)), True{}, ec) : {N.Step.of(st, Up.N4.assoc_answer(st, _)) == N.Step.of(st, Up.N4.cleared(st, S.Unknown{}, S.Sessions.living(S.State.sessions(st)))) : N.Step()}; {==})))))
+
+def L.smf.upf.association_taken(st, entropy, len, bytes, msg, rest, request, resent, found, em, ek, ec, el):
+  (+en => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.cleared(st, S.Unknown{}, S.Sessions.living(S.State.sessions(st)))), Us.takes(st, entropy, len, bytes, msg, rest, request, resent, em, ek, ec, el)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Heartbeat{S.Unknown{}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {K.Kernel.actions(_) == [N.Pfcp{None{}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Info{}, "PFCP: association with the UPF up"}] : List<&2, N.Act>}; (%Equal.sym(Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, S.Sessions.living(S.State.sessions(st)), None{}, en) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.cleared(st, S.Unknown{}, _))))) == S.Waiting{S.Heartbeat{S.Unknown{}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {K.Kernel.actions(N.Step.of(st, Up.N4.cleared(st, S.Unknown{}, _))) == [N.Pfcp{None{}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Info{}, "PFCP: association with the UPF up"}] : List<&2, N.Act>}; Us.is_clear(st, S.Unknown{}))), +en => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.cleared(st, S.Unknown{}, S.Sessions.living(S.State.sessions(st)))), Us.takes(st, entropy, len, bytes, msg, rest, request, resent, em, ek, ec, el)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Clearing{S.Unknown{}} : S.Link} & {K.Kernel.actions(_) == [N.TimerStart{None{}, 0, 2}] : List<&2, N.Act>}; (%Equal.sym(Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, S.Sessions.living(S.State.sessions(st)), Some{found}, en) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.cleared(st, S.Unknown{}, _))))) == S.Clearing{S.Unknown{}} : S.Link} & {K.Kernel.actions(N.Step.of(st, Up.N4.cleared(st, S.Unknown{}, _))) == [N.TimerStart{None{}, 0, 2}] : List<&2, N.Act>}; (Us.set(st, S.Clearing{S.Unknown{}}), {==}))))
+
+# Timer 0 is no session's guard
+# -----------------------------
+def Us.ne_if(+k: U32, +t: S.Session, +m: Maybe<&2, S.Session>, +c: Bool, +e: {Tb.Table.hit(S.Session, t, m, c) == None{} : Maybe<&2, S.Session>}) -> Sigma<&2, &2, {c == False{} : Bool}, _ => {m == None{} : Maybe<&2, S.Session>}>:
+  match c:
+    case True{}:
+      Empty.absurd(Sigma<&2, &2, {True{} == False{} : Bool}, _ => {m == None{} : Maybe<&2, S.Session>}>, P.Refute.none_some(S.Session, t, Equal.sym(Maybe<&2, S.Session>, Some{t}, None{}, e)))
+    case False{}:
+      ({==}, e)
+
+def Us.gone_row(+k: U32, +t: S.Session, +more: Tb.Table(S.Session), +after: Tb.Table(S.Session), +h: Sigma<&2, &2, {U32.is_eq(k, 0) == False{} : Bool}, _ => {Tb.Table.get(S.Session, 0, more) == None{} : Maybe<&2, S.Session>}>, ih: {Tb.Table.get(S.Session, 0, more) == None{} : Maybe<&2, S.Session>} -> {N.Acts.touches(0, N.Gone.cancels(more, after)) == False{} : Bool}) -> {N.Acts.touches(0, N.Gone.cancels((k, t) <> more, after)) == False{} : Bool}:
+  match h:
+    case (+ne, +em):
+      PSm.Run.app(0, N.Gone.row(k, t, Tb.Table.has(S.Session, k, after)), N.Gone.cancels(more, after), PSm.Run.row(k, t, Tb.Table.has(S.Session, k, after), 0, ne), ih(em))
+
+def Us.gone(ss: Tb.Table(S.Session), +after: Tb.Table(S.Session), +ez: {Tb.Table.get(S.Session, 0, ss) == None{} : Maybe<&2, S.Session>}) -> {N.Acts.touches(0, N.Gone.cancels(ss, after)) == False{} : Bool}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k, +t) <> +more:
+      Us.gone_row(k, t, more, after, Us.ne_if(k, t, Tb.Table.get(S.Session, 0, more), U32.is_eq(k, 0), ez), +h => Us.gone(more, after, h))
+
+def Us.gone_when(+keeps: Bool, +ss: Tb.Table(S.Session), +after: Tb.Table(S.Session), +ez: {Tb.Table.get(S.Session, 0, ss) == None{} : Maybe<&2, S.Session>}) -> {N.Acts.touches(0, N.Gone.when(keeps, ss, after)) == False{} : Bool}:
+  match keeps:
+    case True{}:
+      {==}
+    case False{}:
+      Us.gone(ss, after, ez)
+
+# Started by one action and touched by none after it, the timer runs.
+def Us.runs(xs: List<&2, N.Act>, +ms: U32, +ys: List<&2, N.Act>, +h: {N.Acts.touches(0, ys) == False{} : Bool}) -> {N.Acts.runs(0, ms, List.append(&2, N.Act, xs, N.TimerStart{None{}, 0, ms} <> ys)) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      P.Bool.or_r(N.Acts.runs(0, ms, ys), Bool.and(N.Act.starts_for(0, ms, N.TimerStart{None{}, 0, ms}), Bool.not(N.Acts.touches(0, ys))), P.Bool.and_intro(N.Act.starts_for(0, ms, N.TimerStart{None{}, 0, ms}), Bool.not(N.Acts.touches(0, ys)), P.Bool.and_intro(True{}, U32.is_eq(ms, ms), {==}, P.U32.is_eq_refl(ms)), P.Bool.not_false(N.Acts.touches(0, ys), h)))
+    case +a <> +more:
+      +zs = List.append(&2, N.Act, more, N.TimerStart{None{}, 0, ms} <> ys)
+      P.Bool.or_l(N.Acts.runs(0, ms, zs), Bool.and(N.Act.starts_for(0, ms, a), Bool.not(N.Acts.touches(0, zs))), Us.runs(more, ms, ys, h))
+
+def Us.sends(xs: List<&2, N.Act>, +bs: B.Bytes(), +ys: List<&2, N.Act>) -> {N.Acts.sends(bs, List.append(&2, N.Act, xs, N.Pfcp{None{}, bs} <> ys)) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      Us.sends_more(bs, ys)
+    case +a <> +more:
+      P.Bool.or_r(N.Act.sends(bs, a), N.Acts.sends(bs, List.append(&2, N.Act, more, N.Pfcp{None{}, bs} <> ys)), Us.sends(more, bs, ys))
+
+# The association asked for again
+# -------------------------------
+def Us.app3(xs: List<&2, N.Act>, +p: N.Act, +q: N.Act, +n: N.Act, +g: List<&2, N.Act>) -> {List.append(&2, N.Act, List.append(&2, N.Act, List.append(&2, N.Act, xs, [p, q]), [n]), g) == List.append(&2, N.Act, xs, p <> q <> n <> g) : List<&2, N.Act>}:
+  match xs:
+    case Nil{}:
+      {==}
+    case +a <> +more:
+      Equal.cong(List<&2, N.Act>, List<&2, N.Act>, l => a <> l, List.append(&2, N.Act, List.append(&2, N.Act, List.append(&2, N.Act, more, [p, q]), [n]), g), List.append(&2, N.Act, more, p <> q <> n <> g), Us.app3(more, p, q, n, g))
+
+def Us.app1(xs: List<&2, N.Act>, +p: N.Act, +ys: List<&2, N.Act>) -> {List.append(&2, N.Act, List.append(&2, N.Act, xs, [p]), ys) == List.append(&2, N.Act, xs, p <> ys) : List<&2, N.Act>}:
+  match xs:
+    case Nil{}:
+      {==}
+    case +a <> +more:
+      Equal.cong(List<&2, N.Act>, List<&2, N.Act>, l => a <> l, List.append(&2, N.Act, List.append(&2, N.Act, more, [p]), ys), List.append(&2, N.Act, more, p <> ys), Us.app1(more, p, ys))
+
+def Us.asked_again(+st: S.State, +tx: S.Tx, +acts: List<&2, N.Act>, +cfg: S.Cfg, +eg: {S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>}, +ez: {Tb.Table.get(S.Session, 0, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, N.Out.also(N.Out.join((tx, acts), Up.N4.asked(st, U32.add(S.State.pfcp_seq(st), 1), 2, S.State.config(st))), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}]))))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), K.Kernel.actions(N.Step.of(st, N.Out.also(N.Out.join((tx, acts), Up.N4.asked(st, U32.add(S.State.pfcp_seq(st), 1), 2, S.State.config(st))), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}])))) == True{} : Bool} & {N.Acts.runs(0, Up.N4.t1_ms(), K.Kernel.actions(N.Step.of(st, N.Out.also(N.Out.join((tx, acts), Up.N4.asked(st, U32.add(S.State.pfcp_seq(st), 1), 2, S.State.config(st))), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}])))) == True{} : Bool}:
+  +g = N.Gone.when(Bool.and(S.Tx.keeps_sessions(tx), True{}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.Both{tx, S.Both{S.Aside{S.BumpSeq{2}}, S.Aside{S.SetLink{S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0}}}}}, st)))
+  +hg = Us.gone_when(Bool.and(S.Tx.keeps_sessions(tx), True{}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.Both{tx, S.Both{S.Aside{S.BumpSeq{2}}, S.Aside{S.SetLink{S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0}}}}}, st)), ez)
+  (%Equal.sym(Maybe<&2, S.Cfg>, S.State.config(st), Some{cfg}, eg) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, N.Out.also(N.Out.join((tx, acts), Up.N4.asked(st, U32.add(S.State.pfcp_seq(st), 1), 2, _)), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}]))))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), K.Kernel.actions(N.Step.of(st, N.Out.also(N.Out.join((tx, acts), Up.N4.asked(st, U32.add(S.State.pfcp_seq(st), 1), 2, _)), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}])))) == True{} : Bool} & {N.Acts.runs(0, Up.N4.t1_ms(), K.Kernel.actions(N.Step.of(st, N.Out.also(N.Out.join((tx, acts), Up.N4.asked(st, U32.add(S.State.pfcp_seq(st), 1), 2, _)), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}])))) == True{} : Bool}; (Us.set(S.Tx.apply(S.Aside{S.BumpSeq{2}}, S.Tx.apply(tx, st)), S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0}), ((%Equal.sym(List<&2, N.Act>, List.append(&2, N.Act, List.append(&2, N.Act, List.append(&2, N.Act, acts, [N.Pfcp{None{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}]), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}]), g), List.append(&2, N.Act, acts, N.Pfcp{None{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1))} <> N.TimerStart{None{}, 0, Up.N4.t1_ms()} <> N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"} <> g), Us.app3(acts, N.Pfcp{None{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}, g)) : {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), _) == True{} : Bool}; Us.sends(acts, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), N.TimerStart{None{}, 0, Up.N4.t1_ms()} <> N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"} <> g)), (%Equal.sym(List<&2, N.Act>, List.append(&2, N.Act, List.append(&2, N.Act, List.append(&2, N.Act, acts, [N.Pfcp{None{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}]), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}]), g), List.append(&2, N.Act, acts, N.Pfcp{None{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1))} <> N.TimerStart{None{}, 0, Up.N4.t1_ms()} <> N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"} <> g), Us.app3(acts, N.Pfcp{None{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}, g)) : {N.Acts.runs(0, Up.N4.t1_ms(), _) == True{} : Bool}; (%Us.app1(acts, N.Pfcp{None{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()} <> N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"} <> g) : {N.Acts.runs(0, Up.N4.t1_ms(), _) == True{} : Bool}; Us.runs(List.append(&2, N.Act, acts, [N.Pfcp{None{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1))}]), Up.N4.t1_ms(), N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"} <> g, hg))))))
+
+def Us.cut(+st: S.State, +msg: Pf.Msg, +o: N.GOut(), +cfg: S.Cfg, +ec: {Up.N4.cause(msg) == Some{72} : Maybe<&2, U32>}, +eu: {Up.Link.set_up(S.N4.link(S.State.n4(st))) == True{} : Bool}, +eg: {S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>}, +ez: {Tb.Table.get(S.Session, 0, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.refused(st, msg, o))))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), K.Kernel.actions(N.Step.of(st, Up.N4.refused(st, msg, o)))) == True{} : Bool} & {N.Acts.runs(0, Up.N4.t1_ms(), K.Kernel.actions(N.Step.of(st, Up.N4.refused(st, msg, o)))) == True{} : Bool}:
+  match o:
+    case (+tx, +acts):
+      (%Equal.sym(Maybe<&2, U32>, Up.N4.cause(msg), Some{72}, ec) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.again_if(st, (tx, acts), Bool.and(Up.N4.none_there(_), Up.Link.set_up(S.N4.link(S.State.n4(st))))))))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), K.Kernel.actions(N.Step.of(st, Up.N4.again_if(st, (tx, acts), Bool.and(Up.N4.none_there(_), Up.Link.set_up(S.N4.link(S.State.n4(st)))))))) == True{} : Bool} & {N.Acts.runs(0, Up.N4.t1_ms(), K.Kernel.actions(N.Step.of(st, Up.N4.again_if(st, (tx, acts), Bool.and(Up.N4.none_there(_), Up.Link.set_up(S.N4.link(S.State.n4(st)))))))) == True{} : Bool}; (%Equal.sym(Bool, Up.Link.set_up(S.N4.link(S.State.n4(st))), True{}, eu) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.again_if(st, (tx, acts), Bool.and(True{}, _)))))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), K.Kernel.actions(N.Step.of(st, Up.N4.again_if(st, (tx, acts), Bool.and(True{}, _))))) == True{} : Bool} & {N.Acts.runs(0, Up.N4.t1_ms(), K.Kernel.actions(N.Step.of(st, Up.N4.again_if(st, (tx, acts), Bool.and(True{}, _))))) == True{} : Bool}; Us.asked_again(st, tx, acts, cfg, eg, ez)))
+
+# A repointing refused.
+def Us.unswitched(+st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +skey: U32, +s: S.Session, +guard: S.Guard, +request: B.Bytes(), +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}, +ek: {Pf.Msg.kind(msg) == 53 : U32}, +es: {S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}, +ep: {S.Session.phase(s) == S.Repointing{guard, request} : S.SPhase}, +ec: {Up.N4.accepted(Up.N4.cause(msg)) == False{} : Bool}) -> {K.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == N.Step.of(st, Up.N4.refused(st, msg, Gsm.Gsm.refused(st, skey, s))) : N.Step()}:
+  +T = N.Step.of(st, Up.N4.refused(st, msg, Gsm.Gsm.refused(st, skey, s)))
+  (%Equal.sym(B.Read(Pf.Msg), Pf.Msg.read(bytes), Done{(msg, rest)}, em) : {N.Step.of(st, Gsm.Gsm.pfcp_msg(st, _)) == T : N.Step()}; (%Equal.sym(U32, Pf.Msg.kind(msg), 53, ek) : {N.Step.of(st, Gsm.Gsm.pfcp_k1(st, msg, _, U32.is_eq(_, 1))) == T : N.Step()}; (%Equal.sym(Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)), Some{(skey, s)}, es) : {N.Step.of(st, Gsm.Gsm.modified(st, msg, _)) == T : N.Step()}; (%Equal.sym(S.SPhase, S.Session.phase(s), S.Repointing{guard, request}, ep) : {N.Step.of(st, Gsm.Gsm.modified_phase(st, skey, s, msg, _)) == T : N.Step()}; (%Equal.sym(Bool, Up.N4.accepted(Up.N4.cause(msg)), False{}, ec) : {N.Step.of(st, Gsm.Gsm.repointed_as(st, skey, s, msg, _)) == T : N.Step()}; {==})))))
+
+def Us.refuses(+msg: Pf.Msg, +ec: {Up.N4.cause(msg) == Some{72} : Maybe<&2, U32>}) -> {Up.N4.accepted(Up.N4.cause(msg)) == False{} : Bool}:
+  (%Equal.sym(Maybe<&2, U32>, Up.N4.cause(msg), Some{72}, ec) : {Up.N4.accepted(_) == False{} : Bool}; {==})
+
+def Us.unassociated(+st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +skey: U32, +s: S.Session, +guard: S.Guard, +pti: U32, +accept: Sm.Sm, +request: B.Bytes(), +cfg: S.Cfg, +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}, +ec: {Up.N4.cause(msg) == Some{72} : Maybe<&2, U32>}, +eu: {Up.Link.set_up(S.N4.link(S.State.n4(st))) == True{} : Bool}, +eg: {S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>}, +ez: {Tb.Table.get(S.Session, 0, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +es: {S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}, +ep: Either<&2, &2, Sigma<&2, &2, {Pf.Msg.kind(msg) == 51 : U32}, _ => {S.Session.phase(s) == S.Creating{guard, pti, accept, request} : S.SPhase}>, Either<&2, &2, Sigma<&2, &2, {Pf.Msg.kind(msg) == 55 : U32}, _ => {S.Session.phase(s) == S.Deleting{guard, request} : S.SPhase}>, Sigma<&2, &2, {Pf.Msg.kind(msg) == 53 : U32}, _ => Either<&2, &2, {S.Session.phase(s) == S.Modifying{guard, request} : S.SPhase}, {S.Session.phase(s) == S.Repointing{guard, request} : S.SPhase}>>>>) -> {S.N4.link(S.State.n4(K.Kernel.state(K.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), K.Kernel.actions(K.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool} & {N.Acts.runs(0, Up.N4.t1_ms(), K.Kernel.actions(K.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool}:
+  match ep:
+    case Inl{(+ek, +eh)}:
+      (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.refused(st, msg, Gsm.Gsm.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st)))), PSm.Step.refused(st, entropy, len, bytes, msg, rest, skey, s, guard, pti, accept, request, em, ek, es, eh, Us.refuses(msg, ec))) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), K.Kernel.actions(_)) == True{} : Bool} & {N.Acts.runs(0, Up.N4.t1_ms(), K.Kernel.actions(_)) == True{} : Bool}; Us.cut(st, msg, Gsm.Gsm.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st)), cfg, ec, eu, eg, ez))
+    case Inr{Inl{(+ek, +eh)}}:
+      (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.refused(st, msg, (S.Aside{S.DelSession{skey}}, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg)))))), PSm.Step.answered(st, entropy, len, bytes, msg, rest, skey, s, guard, request, em, ek, es, eh)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), K.Kernel.actions(_)) == True{} : Bool} & {N.Acts.runs(0, Up.N4.t1_ms(), K.Kernel.actions(_)) == True{} : Bool}; Us.cut(st, msg, (S.Aside{S.DelSession{skey}}, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg)))), cfg, ec, eu, eg, ez))
+    case Inr{Inr{(+ek, Inl{+eh})}}:
+      (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.refused(st, msg, Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)))), PSm.Step.unmodified(st, entropy, len, bytes, msg, rest, skey, s, guard, request, em, ek, es, eh, Us.refuses(msg, ec))) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), K.Kernel.actions(_)) == True{} : Bool} & {N.Acts.runs(0, Up.N4.t1_ms(), K.Kernel.actions(_)) == True{} : Bool}; Us.cut(st, msg, Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)), cfg, ec, eu, eg, ez))
+    case Inr{Inr{(+ek, Inr{+eh})}}:
+      (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.refused(st, msg, Gsm.Gsm.refused(st, skey, s))), Us.unswitched(st, entropy, len, bytes, msg, rest, skey, s, guard, request, em, ek, es, eh, Us.refuses(msg, ec))) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), K.Kernel.actions(_)) == True{} : Bool} & {N.Acts.runs(0, Up.N4.t1_ms(), K.Kernel.actions(_)) == True{} : Bool}; Us.cut(st, msg, Gsm.Gsm.refused(st, skey, s), cfg, ec, eu, eg, ez))
+
+def Us.three(-X: Type, -Y: Type, -Z: Type, h: X & (Y & Z)) -> X & (Y & (Z & ({True{} == True{} : Bool} & {True{} == True{} : Bool}))):
+  (x, (y, z)) = h
+  (x, (y, (z, ({==}, {==}))))
+
+def L.smf.upf.unassociated(st, entropy, len, bytes, msg, rest, skey, s, guard, pti, accept, request, cfg, em, ec, eu, eg, ez, es, ep):
+  Us.three({S.N4.link(S.State.n4(K.Kernel.state(K.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), U32.add(S.State.pfcp_seq(st), 1), 0} : S.Link}, {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), U32.add(S.State.pfcp_seq(st), 1)), K.Kernel.actions(K.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool}, {N.Acts.runs(0, Up.N4.t1_ms(), K.Kernel.actions(K.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool}, Us.unassociated(st, entropy, len, bytes, msg, rest, skey, s, guard, pti, accept, request, cfg, em, ec, eu, eg, ez, es, ep))
+
+# The turn of a session of the last association
+# ----------------------------------------------
+# A session given up: nothing but its own row, and its UE's phase, changes.
+def Us.near(+k: U32, tx: S.Tx) -> Bool:
+  match tx:
+    case S.Keep{}:
+      True{}
+    case S.Rephase{key, p, sent}:
+      True{}
+    case S.Owe{key, psi}:
+      True{}
+    case S.Aside{S.Revar{key, v}}:
+      U32.is_eq(k, key)
+    case S.Aside{S.DelSession{key}}:
+      U32.is_eq(k, key)
+    case S.Aside{S.BumpSeq{n}}:
+      True{}
+    case S.Both{a, b}:
+      Bool.and(Us.near(k, a), Us.near(k, b))
+    case _:
+      False{}
+
+def Us.near_joined(+k: U32, +a: N.GOut(), +b: N.GOut(), +ha: {Us.near(k, N.Out.tx(a)) == True{} : Bool}, +hb: {Us.near(k, N.Out.tx(b)) == True{} : Bool}) -> {Us.near(k, N.Out.tx(N.Out.join(a, b))) == True{} : Bool}:
+  (%Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, b)), S.Both{N.Out.tx(a), N.Out.tx(b)}, PW.Out.tx_join(a, b)) : {Us.near(k, _) == True{} : Bool}; P.Bool.and_intro(Us.near(k, N.Out.tx(a)), Us.near(k, N.Out.tx(b)), ha, hb))
+
+def Us.near_join(+k: U32) -> PW.It.Join(o => {Us.near(k, N.Out.tx(o)) == True{} : Bool}):
+  +a => +b => ha => hb => Us.near_joined(k, a, b, ha, hb)
+
+def Us.near_link(+k: U32, +tx: S.Tx, +x: S.State, +h: {Us.near(k, tx) == True{} : Bool}) -> {S.N4.link(S.State.n4(S.Tx.apply(tx, x))) == S.N4.link(S.State.n4(x)) : S.Link}:
+  match tx x:
+    case S.Keep{} _:
+      {==}
+    case S.Rephase{key, p, sent} S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      {==}
+    case S.Owe{key, psi} S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      {==}
+    case S.Aside{S.Revar{key, v}} S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      {==}
+    case S.Aside{S.DelSession{key}} S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      {==}
+    case S.Aside{S.BumpSeq{n}} S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      {==}
+    case S.Both{+a, +b} _:
+      Equal.trans(S.Link, S.N4.link(S.State.n4(S.Tx.apply(b, S.Tx.apply(a, x)))), S.N4.link(S.State.n4(S.Tx.apply(a, x))), S.N4.link(S.State.n4(x)), Us.near_link(k, b, S.Tx.apply(a, x), P.Bool.and_true_r(Us.near(k, a), Us.near(k, b), h)), Us.near_link(k, a, x, P.Bool.and_true_l(Us.near(k, a), Us.near(k, b), h)))
+    case S.Put{key, ue} _:
+      Empty.absurd({S.N4.link(S.State.n4(S.Tx.apply(S.Put{key, ue}, x))) == S.N4.link(S.State.n4(x)) : S.Link}, P.Refute.bool(h))
+    case S.Del{key} _:
+      Empty.absurd({S.N4.link(S.State.n4(S.Tx.apply(S.Del{key}, x))) == S.N4.link(S.State.n4(x)) : S.Link}, P.Refute.bool(h))
+    case S.Aside{S.PutSession{key, s}} _:
+      Empty.absurd({S.N4.link(S.State.n4(S.Tx.apply(S.Aside{S.PutSession{key, s}}, x))) == S.N4.link(S.State.n4(x)) : S.Link}, P.Refute.bool(h))
+    case S.Aside{S.SetLink{link}} _:
+      Empty.absurd({S.N4.link(S.State.n4(S.Tx.apply(S.Aside{S.SetLink{link}}, x))) == S.N4.link(S.State.n4(x)) : S.Link}, P.Refute.bool(h))
+    case S.Aside{S.Subs{new}} _:
+      Empty.absurd({S.N4.link(S.State.n4(S.Tx.apply(S.Aside{S.Subs{new}}, x))) == S.N4.link(S.State.n4(x)) : S.Link}, P.Refute.bool(h))
+    case S.Aside{S.BumpUe{key}} _:
+      Empty.absurd({S.N4.link(S.State.n4(S.Tx.apply(S.Aside{S.BumpUe{key}}, x))) == S.N4.link(S.State.n4(x)) : S.Link}, P.Refute.bool(h))
+
+# Every other row stays.
+def Us.hit_ne(+k: U32, +j: U32, +c: Bool, +ec: {U32.is_eq(k, j) == c : Bool}, +a: S.Session, +b: S.Session, +m: Maybe<&2, S.Session>, +n: Maybe<&2, S.Session>, +e: {m == n : Maybe<&2, S.Session>}, he: {c == True{} : Bool} -> {a == b : S.Session}) -> {Tb.Table.hit(S.Session, a, m, c) == Tb.Table.hit(S.Session, b, n, c) : Maybe<&2, S.Session>}:
+  match c:
+    case True{}:
+      Equal.cong(S.Session, Maybe<&2, S.Session>, x => Some{x}, a, b, he({==}))
+    case False{}:
+      e
+
+def Us.other_key(+k: U32, +key: U32, +j: U32, +ne: {U32.is_eq(key, j) == False{} : Bool}, +hj: {U32.is_eq(k, j) == True{} : Bool}) -> {U32.is_eq(k, key) == False{} : Bool}:
+  (%Equal.sym(U32, k, j, P.U32.eq_of_is_eq(k, j, hj)) : {U32.is_eq(_, key) == False{} : Bool}; PL.Lv.u32_ne(j, key, ne))
+
+def Us.revar_same(+t: S.Session, +v: S.SVar, +b: Bool, +c: Bool, +e: {b == False{} : Bool}) -> {S.Session.revar_if(t, v, Bool.and(b, c)) == t : S.Session}:
+  match b:
+    case True{}:
+      Empty.absurd({S.Session.revar_if(t, v, Bool.and(True{}, c)) == t : S.Session}, P.Refute.bool(Equal.sym(Bool, True{}, False{}, e)))
+    case False{}:
+      {==}
+
+def Us.get_revar(+key: U32, +v: S.SVar, ss: Tb.Table(S.Session), +j: U32, +ne: {U32.is_eq(key, j) == False{} : Bool}) -> {Tb.Table.get(S.Session, j, S.Sessions.revar(key, v, ss)) == Tb.Table.get(S.Session, j, ss) : Maybe<&2, S.Session>}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k, +t) <> +more:
+      Us.hit_ne(k, j, U32.is_eq(k, j), {==}, S.Session.revar_if(t, v, Bool.and(U32.is_eq(k, key), S.SVar.follows(v, t))), t, Tb.Table.get(S.Session, j, S.Sessions.revar(key, v, more)), Tb.Table.get(S.Session, j, more), Us.get_revar(key, v, more, j, ne), hj => Us.revar_same(t, v, U32.is_eq(k, key), S.SVar.follows(v, t), Us.other_key(k, key, j, ne, hj)))
+
+def Us.keep_row(+k: U32, +t: S.Session, +j: U32, +rest: Tb.Table(S.Session), +more: Tb.Table(S.Session), +key: U32, +b: Bool, +eb: {U32.is_eq(k, key) == b : Bool}, +ne: {U32.is_eq(key, j) == False{} : Bool}, +e: {Tb.Table.get(S.Session, j, rest) == Tb.Table.get(S.Session, j, more) : Maybe<&2, S.Session>}) -> {Tb.Table.get(S.Session, j, Tb.Table.keep(S.Session, k, t, rest, Bool.not(b))) == Tb.Table.hit(S.Session, t, Tb.Table.get(S.Session, j, more), U32.is_eq(k, j)) : Maybe<&2, S.Session>}:
+  match b:
+    case True{}:
+      (%Equal.sym(U32, k, key, P.U32.eq_of_is_eq(k, key, eb)) : {Tb.Table.get(S.Session, j, rest) == Tb.Table.hit(S.Session, t, Tb.Table.get(S.Session, j, more), U32.is_eq(_, j)) : Maybe<&2, S.Session>}; (%Equal.sym(Bool, U32.is_eq(key, j), False{}, ne) : {Tb.Table.get(S.Session, j, rest) == Tb.Table.hit(S.Session, t, Tb.Table.get(S.Session, j, more), _) : Maybe<&2, S.Session>}; e))
+    case False{}:
+      (%Equal.sym(Maybe<&2, S.Session>, Tb.Table.get(S.Session, j, rest), Tb.Table.get(S.Session, j, more), e) : {Tb.Table.hit(S.Session, t, _, U32.is_eq(k, j)) == Tb.Table.hit(S.Session, t, Tb.Table.get(S.Session, j, more), U32.is_eq(k, j)) : Maybe<&2, S.Session>}; {==})
+
+def Us.get_del(+key: U32, ss: Tb.Table(S.Session), +j: U32, +ne: {U32.is_eq(key, j) == False{} : Bool}) -> {Tb.Table.get(S.Session, j, S.Sessions.del(key, ss)) == Tb.Table.get(S.Session, j, ss) : Maybe<&2, S.Session>}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k, +t) <> +more:
+      Us.keep_row(k, t, j, S.Sessions.del(key, more), more, key, U32.is_eq(k, key), {==}, ne, Us.get_del(key, more, j, ne))
+
+def Us.near_other(+k: U32, +j: U32, +tx: S.Tx, +x: S.State, +h: {Us.near(k, tx) == True{} : Bool}, +ne: {U32.is_eq(k, j) == False{} : Bool}) -> {Tb.Table.get(S.Session, j, S.State.sessions(S.Tx.apply(tx, x))) == Tb.Table.get(S.Session, j, S.State.sessions(x)) : Maybe<&2, S.Session>}:
+  match tx x:
+    case S.Keep{} _:
+      {==}
+    case S.Rephase{key, p, sent} S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      {==}
+    case S.Owe{key, psi} S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      {==}
+    case S.Aside{S.BumpSeq{n}} S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      {==}
+    case S.Aside{S.Revar{+key, +v}} S.State{config, subs, assocs, ues, +sessions, pfcp_seq, next_ue, n4}:
+      Us.get_revar(key, v, sessions, j, (%P.U32.eq_of_is_eq(k, key, h) : {U32.is_eq(_, j) == False{} : Bool}; ne))
+    case S.Aside{S.DelSession{+key}} S.State{config, subs, assocs, ues, +sessions, pfcp_seq, next_ue, n4}:
+      Us.get_del(key, sessions, j, (%P.U32.eq_of_is_eq(k, key, h) : {U32.is_eq(_, j) == False{} : Bool}; ne))
+    case S.Both{+a, +b} _:
+      Equal.trans(Maybe<&2, S.Session>, Tb.Table.get(S.Session, j, S.State.sessions(S.Tx.apply(b, S.Tx.apply(a, x)))), Tb.Table.get(S.Session, j, S.State.sessions(S.Tx.apply(a, x))), Tb.Table.get(S.Session, j, S.State.sessions(x)), Us.near_other(k, j, b, S.Tx.apply(a, x), P.Bool.and_true_r(Us.near(k, a), Us.near(k, b), h), ne), Us.near_other(k, j, a, x, P.Bool.and_true_l(Us.near(k, a), Us.near(k, b), h), ne))
+    case S.Put{key, ue} _:
+      Empty.absurd({Tb.Table.get(S.Session, j, S.State.sessions(S.Tx.apply(S.Put{key, ue}, x))) == Tb.Table.get(S.Session, j, S.State.sessions(x)) : Maybe<&2, S.Session>}, P.Refute.bool(h))
+    case S.Del{key} _:
+      Empty.absurd({Tb.Table.get(S.Session, j, S.State.sessions(S.Tx.apply(S.Del{key}, x))) == Tb.Table.get(S.Session, j, S.State.sessions(x)) : Maybe<&2, S.Session>}, P.Refute.bool(h))
+    case S.Aside{S.PutSession{key, s}} _:
+      Empty.absurd({Tb.Table.get(S.Session, j, S.State.sessions(S.Tx.apply(S.Aside{S.PutSession{key, s}}, x))) == Tb.Table.get(S.Session, j, S.State.sessions(x)) : Maybe<&2, S.Session>}, P.Refute.bool(h))
+    case S.Aside{S.SetLink{link}} _:
+      Empty.absurd({Tb.Table.get(S.Session, j, S.State.sessions(S.Tx.apply(S.Aside{S.SetLink{link}}, x))) == Tb.Table.get(S.Session, j, S.State.sessions(x)) : Maybe<&2, S.Session>}, P.Refute.bool(h))
+    case S.Aside{S.Subs{new}} _:
+      Empty.absurd({Tb.Table.get(S.Session, j, S.State.sessions(S.Tx.apply(S.Aside{S.Subs{new}}, x))) == Tb.Table.get(S.Session, j, S.State.sessions(x)) : Maybe<&2, S.Session>}, P.Refute.bool(h))
+    case S.Aside{S.BumpUe{key}} _:
+      Empty.absurd({Tb.Table.get(S.Session, j, S.State.sessions(S.Tx.apply(S.Aside{S.BumpUe{key}}, x))) == Tb.Table.get(S.Session, j, S.State.sessions(x)) : Maybe<&2, S.Session>}, P.Refute.bool(h))
+
+def Us.near_del(+skey: U32, +s: S.Session, +seq: U32, +b: Bool) -> {Us.near(skey, N.Out.tx(Up.N4.delete_if(skey, s, seq, q => Up.N4.deletions([], q), b))) == True{} : Bool}:
+  match b:
+    case True{}:
+      (%Equal.sym(Bool, U32.is_eq(skey, skey), True{}, P.U32.is_eq_refl(skey)) : {Bool.and(Bool.and(_, True{}), True{}) == True{} : Bool}; {==})
+    case False{}:
+      (%Equal.sym(Bool, U32.is_eq(skey, skey), True{}, P.U32.is_eq_refl(skey)) : {Bool.and(_, True{}) == True{} : Bool}; {==})
+
+def Us.near_dels(+skey: U32, +s: S.Session, +seq: U32) -> {Us.near(skey, N.Out.tx(Up.N4.deletions([(skey, s)], seq))) == True{} : Bool}:
+  Us.near_del(skey, s, seq, S.Session.known(s))
+
+def Us.near_owed(+skey: U32, +key: U32, +psi: U32, +t: Gsm.Tell) -> {Us.near(skey, N.Out.tx(Gsm.Gsm.owed(key, psi, t))) == True{} : Bool}:
   match t:
+    case Gsm.Reply{sm}:
+      {==}
+    case Gsm.Release{}:
+      {==}
+
+def Us.near_written(+skey: U32, +key: U32, +ue: S.Ue, +c: Maybe<&2, Sec.Nas.Ctx>) -> {Us.near(skey, N.Out.tx(Gsm.Gsm.ctx_written(key, ue, c))) == True{} : Bool}:
+  match c:
+    case None{}:
+      {==}
+    case Some{x}:
+      {==}
+
+def Us.near_give(+skey: U32, +s: S.Session, +t: Gsm.Tell, +seq: U32, +m: Maybe<&2, S.Ue>) -> {Us.near(skey, N.Out.tx(Gsm.Gsm.give_up_ue(skey, s, t, seq, m))) == True{} : Bool}:
+  match m:
+    case None{}:
+      Us.near_dels(skey, s, seq)
+    case Some{+ue}:
+      +key = S.Session.ue(s)
+      PW.It.under(o => {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, Us.near_join(skey), key, ue, c => Gsm.Gsm.give_up_in(key, ue, skey, s, t, seq, c), +c => PW.It.tell(o => {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, Us.near_join(skey), key, ue, S.Session.psi(s), t, Up.N4.deletions([(skey, s)], seq), c, x => {==}, Us.near_owed(skey, key, S.Session.psi(s), t), Us.near_dels(skey, s, seq)), ep => +c => Us.near_written(skey, key, ue, c))
+
+def Us.near_end(+skey: U32, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, +cfg: Maybe<&2, S.Cfg>) -> {Us.near(skey, N.Out.tx(Gsm.Gsm.switch_end(key, ue, ctx, nh, released, switched, cfg))) == True{} : Bool}:
+  match switched cfg:
+    case Nil{} None{}:
+      {==}
+    case Nil{} Some{c}:
+      {==}
+    case p <> more None{}:
+      {==}
+    case p <> more Some{c}:
+      {==}
+
+def Us.near_next(+st: S.State, +skey: U32, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, +w: Bool) -> {Us.near(skey, N.Out.tx(Gsm.Gsm.switch_next(st, key, ue, ctx, nh, released, switched, w))) == True{} : Bool}:
+  match w:
+    case True{}:
+      {==}
+    case False{}:
+      Us.near_end(skey, key, ue, ctx, nh, released, switched, S.State.config(st))
+
+def Us.near_refused_in(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +p: S.Phase) -> {Us.near(skey, N.Out.tx(Gsm.Gsm.refused_in(st, skey, s, ue, p))) == True{} : Bool}:
+  match p:
+    case S.Switching{+ctx, +nh, +released}:
+      Us.near_joined(skey, Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_next(st, S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)), Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st))), Us.near_dels(skey, s, S.State.pfcp_seq(st)), Us.near_next(st, skey, S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)), Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st))))
+    case S.Created{}:
+      Us.near_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Identifying{guard}:
+      Us.near_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Authenticating{guard, av, resynced, supi}:
+      Us.near_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.SecurityMode{guard, ctx, k_amf}:
+      Us.near_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.ContextSetup{guard, ctx, nh, response, complete}:
+      Us.near_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Registered{ctx, nh, released}:
+      Us.near_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Handover{ctx, nh, source, leg, owed}:
+      Us.near_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Renewing{guard, ctx, nh, step}:
+      Us.near_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Releasing{guard}:
+      Us.near_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+
+def Us.near_refused(+st: S.State, +skey: U32, +s: S.Session, +m: Maybe<&2, S.Ue>) -> {Us.near(skey, N.Out.tx(Gsm.Gsm.refused_of(st, skey, s, m))) == True{} : Bool}:
+  match m:
+    case None{}:
+      Us.near_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case Some{+ue}:
+      Us.near_refused_in(st, skey, s, ue, S.Ue.phase(ue))
+
+def Us.near_lost(+st: S.State, +skey: U32, +s: S.Session, +p: S.SPhase) -> {Us.near(skey, N.Out.tx(Gsm.Gsm.lost(st, skey, s, p))) == True{} : Bool}:
+  match p:
+    case S.Creating{guard, +pti, accept, request}:
+      Us.near_give(skey, s, Gsm.Reply{Gsm.Gsm.reject(S.Session.psi(s), pti, 38)}, S.State.pfcp_seq(st), Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Setting{guard, pti}:
+      Us.near_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Modifying{guard, request}:
+      Us.near_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Repointing{guard, request}:
+      Us.near_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Active{}:
+      Us.near_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Deleting{guard, request}:
+      Us.near_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+
+def Us.quiet_end(+key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, +cfg: Maybe<&2, S.Cfg>) -> {PSm.Dl.quiet(N.Out.tx(Gsm.Gsm.switch_end(key, ue, ctx, nh, released, switched, cfg))) == True{} : Bool}:
+  match switched cfg:
+    case Nil{} None{}:
+      {==}
+    case Nil{} Some{c}:
+      {==}
+    case p <> more None{}:
+      {==}
+    case p <> more Some{c}:
+      {==}
+
+def Us.quiet_next(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, +w: Bool) -> {PSm.Dl.quiet(N.Out.tx(Gsm.Gsm.switch_next(st, key, ue, ctx, nh, released, switched, w))) == True{} : Bool}:
+  match w:
+    case True{}:
+      {==}
+    case False{}:
+      Us.quiet_end(key, ue, ctx, nh, released, switched, S.State.config(st))
+
+def Us.spec_refused_in(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +p: S.Phase, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p : S.Phase}) -> PSm.Rel.Spec(Gsm.Gsm.refused_in(st, skey, s, ue, p), skey, s):
+  match p:
+    case S.Switching{+ctx, +nh, +released}:
+      PSm.Rel.join_l(st, Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_ue(st, skey, s, False{}, ue, ctx, nh, released), skey, s, PSm.Rel.deleted(skey, s, S.State.pfcp_seq(st)), PL.Lv.okf_free(st, Gsm.Gsm.switch_ue(st, skey, s, False{}, ue, ctx, nh, released), PL.Lw.switch_ue(st, skey, s, False{}, ue, ctx, nh, released, eg, ep)), Us.quiet_next(st, S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)), Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st))))
+    case S.Created{}:
+      PSm.Rel.drop(st, skey, s, S.State.pfcp_seq(st))
+    case S.Identifying{guard}:
+      PSm.Rel.drop(st, skey, s, S.State.pfcp_seq(st))
+    case S.Authenticating{guard, av, resynced, supi}:
+      PSm.Rel.drop(st, skey, s, S.State.pfcp_seq(st))
+    case S.SecurityMode{guard, ctx, k_amf}:
+      PSm.Rel.drop(st, skey, s, S.State.pfcp_seq(st))
+    case S.ContextSetup{guard, ctx, nh, response, complete}:
+      PSm.Rel.drop(st, skey, s, S.State.pfcp_seq(st))
+    case S.Registered{ctx, nh, released}:
+      PSm.Rel.drop(st, skey, s, S.State.pfcp_seq(st))
+    case S.Handover{ctx, nh, source, leg, owed}:
+      PSm.Rel.drop(st, skey, s, S.State.pfcp_seq(st))
+    case S.Renewing{guard, ctx, nh, step}:
+      PSm.Rel.drop(st, skey, s, S.State.pfcp_seq(st))
+    case S.Releasing{guard}:
+      PSm.Rel.drop(st, skey, s, S.State.pfcp_seq(st))
+
+def Us.spec_refused(+st: S.State, +skey: U32, +s: S.Session, +m: Maybe<&2, S.Ue>, +em: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == m : Maybe<&2, S.Ue>}) -> PSm.Rel.Spec(Gsm.Gsm.refused_of(st, skey, s, m), skey, s):
+  match m:
+    case None{}:
+      PSm.Rel.drop(st, skey, s, S.State.pfcp_seq(st))
+    case Some{+ue}:
+      Us.spec_refused_in(st, skey, s, ue, S.Ue.phase(ue), em, {==})
+
+def Us.spec_lost(+st: S.State, +skey: U32, +s: S.Session, +p: S.SPhase) -> PSm.Rel.Spec(Gsm.Gsm.lost(st, skey, s, p), skey, s):
+  match p:
+    case S.Creating{guard, +pti, accept, request}:
+      PSm.Rel.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st))
+    case S.Setting{guard, pti}:
+      Us.spec_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), {==})
+    case S.Modifying{guard, request}:
+      Us.spec_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), {==})
+    case S.Repointing{guard, request}:
+      Us.spec_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), {==})
+    case S.Active{}:
+      Us.spec_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), {==})
+    case S.Deleting{guard, request}:
+      Us.spec_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), {==})
+
+def Us.fires(+st: S.State, +entropy: B.Bytes(), +stamp: S.Stamp, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, +et: {Tb.Table.get(S.Ue, 0, S.State.ues(st)) == None{} : Maybe<&2, S.Ue>}, +ez: {Tb.Table.get(S.Session, 0, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +el: {S.N4.link(S.State.n4(st)) == S.Clearing{stamp} : S.Link}, +em: {S.Sessions.living(S.State.sessions(st)) == m : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}) -> {K.Kernel.step(st, F.TimerFired{0}, entropy) == N.Step.of(st, Gsm.Gsm.clear(st, stamp, m)) : N.Step()}:
+  (%Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, 0, S.State.ues(st)), None{}, et) : {N.Step.of(st, K.Kernel.fired_ue(st, 0, _)) == N.Step.of(st, Gsm.Gsm.clear(st, stamp, m)) : N.Step()}; (%Equal.sym(Maybe<&2, S.Session>, Tb.Table.get(S.Session, 0, S.State.sessions(st)), None{}, ez) : {N.Step.of(st, K.Kernel.fired_session(st, 0, _)) == N.Step.of(st, Gsm.Gsm.clear(st, stamp, m)) : N.Step()}; (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Clearing{stamp}, el) : {N.Step.of(st, Gsm.Gsm.node_fired(st, _)) == N.Step.of(st, Gsm.Gsm.clear(st, stamp, m)) : N.Step()}; (%Equal.sym(Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, S.Sessions.living(S.State.sessions(st)), m, em) : {N.Step.of(st, Gsm.Gsm.clear(st, stamp, _)) == N.Step.of(st, Gsm.Gsm.clear(st, stamp, m)) : N.Step()}; {==}))))
+
+def Us.tx_also(+o: N.GOut(), +n: List<&2, N.Act>) -> {N.Out.tx(N.Out.also(o, n)) == N.Out.tx(o) : S.Tx}:
+  match o:
+    case (tx, acts):
+      {==}
+
+# The actions of the turn: those of the session given up, the next turn, and
+# the guard of a row gone.
+def Us.turn_acts(+st: S.State, +skey: U32, +s: S.Session) -> {K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))) == List.append(&2, N.Act, N.Out.acts(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), N.TimerStart{None{}, 0, 2} <> N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), st)))) : List<&2, N.Act>}:
+  +o = Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))
+  +g = N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), st)))
+  Equal.trans(List<&2, N.Act>, K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))), List.append(&2, N.Act, List.append(&2, N.Act, N.Out.acts(o), Up.N4.turn()), g), List.append(&2, N.Act, N.Out.acts(o), N.TimerStart{None{}, 0, 2} <> g), PSm.Ex.acts(st, o, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()), None{}, Up.N4.turn(), PSm.Ex.also(o, Up.N4.turn())), Us.app1(N.Out.acts(o), N.TimerStart{None{}, 0, 2}, g))
+
+def Us.turn_link(+st: S.State, +skey: U32, +s: S.Session, +stamp: S.Stamp, +el: {S.N4.link(S.State.n4(st)) == S.Clearing{stamp} : S.Link}) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) == S.Clearing{stamp} : S.Link}:
+  +o = Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))
+  (%Equal.sym(S.State, K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))), S.Tx.apply(N.Out.tx(N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())), st), PSm.Ex.state(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))) : {S.N4.link(S.State.n4(_)) == S.Clearing{stamp} : S.Link}; (%Equal.sym(S.Tx, N.Out.tx(N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())), N.Out.tx(o), Us.tx_also(o, Up.N4.turn())) : {S.N4.link(S.State.n4(S.Tx.apply(_, st))) == S.Clearing{stamp} : S.Link}; Equal.trans(S.Link, S.N4.link(S.State.n4(S.Tx.apply(N.Out.tx(o), st))), S.N4.link(S.State.n4(st)), S.Clearing{stamp}, Us.near_link(skey, N.Out.tx(o), st, Us.near_lost(st, skey, s, S.Session.phase(s))), el)))
+
+def Us.turn_other(+st: S.State, +skey: U32, +s: S.Session, +j: U32, +ne: {U32.is_eq(skey, j) == False{} : Bool}) -> {Tb.Table.get(S.Session, j, S.State.sessions(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) == Tb.Table.get(S.Session, j, S.State.sessions(st)) : Maybe<&2, S.Session>}:
+  +o = Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))
+  (%Equal.sym(S.State, K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))), S.Tx.apply(N.Out.tx(N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())), st), PSm.Ex.state(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))) : {Tb.Table.get(S.Session, j, S.State.sessions(_)) == Tb.Table.get(S.Session, j, S.State.sessions(st)) : Maybe<&2, S.Session>}; (%Equal.sym(S.Tx, N.Out.tx(N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())), N.Out.tx(o), Us.tx_also(o, Up.N4.turn())) : {Tb.Table.get(S.Session, j, S.State.sessions(S.Tx.apply(_, st))) == Tb.Table.get(S.Session, j, S.State.sessions(st)) : Maybe<&2, S.Session>}; Us.near_other(skey, j, N.Out.tx(o), st, Us.near_lost(st, skey, s, S.Session.phase(s)), ne)))
+
+# How many actions a turn makes
+# -----------------------------
+def Us.short(n: Nat, xs: List<&2, N.Act>) -> Bool:
+  match n xs:
+    case 0n Nil{}:
+      True{}
+    case 0n x <> more:
+      False{}
+    case 1n+p Nil{}:
+      True{}
+    case 1n+p x <> more:
+      Us.short(p, more)
+
+def Us.short_is(n: Nat, xs: List<&2, N.Act>, +h: {Us.short(n, xs) == True{} : Bool}) -> {Nat.is_le(List.length(&2, N.Act, xs), n) == True{} : Bool}:
+  match n xs:
+    case 0n Nil{}:
+      {==}
+    case 0n x <> more:
+      Empty.absurd({Nat.is_le(List.length(&2, N.Act, x <> more), 0n) == True{} : Bool}, P.Refute.bool(h))
+    case 1n+p Nil{}:
+      {==}
+    case 1n+p x <> more:
+      Us.short_is(p, more, h)
+
+def Us.short_nil(n: Nat) -> {Us.short(n, []) == True{} : Bool}:
+  match n:
+    case 0n:
+      {==}
+    case 1n+p:
+      {==}
+
+def Us.short_more(a: Nat, +b: Nat, xs: List<&2, N.Act>, +h: {Us.short(a, xs) == True{} : Bool}) -> {Us.short(Nat.add(a, b), xs) == True{} : Bool}:
+  match a xs:
+    case 0n Nil{}:
+      Us.short_nil(b)
+    case 0n x <> more:
+      Empty.absurd({Us.short(b, x <> more) == True{} : Bool}, P.Refute.bool(h))
+    case 1n+p Nil{}:
+      {==}
+    case 1n+p x <> more:
+      Us.short_more(p, b, more, h)
+
+def Us.short_up(n: Nat, xs: List<&2, N.Act>, +h: {Us.short(n, xs) == True{} : Bool}) -> {Us.short(1n+n, xs) == True{} : Bool}:
+  match n xs:
+    case 0n Nil{}:
+      {==}
+    case 0n x <> more:
+      Empty.absurd({Us.short(1n, x <> more) == True{} : Bool}, P.Refute.bool(h))
+    case 1n+p Nil{}:
+      {==}
+    case 1n+p x <> more:
+      Us.short_up(p, more, h)
+
+def Us.short_after(a: Nat, +b: Nat, +ys: List<&2, N.Act>, +h: {Us.short(b, ys) == True{} : Bool}) -> {Us.short(Nat.add(a, b), ys) == True{} : Bool}:
+  match a:
+    case 0n:
+      h
+    case 1n+p:
+      +q = p
+      Us.short_up(Nat.add(q, b), ys, Us.short_after(q, b, ys, h))
+
+def Us.short_app(a: Nat, +b: Nat, xs: List<&2, N.Act>, +ys: List<&2, N.Act>, +ha: {Us.short(a, xs) == True{} : Bool}, +hb: {Us.short(b, ys) == True{} : Bool}) -> {Us.short(Nat.add(a, b), List.append(&2, N.Act, xs, ys)) == True{} : Bool}:
+  match a xs:
+    case 0n Nil{}:
+      hb
+    case 0n x <> more:
+      Empty.absurd({Us.short(b, x <> List.append(&2, N.Act, more, ys)) == True{} : Bool}, P.Refute.bool(ha))
+    case 1n+p Nil{}:
+      Us.short_after(1n+p, b, ys, hb)
+    case 1n+p x <> more:
+      Us.short_app(p, b, more, ys, ha, hb)
+
+# The same, the sum the other way round.
+def Us.short_rev(+b: Nat, a: Nat, xs: List<&2, N.Act>, +ys: List<&2, N.Act>, +ha: {Us.short(a, xs) == True{} : Bool}, +hb: {Us.short(b, ys) == True{} : Bool}) -> {Us.short(Nat.add(b, a), List.append(&2, N.Act, xs, ys)) == True{} : Bool}:
+  match a xs:
+    case 0n Nil{}:
+      Us.short_more(b, 0n, ys, hb)
+    case 0n x <> more:
+      Empty.absurd({Us.short(Nat.add(b, 0n), x <> List.append(&2, N.Act, more, ys)) == True{} : Bool}, P.Refute.bool(ha))
+    case 1n+p Nil{}:
+      Us.short_more(b, 1n+p, ys, hb)
+    case 1n+p x <> +more:
+      +q = p
+      (%PAp.Nat.add_succ(b, q) : {Us.short(_, x <> List.append(&2, N.Act, more, ys)) == True{} : Bool}; Us.short_rev(b, q, more, ys, ha, hb))
+
+def Us.short_dels_if(+skey: U32, +s: S.Session, +seq: U32, +b: Bool) -> {Us.short(2n, N.Out.acts(Up.N4.delete_if(skey, s, seq, q => Up.N4.deletions([], q), b))) == True{} : Bool}:
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def Us.short_dels(+skey: U32, +s: S.Session, +seq: U32) -> {Us.short(2n, N.Out.acts(Up.N4.deletions([(skey, s)], seq))) == True{} : Bool}:
+  Us.short_dels_if(skey, s, seq, S.Session.known(s))
+
+def Us.acts_join(+a: N.GOut(), +b: N.GOut()) -> {N.Out.acts(N.Out.join(a, b)) == List.append(&2, N.Act, N.Out.acts(a), N.Out.acts(b)) : List<&2, N.Act>}:
+  match a:
+    case (ta, aa):
+      match b:
+        case (tb, ab):
+          {==}
+
+def Us.short_join(+a: Nat, +b: Nat, +x: N.GOut(), +y: N.GOut(), +ha: {Us.short(a, N.Out.acts(x)) == True{} : Bool}, +hb: {Us.short(b, N.Out.acts(y)) == True{} : Bool}) -> {Us.short(Nat.add(a, b), N.Out.acts(N.Out.join(x, y))) == True{} : Bool}:
+  (%Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(x, y)), List.append(&2, N.Act, N.Out.acts(x), N.Out.acts(y)), Us.acts_join(x, y)) : {Us.short(Nat.add(a, b), _) == True{} : Bool}; Us.short_app(a, b, N.Out.acts(x), N.Out.acts(y), ha, hb))
+
+def Us.short_seal(+ctx: Sec.Nas.Ctx, +prot: Sec.Nas.Protection, +plain: B.Bytes(), mk: B.Bytes() -> N.Act, +room: Bool) -> {Us.short(1n, Gsm.Gsm.Told.acts(N.Out.seal_if(ctx, prot, plain, mk, room))) == True{} : Bool}:
+  match room:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def Us.short_told(+key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +psi: U32, +t: Gsm.Tell) -> {Us.short(1n, Gsm.Gsm.Told.acts(Gsm.Gsm.told(key, ue, ctx, psi, t))) == True{} : Bool}:
+  match t:
+    case Gsm.Reply{sm}:
+      Us.short_seal(ctx, Sec.Ciphered{}, Gsm.Gsm.dl_transport(psi, sm), m => N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), m}, Sec.Nas.Count.room(Sec.Nas.Ctx.dl(ctx)))
+    case Gsm.Release{}:
+      Us.short_seal(ctx, Sec.Ciphered{}, Gsm.Gsm.release_plain(psi), m => N.PduRelease{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), psi, m}, Sec.Nas.Count.room(Sec.Nas.Ctx.dl(ctx)))
+
+def Us.short_left(+key: U32, +ue: S.Ue, +room: Bool) -> {Us.short(2n, N.Out.left_acts(key, ue, room)) == True{} : Bool}:
+  match room:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def Us.short_settled(+key: U32, +ue: S.Ue, +r: N.Told(), +d: N.GOut(), +hr: {Us.short(1n, Gsm.Gsm.Told.acts(r)) == True{} : Bool}, +hd: {Us.short(2n, N.Out.acts(d)) == True{} : Bool}) -> {Us.short(5n, N.Out.acts(Gsm.Gsm.settled(key, ue, Gsm.Gsm.told_then(r, d)))) == True{} : Bool}:
+  match r:
+    case (+c, +acts):
+      Us.short_join(2n, 3n, Gsm.Gsm.ctx_left(key, ue, c, N.Out.room(c)), N.Out.join((S.Keep{}, acts), d), Us.short_left(key, ue, N.Out.room(c)), Us.short_join(1n, 2n, (S.Keep{}, acts), d, hr, hd))
+
+def Us.short_owed(+key: U32, +psi: U32, +t: Gsm.Tell) -> {Us.short(0n, N.Out.acts(Gsm.Gsm.owed(key, psi, t))) == True{} : Bool}:
+  match t:
+    case Gsm.Reply{sm}:
+      {==}
+    case Gsm.Release{}:
+      {==}
+
+def Us.short_under(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +t: Gsm.Tell, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>) -> {Us.short(5n, N.Out.acts(Gsm.Gsm.under_ctx(key, ue, x => Gsm.Gsm.give_up_in(key, ue, skey, s, t, seq, x), c))) == True{} : Bool}:
+  match c:
+    case None{}:
+      Us.short_more(2n, 3n, N.Out.acts(N.Out.join(Gsm.Gsm.owed(key, S.Session.psi(s), t), Up.N4.deletions([(skey, s)], seq))), Us.short_join(0n, 2n, Gsm.Gsm.owed(key, S.Session.psi(s), t), Up.N4.deletions([(skey, s)], seq), Us.short_owed(key, S.Session.psi(s), t), Us.short_dels(skey, s, seq)))
+    case Some{+x}:
+      Us.short_settled(key, ue, Gsm.Gsm.told(key, ue, x, S.Session.psi(s), t), Up.N4.deletions([(skey, s)], seq), Us.short_told(key, ue, x, S.Session.psi(s), t), Us.short_dels(skey, s, seq))
+
+def Us.short_give(+skey: U32, +s: S.Session, +t: Gsm.Tell, +seq: U32, +n: Nat, +m: Maybe<&2, S.Ue>) -> {Us.short(Nat.add(8n, n), N.Out.acts(Gsm.Gsm.give_up_ue(skey, s, t, seq, m))) == True{} : Bool}:
+  match m:
+    case None{}:
+      Us.short_more(2n, Nat.add(6n, n), N.Out.acts(Up.N4.deletions([(skey, s)], seq)), Us.short_dels(skey, s, seq))
+    case Some{+ue}:
+      +key = S.Session.ue(s)
+      Us.short_more(5n, Nat.add(3n, n), N.Out.acts(Gsm.Gsm.under(key, ue, c => Gsm.Gsm.give_up_in(key, ue, skey, s, t, seq, c))), Us.short_under(key, ue, skey, s, t, seq, S.Phase.ctx(S.Ue.phase(ue))))
+
+def Us.short_after_told(+b: Nat, +acts: List<&2, N.Act>, +r: N.Told(), +ha: {Us.short(1n, acts) == True{} : Bool}, +hr: {Us.short(b, Gsm.Gsm.Told.acts(r)) == True{} : Bool}) -> {Us.short(1n+b, Gsm.Gsm.Told.acts(N.Out.told_after(acts, r))) == True{} : Bool}:
+  match r:
+    case (c, +more):
+      Us.short_app(1n, b, acts, more, ha, hr)
+
+def Us.short_then(+b: Nat, +r: N.Told(), rest: Sec.Nas.Ctx -> N.Told(), +ha: {Us.short(1n, Gsm.Gsm.Told.acts(r)) == True{} : Bool}, hr: @c:Sec.Nas.Ctx -> {Us.short(b, Gsm.Gsm.Told.acts(rest(c))) == True{} : Bool}) -> {Us.short(1n+b, Gsm.Gsm.Told.acts(N.Out.then(r, rest))) == True{} : Bool}:
+  match r:
+    case (+c, +acts):
+      Us.short_after_told(b, acts, rest(c), ha, hr(c))
+
+def Us.short_releases(+key: U32, +assoc: U32, +stream: U32, +ran: B.Bytes(), +held: Maybe<&2, List<&2, U32>>, psis: List<&2, U32>, +ctx: Sec.Nas.Ctx) -> {Us.short(List.length(&2, U32, psis), Gsm.Gsm.Told.acts(Gsm.Gsm.releases_held(key, assoc, stream, ran, held, psis, ctx))) == True{} : Bool}:
+  match psis:
+    case Nil{}:
+      {==}
+    case +p <> +more:
+      Us.short_then(List.length(&2, U32, more), N.Out.seal(ctx, Sec.Ciphered{}, Gsm.Gsm.release_plain(p), m => Gsm.Gsm.release_in(assoc, stream, key, ran, p, Gsm.Gsm.holds(p, held), m)), c => Gsm.Gsm.releases_held(key, assoc, stream, ran, held, more, c), Us.short_seal(ctx, Sec.Ciphered{}, Gsm.Gsm.release_plain(p), m => Gsm.Gsm.release_in(assoc, stream, key, ran, p, Gsm.Gsm.holds(p, held), m), Sec.Nas.Count.room(Sec.Nas.Ctx.dl(ctx))), +c => Us.short_releases(key, assoc, stream, ran, held, more, c))
+
+def Us.short_end(+key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, +cfg: Maybe<&2, S.Cfg>) -> {Us.short(Nat.add(5n, List.length(&2, U32, released)), N.Out.acts(Gsm.Gsm.switch_end(key, ue, ctx, nh, released, switched, cfg))) == True{} : Bool}:
+  match switched cfg:
+    case Nil{} None{}:
+      {==}
+    case Nil{} Some{c}:
+      {==}
+    case p <> more None{}:
+      {==}
+    case p <> more Some{c}:
+      +r = Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)
+      +room = N.Out.room(Gsm.Gsm.Told.ctx(r))
+      Us.short_rev(4n, List.length(&2, U32, released), Gsm.Gsm.Told.acts(r), N.TimerCancel{key} <> List.append(&2, N.Act, N.Out.left_acts(key, ue, room), [N.Note{F.Info{}, "NGAP: Path Switch done"}]), Us.short_releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx), Us.short_app(2n, 1n, N.Out.left_acts(key, ue, room), [N.Note{F.Info{}, "NGAP: Path Switch done"}], Us.short_left(key, ue, room), {==}))
+
+def Us.short_next(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, +w: Bool) -> {Us.short(Nat.add(5n, List.length(&2, U32, released)), N.Out.acts(Gsm.Gsm.switch_next(st, key, ue, ctx, nh, released, switched, w))) == True{} : Bool}:
+  match w:
+    case True{}:
+      {==}
+    case False{}:
+      Us.short_end(key, ue, ctx, nh, released, switched, S.State.config(st))
+
+def Us.short_refused_in(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +p: S.Phase) -> {Us.short(Nat.add(8n, List.length(&2, U32, S.Phase.refused(p))), N.Out.acts(Gsm.Gsm.refused_in(st, skey, s, ue, p))) == True{} : Bool}:
+  match p:
+    case S.Switching{+ctx, +nh, +released}:
+      Us.short_join(2n, Nat.add(6n, List.length(&2, U32, released)), Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_next(st, S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)), Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st))), Us.short_dels(skey, s, S.State.pfcp_seq(st)), Us.short_next(st, S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)), Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st))))
+    case S.Created{}:
+      Us.short_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), 0n, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Identifying{guard}:
+      Us.short_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), 0n, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Authenticating{guard, av, resynced, supi}:
+      Us.short_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), 0n, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.SecurityMode{guard, ctx, k_amf}:
+      Us.short_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), 0n, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.ContextSetup{guard, ctx, nh, response, complete}:
+      Us.short_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), 0n, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Registered{ctx, nh, released}:
+      Us.short_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), 0n, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Handover{ctx, nh, source, leg, owed}:
+      Us.short_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), 0n, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Renewing{guard, ctx, nh, step}:
+      Us.short_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), 0n, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Releasing{guard}:
+      Us.short_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), 0n, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+
+def Us.short_refused(+st: S.State, +skey: U32, +s: S.Session, +m: Maybe<&2, S.Ue>) -> {Us.short(Nat.add(8n, List.length(&2, U32, S.Ue.refused(m))), N.Out.acts(Gsm.Gsm.refused_of(st, skey, s, m))) == True{} : Bool}:
+  match m:
+    case None{}:
+      Us.short_give(skey, s, Gsm.Release{}, S.State.pfcp_seq(st), 0n, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case Some{+ue}:
+      Us.short_refused_in(st, skey, s, ue, S.Ue.phase(ue))
+
+def Us.short_lost(+st: S.State, +skey: U32, +s: S.Session, +p: S.SPhase) -> {Us.short(Nat.add(8n, List.length(&2, U32, S.Ue.refused(Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st))))), N.Out.acts(Gsm.Gsm.lost(st, skey, s, p))) == True{} : Bool}:
+  match p:
+    case S.Creating{guard, +pti, accept, request}:
+      Us.short_give(skey, s, Gsm.Reply{Gsm.Gsm.reject(S.Session.psi(s), pti, 38)}, S.State.pfcp_seq(st), List.length(&2, U32, S.Ue.refused(Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))), Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Setting{guard, pti}:
+      Us.short_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Modifying{guard, request}:
+      Us.short_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Repointing{guard, request}:
+      Us.short_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Active{}:
+      Us.short_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+    case S.Deleting{guard, request}:
+      Us.short_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+
+# No guard is stopped but the one of the row gone.
+def Us.held(xs: Tb.Table(S.Session), +after: Tb.Table(S.Session)) -> Bool:
+  match xs:
     case Nil{}:
       True{}
     case (+k, s) <> more:
-      Bool.and(Bool.or(Bool.not(S.SPhase.live(S.Session.phase(s))), Tb.Table.has(S.Session, k, rows)), Us.covers(rows, more))
+      Bool.and(Tb.Table.has(S.Session, k, after), Us.held(more, after))
 
-def Us.has_cons(+k: U32, +k0: U32, +s0: S.Session, +rows: Tb.Table(S.Session), +b: Bool, +h: {Tb.Table.has(S.Session, k, rows) == True{} : Bool}) -> {Tb.Table.present(S.Session, Tb.Table.hit(S.Session, s0, Tb.Table.get(S.Session, k, rows), b)) == True{} : Bool}:
-  match b:
+def Us.held_hit(+k: U32, +j: U32, +t: S.Session, +after: Tb.Table(S.Session), +h: {Tb.Table.has(S.Session, k, after) == True{} : Bool}, +c: Bool) -> {Tb.Table.present(S.Session, Tb.Table.hit(S.Session, t, Tb.Table.get(S.Session, k, after), c)) == True{} : Bool}:
+  match c:
     case True{}:
       {==}
     case False{}:
       h
 
-def Us.covers_cons(+k0: U32, +s0: S.Session, +rows: Tb.Table(S.Session), t: Tb.Table(S.Session), +h: {Us.covers(rows, t) == True{} : Bool}) -> {Us.covers((k0, s0) <> rows, t) == True{} : Bool}:
-  match t:
+def Us.held_more(xs: Tb.Table(S.Session), +j: U32, +t: S.Session, +after: Tb.Table(S.Session), +h: {Us.held(xs, after) == True{} : Bool}) -> {Us.held(xs, (j, t) <> after) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      {==}
+    case (+k, s) <> +more:
+      +a = Tb.Table.has(S.Session, k, after)
+      +b = Us.held(more, after)
+      P.Bool.and_intro(Tb.Table.has(S.Session, k, (j, t) <> after), Us.held(more, (j, t) <> after), Us.held_hit(k, j, t, after, P.Bool.and_true_l(a, b, h), U32.is_eq(j, k)), Us.held_more(more, j, t, after, P.Bool.and_true_r(a, b, h)))
+
+def Us.held_self(xs: Tb.Table(S.Session)) -> {Us.held(xs, xs) == True{} : Bool}:
+  match xs:
     case Nil{}:
       {==}
     case (+k, +s) <> +more:
-      +n = Bool.not(S.SPhase.live(S.Session.phase(s)))
-      +a = Bool.or(n, Tb.Table.has(S.Session, k, rows))
-      P.Bool.and_intro(Bool.or(n, Tb.Table.has(S.Session, k, (k0, s0) <> rows)), Us.covers((k0, s0) <> rows, more), P.Bool.or_mono(n, Tb.Table.has(S.Session, k, rows), Tb.Table.has(S.Session, k, (k0, s0) <> rows), P.Bool.and_true_l(a, Us.covers(rows, more), h), e => Us.has_cons(k, k0, s0, rows, U32.is_eq(k0, k), e)), Us.covers_cons(k0, s0, rows, more, P.Bool.and_true_r(a, Us.covers(rows, more), h)))
+      P.Bool.and_intro(Tb.Table.has(S.Session, k, (k, s) <> more), Us.held(more, (k, s) <> more), (%Equal.sym(Bool, U32.is_eq(k, k), True{}, P.U32.is_eq_refl(k)) : {Tb.Table.present(S.Session, Tb.Table.hit(S.Session, s, Tb.Table.get(S.Session, k, more), _)) == True{} : Bool}; {==}), Us.held_more(more, k, s, more, Us.held_self(more)))
 
-def Us.covers_row(+k: U32, +s: S.Session, +rows: Tb.Table(S.Session), +more: Tb.Table(S.Session), +b: Bool, +eb: {S.SPhase.live(S.Session.phase(s)) == b : Bool}, +h: {Us.covers(rows, more) == True{} : Bool}) -> {Us.covers(Tb.Table.keep(S.Session, k, s, rows, b), (k, s) <> more) == True{} : Bool}:
+def Us.kept(+o: N.GOut(), +st: S.State, +skey: U32, +k: U32, +hn: {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, +ne: {U32.is_eq(skey, k) == False{} : Bool}, +h: {Tb.Table.has(S.Session, k, S.State.sessions(st)) == True{} : Bool}) -> {Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))) == True{} : Bool}:
+  (%Equal.sym(Maybe<&2, S.Session>, Tb.Table.get(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))), Tb.Table.get(S.Session, k, S.State.sessions(st)), Us.near_other(skey, k, N.Out.tx(o), st, hn, ne)) : {Tb.Table.present(S.Session, _) == True{} : Bool}; h)
+
+def Us.row_kept(+k: U32, +s: S.Session, +b: Bool, +e: {b == True{} : Bool}) -> {N.Gone.row(k, s, b) == [] : List<&2, N.Act>}:
   match b:
     case True{}:
-      +n = Bool.not(S.SPhase.live(S.Session.phase(s)))
-      +hk : {Tb.Table.has(S.Session, k, (k, s) <> rows) == True{} : Bool} = (%Equal.sym(Bool, U32.is_eq(k, k), True{}, P.U32.is_eq_refl(k)) : {Tb.Table.present(S.Session, Tb.Table.hit(S.Session, s, Tb.Table.get(S.Session, k, rows), _)) == True{} : Bool}; {==})
-      P.Bool.and_intro(Bool.or(n, Tb.Table.has(S.Session, k, (k, s) <> rows)), Us.covers((k, s) <> rows, more), P.Bool.or_r(n, Tb.Table.has(S.Session, k, (k, s) <> rows), hk), Us.covers_cons(k, s, rows, more, h))
+      {==}
     case False{}:
-      (%Equal.sym(Bool, S.SPhase.live(S.Session.phase(s)), False{}, eb) : {Bool.and(Bool.or(Bool.not(_), Tb.Table.has(S.Session, k, rows)), Us.covers(rows, more)) == True{} : Bool}; h)
+      Empty.absurd({N.Gone.row(k, s, False{}) == [] : List<&2, N.Act>}, P.Refute.bool(e))
 
-def Us.covers_living(t: Tb.Table(S.Session)) -> {Us.covers(S.Sessions.sift(S.SLiving{}, t), t) == True{} : Bool}:
-  match t:
-    case Nil{}:
-      {==}
-    case (+k, +s) <> +more:
-      Us.covers_row(k, s, S.Sessions.sift(S.SLiving{}, more), more, S.SPhase.live(S.Session.phase(s)), {==}, Us.covers_living(more))
-
-def Us.covers_none(t: Tb.Table(S.Session), +h: {Us.covers([], t) == True{} : Bool}) -> {S.Sessions.dying(t) == True{} : Bool}:
-  match t:
-    case Nil{}:
-      {==}
-    case (+k, +s) <> +more:
-      +n = Bool.not(S.SPhase.live(S.Session.phase(s)))
-      P.Bool.and_intro(n, S.Sessions.dying(more), P.Bool.or_true_l(n, False{}, {==}, P.Bool.and_true_l(Bool.or(n, False{}), Us.covers([], more), h)), Us.covers_none(more, P.Bool.and_true_r(Bool.or(n, False{}), Us.covers([], more), h)))
-
-def Us.covers_del_row(+key: U32, +s0: S.Session, +rows: Tb.Table(S.Session), +k: U32, +s: S.Session, +rest: Tb.Table(S.Session), +b: Bool, +eb: {U32.is_eq(key, k) == b : Bool}, +h: {Bool.or(Bool.not(S.SPhase.live(S.Session.phase(s))), Tb.Table.present(S.Session, Tb.Table.hit(S.Session, s0, Tb.Table.get(S.Session, k, rows), b))) == True{} : Bool}, +ih: {Us.covers(rows, rest) == True{} : Bool}) -> {Us.covers(rows, Tb.Table.keep(S.Session, k, s, rest, Bool.not(U32.is_eq(k, key)))) == True{} : Bool}:
-  match b:
-    case True{}:
-      +e : {U32.is_eq(k, key) == True{} : Bool} = Equal.trans(Bool, U32.is_eq(k, key), U32.is_eq(key, k), True{}, P.U32.sym(k, key), eb)
-      (%Equal.sym(Bool, U32.is_eq(k, key), True{}, e) : {Us.covers(rows, Tb.Table.keep(S.Session, k, s, rest, Bool.not(_))) == True{} : Bool}; ih)
-    case False{}:
-      +e : {U32.is_eq(k, key) == False{} : Bool} = Equal.trans(Bool, U32.is_eq(k, key), U32.is_eq(key, k), False{}, P.U32.sym(k, key), eb)
-      (%Equal.sym(Bool, U32.is_eq(k, key), False{}, e) : {Us.covers(rows, Tb.Table.keep(S.Session, k, s, rest, Bool.not(_))) == True{} : Bool}; P.Bool.and_intro(Bool.or(Bool.not(S.SPhase.live(S.Session.phase(s))), Tb.Table.has(S.Session, k, rows)), Us.covers(rows, rest), h, ih))
-
-def Us.covers_del(+key: U32, +s0: S.Session, +rows: Tb.Table(S.Session), t: Tb.Table(S.Session), +h: {Us.covers((key, s0) <> rows, t) == True{} : Bool}) -> {Us.covers(rows, S.Sessions.del(key, t)) == True{} : Bool}:
-  match t:
-    case Nil{}:
-      {==}
-    case (+k, +s) <> +more:
-      +a = Bool.or(Bool.not(S.SPhase.live(S.Session.phase(s))), Tb.Table.has(S.Session, k, (key, s0) <> rows))
-      +rest = Us.covers((key, s0) <> rows, more)
-      Us.covers_del_row(key, s0, rows, k, s, S.Sessions.del(key, more), U32.is_eq(key, k), {==}, P.Bool.and_true_l(a, rest, h), Us.covers_del(key, s0, rows, more, P.Bool.and_true_r(a, rest, h)))
-
-def Us.del_sessions(+x: S.State, +key: U32) -> {S.State.sessions(S.Tx.apply(S.Aside{S.DelSession{key}}, x)) == S.Sessions.del(key, S.State.sessions(x)) : Tb.Table(S.Session)}:
-  match x:
-    case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-      {==}
-
-def Us.forgotten(rows: Tb.Table(S.Session), +x: S.State, +h: {Us.covers(rows, S.State.sessions(x)) == True{} : Bool}) -> {S.Sessions.dying(S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.forgotten(rows)), x))) == True{} : Bool}:
-  match rows:
-    case Nil{}:
-      Us.covers_none(S.State.sessions(x), h)
-    case (+key, +s) <> +more:
-      +o = Gsm.Gsm.forgotten(more)
-      +a : N.GOut() = (S.Aside{S.DelSession{key}}, [])
-      +y = S.Tx.apply(S.Aside{S.DelSession{key}}, x)
-      (%Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, o)), S.Both{S.Aside{S.DelSession{key}}, N.Out.tx(o)}, PW.Out.tx_join(a, o)) : {S.Sessions.dying(S.State.sessions(S.Tx.apply(_, x))) == True{} : Bool}; Us.forgotten(more, y, (%Equal.sym(Tb.Table(S.Session), S.State.sessions(y), S.Sessions.del(key, S.State.sessions(x)), Us.del_sessions(x, key)) : {Us.covers(more, _) == True{} : Bool}; Us.covers_del(key, s, more, S.State.sessions(x), h))))
-
-# A row whose session is now being deleted belongs to no UE.
-def Us.var_dead(+s: S.Session, +v: S.SVar, +hv: {S.SPhase.live(S.SVar.phase(v)) == False{} : Bool}) -> {Bool.not(S.SPhase.live(S.Session.phase(S.Session.with_var(s, v)))) == True{} : Bool}:
-  match s:
-    case S.Session{id, var}:
-      P.Bool.not_false(S.SPhase.live(S.SVar.phase(v)), hv)
-
-def Us.revar_row(+key: U32, +s0: S.Session, +rows: Tb.Table(S.Session), +v: S.SVar, +k: U32, +s: S.Session, +b: Bool, +eb: {U32.is_eq(key, k) == b : Bool}, +hv: {S.SPhase.live(S.SVar.phase(v)) == False{} : Bool}, +h: {Bool.or(Bool.not(S.SPhase.live(S.Session.phase(s))), Tb.Table.present(S.Session, Tb.Table.hit(S.Session, s0, Tb.Table.get(S.Session, k, rows), b))) == True{} : Bool}) -> {Bool.or(Bool.not(S.SPhase.live(S.Session.phase(S.Session.revar_if(s, v, Bool.and(U32.is_eq(k, key), S.SVar.follows(v, s)))))), Tb.Table.has(S.Session, k, rows)) == True{} : Bool}:
-  match b:
-    case True{}:
-      +e : {U32.is_eq(k, key) == True{} : Bool} = Equal.trans(Bool, U32.is_eq(k, key), U32.is_eq(key, k), True{}, P.U32.sym(k, key), eb)
-      %Equal.sym(Bool, U32.is_eq(k, key), True{}, e) : {Bool.or(Bool.not(S.SPhase.live(S.Session.phase(S.Session.revar_if(s, v, Bool.and(_, S.SVar.follows(v, s)))))), Tb.Table.has(S.Session, k, rows)) == True{} : Bool}
-      %Equal.sym(Bool, S.SPhase.live(S.SVar.phase(v)), False{}, hv) : {Bool.or(Bool.not(S.SPhase.live(S.Session.phase(S.Session.revar_if(s, v, Bool.or(Bool.not(_), S.SPhase.live(S.Session.phase(s))))))), Tb.Table.has(S.Session, k, rows)) == True{} : Bool}
-      P.Bool.or_l(Bool.not(S.SPhase.live(S.Session.phase(S.Session.with_var(s, v)))), Tb.Table.has(S.Session, k, rows), Us.var_dead(s, v, hv))
-    case False{}:
-      +e : {U32.is_eq(k, key) == False{} : Bool} = Equal.trans(Bool, U32.is_eq(k, key), U32.is_eq(key, k), False{}, P.U32.sym(k, key), eb)
-      (%Equal.sym(Bool, U32.is_eq(k, key), False{}, e) : {Bool.or(Bool.not(S.SPhase.live(S.Session.phase(S.Session.revar_if(s, v, Bool.and(_, S.SVar.follows(v, s)))))), Tb.Table.has(S.Session, k, rows)) == True{} : Bool}; h)
-
-def Us.covers_revar(+key: U32, +s0: S.Session, +rows: Tb.Table(S.Session), +v: S.SVar, t: Tb.Table(S.Session), +hv: {S.SPhase.live(S.SVar.phase(v)) == False{} : Bool}, +h: {Us.covers((key, s0) <> rows, t) == True{} : Bool}) -> {Us.covers(rows, S.Sessions.revar(key, v, t)) == True{} : Bool}:
-  match t:
-    case Nil{}:
-      {==}
-    case (+k, +s) <> +more:
-      +a = Bool.or(Bool.not(S.SPhase.live(S.Session.phase(s))), Tb.Table.has(S.Session, k, (key, s0) <> rows))
-      +rest = Us.covers((key, s0) <> rows, more)
-      P.Bool.and_intro(Bool.or(Bool.not(S.SPhase.live(S.Session.phase(S.Session.revar_if(s, v, Bool.and(U32.is_eq(k, key), S.SVar.follows(v, s)))))), Tb.Table.has(S.Session, k, rows)), Us.covers(rows, S.Sessions.revar(key, v, more)), Us.revar_row(key, s0, rows, v, k, s, U32.is_eq(key, k), {==}, hv, P.Bool.and_true_l(a, rest, h)), Us.covers_revar(key, s0, rows, v, more, hv, P.Bool.and_true_r(a, rest, h)))
-
-def Us.revar_sessions(+x: S.State, +key: U32, +v: S.SVar) -> {S.State.sessions(S.Tx.apply(S.Both{S.Aside{S.Revar{key, v}}, S.Aside{S.BumpSeq{1}}}, x)) == S.Sessions.revar(key, v, S.State.sessions(x)) : Tb.Table(S.Session)}:
-  match x:
-    case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-      {==}
-
-def Us.dying_join(+x: S.State, +a: N.GOut(), +b: N.GOut(), +h: {S.Sessions.dying(S.State.sessions(S.Tx.apply(N.Out.tx(b), S.Tx.apply(N.Out.tx(a), x)))) == True{} : Bool}) -> {S.Sessions.dying(S.State.sessions(S.Tx.apply(N.Out.tx(N.Out.join(a, b)), x))) == True{} : Bool}:
-  (%Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, b)), S.Both{N.Out.tx(a), N.Out.tx(b)}, PW.Out.tx_join(a, b)) : {S.Sessions.dying(S.State.sessions(S.Tx.apply(_, x))) == True{} : Bool}; h)
-
-def Us.delete_if(+x: S.State, +key: U32, +s: S.Session, +seq: U32, +more: Tb.Table(S.Session), +known: Bool, +h: {Us.covers((key, s) <> more, S.State.sessions(x)) == True{} : Bool}, ih: @q:U32 -> @y:S.State -> {Us.covers(more, S.State.sessions(y)) == True{} : Bool} -> {S.Sessions.dying(S.State.sessions(S.Tx.apply(N.Out.tx(Up.N4.deletions(more, q)), y))) == True{} : Bool}) -> {S.Sessions.dying(S.State.sessions(S.Tx.apply(N.Out.tx(Up.N4.delete_if(key, s, seq, q => Up.N4.deletions(more, q), known)), x))) == True{} : Bool}:
-  match known:
-    case True{}:
-      +request = Up.N4.delete(S.Session.up_seid(s), seq)
-      +v : S.SVar = S.SVar{S.Session.up_seid(s), seq, S.Deleting{S.Guard{0}, request}}
-      +a : N.GOut() = (S.Both{S.Aside{S.Revar{key, v}}, S.Aside{S.BumpSeq{1}}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{None{}, key, Up.N4.t1_ms()}])
-      +y = S.Tx.apply(S.Both{S.Aside{S.Revar{key, v}}, S.Aside{S.BumpSeq{1}}}, x)
-      Us.dying_join(x, a, Up.N4.deletions(more, U32.add(seq, 1)), ih(U32.add(seq, 1), y, (%Equal.sym(Tb.Table(S.Session), S.State.sessions(y), S.Sessions.revar(key, v, S.State.sessions(x)), Us.revar_sessions(x, key, v)) : {Us.covers(more, _) == True{} : Bool}; Us.covers_revar(key, s, more, v, S.State.sessions(x), {==}, h))))
-    case False{}:
-      +a : N.GOut() = (S.Aside{S.DelSession{key}}, [])
-      +y = S.Tx.apply(S.Aside{S.DelSession{key}}, x)
-      Us.dying_join(x, a, Up.N4.deletions(more, seq), ih(seq, y, (%Equal.sym(Tb.Table(S.Session), S.State.sessions(y), S.Sessions.del(key, S.State.sessions(x)), Us.del_sessions(x, key)) : {Us.covers(more, _) == True{} : Bool}; Us.covers_del(key, s, more, S.State.sessions(x), h))))
-
-def Us.deletions(rows: Tb.Table(S.Session), +seq: U32, +x: S.State, +h: {Us.covers(rows, S.State.sessions(x)) == True{} : Bool}) -> {S.Sessions.dying(S.State.sessions(S.Tx.apply(N.Out.tx(Up.N4.deletions(rows, seq)), x))) == True{} : Bool}:
-  match rows:
-    case Nil{}:
-      Us.covers_none(S.State.sessions(x), h)
-    case (+key, +s) <> +more:
-      Us.delete_if(x, key, s, seq, more, S.Session.known(s), h, +q => +y => +hy => Us.deletions(more, q, y, hy))
-
-# The UPF is asked to delete each session it knows among the rows.
-def Us.sent_head(+key: U32, +s: S.Session, +seq: U32, +more: Tb.Table(S.Session), +kn: {S.Session.known(s) == True{} : Bool}, +lv: {S.SPhase.live(S.Session.phase(s)) == True{} : Bool}) -> Up.N4.deleted(key, s, N.Out.acts(Up.N4.deletions((key, s) <> more, seq))):
-  +request = Up.N4.delete(S.Session.up_seid(s), seq)
-  +xs : List<&2, N.Act> = [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{None{}, key, Up.N4.t1_ms()}]
-  +a : N.GOut() = (S.Both{S.Aside{S.Revar{key, S.SVar{S.Session.up_seid(s), seq, S.Deleting{S.Guard{0}, request}}}}, S.Aside{S.BumpSeq{1}}}, xs)
-  +b = Up.N4.deletions(more, U32.add(seq, 1))
-  %Equal.sym(Bool, S.Session.known(s), True{}, kn) : Up.N4.deleted(key, s, N.Out.acts(Up.N4.delete_if(key, s, seq, q => Up.N4.deletions(more, q), _)))
-  %Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(a, b)), List.append(&2, N.Act, xs, N.Out.acts(b)), PF.Fs.acts_join(a, b)) : Up.N4.deleted(key, s, _)
-  PSm.Del.app_l(key, s, xs, N.Out.acts(b), (%kn : Up.N4.deleted(key, s, N.Out.acts(Up.N4.delete_if(key, s, seq, q => Up.N4.deletions([], q), _))); PSm.Del.one(key, s, seq, kn, lv)))
-
-def Us.sent_join(+key: U32, +s: S.Session, +a: N.GOut(), +b: N.GOut(), h: Up.N4.deleted(key, s, N.Out.acts(b))) -> Up.N4.deleted(key, s, N.Out.acts(N.Out.join(a, b))):
-  (%Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(a, b)), List.append(&2, N.Act, N.Out.acts(a), N.Out.acts(b)), PF.Fs.acts_join(a, b)) : Up.N4.deleted(key, s, _); PSm.Del.app_r(key, s, N.Out.acts(a), N.Out.acts(b), h))
-
-def Us.sent_rest(+k1: U32, +s1: S.Session, +seq: U32, +more: Tb.Table(S.Session), +skey: U32, +s: S.Session, +known: Bool, ih: @q:U32 -> Up.N4.deleted(skey, s, N.Out.acts(Up.N4.deletions(more, q)))) -> Up.N4.deleted(skey, s, N.Out.acts(Up.N4.delete_if(k1, s1, seq, q => Up.N4.deletions(more, q), known))):
-  match known:
-    case True{}:
-      +request = Up.N4.delete(S.Session.up_seid(s1), seq)
-      Us.sent_join(skey, s, (S.Both{S.Aside{S.Revar{k1, S.SVar{S.Session.up_seid(s1), seq, S.Deleting{S.Guard{0}, request}}}}, S.Aside{S.BumpSeq{1}}}, [N.Pfcp{S.Session.tag(s1), request}, N.TimerStart{None{}, k1, Up.N4.t1_ms()}]), Up.N4.deletions(more, U32.add(seq, 1)), ih(U32.add(seq, 1)))
-    case False{}:
-      Us.sent_join(skey, s, (S.Aside{S.DelSession{k1}}, []), Up.N4.deletions(more, seq), ih(seq))
-
-def Us.sent_if(+k1: U32, +s1: S.Session, +seq: U32, +more: Tb.Table(S.Session), +skey: U32, +s: S.Session, +b: Bool, +eb: {U32.is_eq(k1, skey) == b : Bool}, +kn: {S.Session.known(s) == True{} : Bool}, +lv: {S.SPhase.live(S.Session.phase(s)) == True{} : Bool}, +er: {Tb.Table.hit(S.Session, s1, Tb.Table.get(S.Session, skey, more), b) == Some{s} : Maybe<&2, S.Session>}, ih: @q:U32 -> {Tb.Table.get(S.Session, skey, more) == Some{s} : Maybe<&2, S.Session>} -> Up.N4.deleted(skey, s, N.Out.acts(Up.N4.deletions(more, q)))) -> Up.N4.deleted(skey, s, N.Out.acts(Up.N4.deletions((k1, s1) <> more, seq))):
-  match b:
-    case True{}:
-      %Equal.sym(S.Session, s1, s, P.Some.inj(S.Session, s1, s, er)) : Up.N4.deleted(skey, s, N.Out.acts(Up.N4.deletions((k1, _) <> more, seq)))
-      %Equal.sym(U32, k1, skey, P.U32.eq_of_is_eq(k1, skey, eb)) : Up.N4.deleted(skey, s, N.Out.acts(Up.N4.deletions((_, s) <> more, seq)))
-      Us.sent_head(skey, s, seq, more, kn, lv)
-    case False{}:
-      Us.sent_rest(k1, s1, seq, more, skey, s, S.Session.known(s1), +q => ih(q, er))
-
-def Us.sent(rows: Tb.Table(S.Session), +seq: U32, +skey: U32, +s: S.Session, +kn: {S.Session.known(s) == True{} : Bool}, +lv: {S.SPhase.live(S.Session.phase(s)) == True{} : Bool}, +er: {Tb.Table.get(S.Session, skey, rows) == Some{s} : Maybe<&2, S.Session>}) -> Up.N4.deleted(skey, s, N.Out.acts(Up.N4.deletions(rows, seq))):
-  match rows:
-    case Nil{}:
-      Empty.absurd(Up.N4.deleted(skey, s, N.Out.acts(Up.N4.deletions([], seq))), P.Refute.none_some(S.Session, s, er))
-    case (+k1, +s1) <> +more:
-      Us.sent_if(k1, s1, seq, more, skey, s, U32.is_eq(k1, skey), {==}, kn, lv, er, +q => +e => Us.sent(more, q, skey, s, kn, lv, e))
-
-# What is done beside the contexts and sessions
-# ---------------------------------------------
-def Us.idle(tx: S.Tx) -> Bool:
-  match tx:
-    case S.Keep{}:
-      True{}
-    case S.Aside{S.SetLink{link}}:
-      True{}
-    case S.Aside{S.BumpSeq{n}}:
-      True{}
-    case S.Both{a, b}:
-      Bool.and(Us.idle(a), Us.idle(b))
-    case _:
-      False{}
-
-def Us.idle_sessions(+tx: S.Tx, +x: S.State, +h: {Us.idle(tx) == True{} : Bool}) -> {S.State.sessions(S.Tx.apply(tx, x)) == S.State.sessions(x) : Tb.Table(S.Session)}:
-  match tx:
-    case S.Keep{}:
-      {==}
-    case S.Aside{S.SetLink{link}}:
-      match x:
-        case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          {==}
-    case S.Aside{S.BumpSeq{n}}:
-      match x:
-        case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          {==}
-    case S.Both{+a, +b}:
-      Equal.trans(Tb.Table(S.Session), S.State.sessions(S.Tx.apply(b, S.Tx.apply(a, x))), S.State.sessions(S.Tx.apply(a, x)), S.State.sessions(x), Us.idle_sessions(b, S.Tx.apply(a, x), P.Bool.and_true_r(Us.idle(a), Us.idle(b), h)), Us.idle_sessions(a, x, P.Bool.and_true_l(Us.idle(a), Us.idle(b), h)))
-    case S.Put{key, ue}:
-      Empty.absurd({S.State.sessions(S.Tx.apply(S.Put{key, ue}, x)) == S.State.sessions(x) : Tb.Table(S.Session)}, P.Refute.bool(h))
-    case S.Rephase{key, phase, +sent}:
-      Empty.absurd({S.State.sessions(S.Tx.apply(S.Rephase{key, phase, sent}, x)) == S.State.sessions(x) : Tb.Table(S.Session)}, P.Refute.bool(h))
-    case S.Owe{key, psi}:
-      Empty.absurd({S.State.sessions(S.Tx.apply(S.Owe{key, psi}, x)) == S.State.sessions(x) : Tb.Table(S.Session)}, P.Refute.bool(h))
-    case S.Del{key}:
-      Empty.absurd({S.State.sessions(S.Tx.apply(S.Del{key}, x)) == S.State.sessions(x) : Tb.Table(S.Session)}, P.Refute.bool(h))
-    case S.Aside{S.PutSession{key, s}}:
-      Empty.absurd({S.State.sessions(S.Tx.apply(S.Aside{S.PutSession{key, s}}, x)) == S.State.sessions(x) : Tb.Table(S.Session)}, P.Refute.bool(h))
-    case S.Aside{S.Revar{key, v}}:
-      Empty.absurd({S.State.sessions(S.Tx.apply(S.Aside{S.Revar{key, v}}, x)) == S.State.sessions(x) : Tb.Table(S.Session)}, P.Refute.bool(h))
-    case S.Aside{S.DelSession{key}}:
-      Empty.absurd({S.State.sessions(S.Tx.apply(S.Aside{S.DelSession{key}}, x)) == S.State.sessions(x) : Tb.Table(S.Session)}, P.Refute.bool(h))
-    case S.Aside{S.Subs{subs}}:
-      Empty.absurd({S.State.sessions(S.Tx.apply(S.Aside{S.Subs{subs}}, x)) == S.State.sessions(x) : Tb.Table(S.Session)}, P.Refute.bool(h))
-    case S.Aside{S.BumpUe{key}}:
-      Empty.absurd({S.State.sessions(S.Tx.apply(S.Aside{S.BumpUe{key}}, x)) == S.State.sessions(x) : Tb.Table(S.Session)}, P.Refute.bool(h))
-
-def Us.idle_ues(tx: S.Tx, +ues: Tb.Table(S.Ue), +h: {Us.idle(tx) == True{} : Bool}) -> {PT.Tk.ues(tx, ues) == ues : Tb.Table(S.Ue)}:
-  match tx:
-    case S.Keep{}:
-      {==}
-    case S.Both{+a, +b}:
-      Equal.trans(Tb.Table(S.Ue), PT.Tk.ues(b, PT.Tk.ues(a, ues)), PT.Tk.ues(a, ues), ues, Us.idle_ues(b, PT.Tk.ues(a, ues), P.Bool.and_true_r(Us.idle(a), Us.idle(b), h)), Us.idle_ues(a, ues, P.Bool.and_true_l(Us.idle(a), Us.idle(b), h)))
-    case S.Aside{x}:
-      {==}
-    case S.Put{key, ue}:
-      Empty.absurd({PT.Tk.ues(S.Put{key, ue}, ues) == ues : Tb.Table(S.Ue)}, P.Refute.bool(h))
-    case S.Rephase{key, phase, +sent}:
-      Empty.absurd({PT.Tk.ues(S.Rephase{key, phase, sent}, ues) == ues : Tb.Table(S.Ue)}, P.Refute.bool(h))
-    case S.Owe{key, psi}:
-      Empty.absurd({PT.Tk.ues(S.Owe{key, psi}, ues) == ues : Tb.Table(S.Ue)}, P.Refute.bool(h))
-    case S.Del{key}:
-      Empty.absurd({PT.Tk.ues(S.Del{key}, ues) == ues : Tb.Table(S.Ue)}, P.Refute.bool(h))
-
-def Us.forgotten_ues(rows: Tb.Table(S.Session), +ues: Tb.Table(S.Ue)) -> {PT.Tk.ues(N.Out.tx(Gsm.Gsm.forgotten(rows)), ues) == ues : Tb.Table(S.Ue)}:
-  match rows:
-    case Nil{}:
-      {==}
-    case (+key, +s) <> +more:
-      +o = Gsm.Gsm.forgotten(more)
-      +a : N.GOut() = (S.Aside{S.DelSession{key}}, [])
-      (%Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, o)), S.Both{S.Aside{S.DelSession{key}}, N.Out.tx(o)}, PW.Out.tx_join(a, o)) : {PT.Tk.ues(_, ues) == ues : Tb.Table(S.Ue)}; Us.forgotten_ues(more, ues))
-
-# The outcome that gives the sessions up, with nothing else done to a context
-# or a session and no NAS message around it.
-def Us.Whole(+st: S.State, +o: N.GOut()) -> Data:
-  Sigma<&2, &2, {S.Sessions.dying(S.State.sessions(S.Tx.apply(N.Out.tx(o), st))) == True{} : Bool}, _ => Sigma<&2, &2, {PT.Tk.ues(N.Out.tx(o), S.State.ues(st)) == PT.Tk.ues(N.Out.tx(Gsm.Gsm.lost_ues(st, S.State.ues(st))), S.State.ues(st)) : Tb.Table(S.Ue)}, _ => Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => Sigma<&2, &2, {N.Out.acts(o) == List.append(&2, N.Act, pre, List.append(&2, N.Act, N.Out.acts(Gsm.Gsm.lost_ues(st, S.State.ues(st))), post)) : List<&2, N.Act>}, _ => Sigma<&2, &2, {PF.Fs.amute(pre) == True{} : Bool}, _ => {PF.Fs.amute(post) == True{} : Bool}>>>>>>
-
-# What ends the sessions, then the UEs told.
-def Us.gone(+st: S.State, +f: N.GOut(), +hd: {S.Sessions.dying(S.State.sessions(S.Tx.apply(N.Out.tx(f), st))) == True{} : Bool}, +hu: {PT.Tk.ues(N.Out.tx(f), S.State.ues(st)) == S.State.ues(st) : Tb.Table(S.Ue)}, +hm: {PF.Fs.amute(N.Out.acts(f)) == True{} : Bool}) -> Us.Whole(st, N.Out.join(f, Gsm.Gsm.lost_ues(st, S.State.ues(st)))):
-  +l = Gsm.Gsm.lost_ues(st, S.State.ues(st))
-  +y = S.Tx.apply(N.Out.tx(f), st)
-  +et = Equal.sym(S.Tx, N.Out.tx(N.Out.join(f, l)), S.Both{N.Out.tx(f), N.Out.tx(l)}, PW.Out.tx_join(f, l))
-  +hq = P.Bool.and_true_r(PL.Lv.okf(st, l), PL.Lv.quiet(N.Out.tx(l)), PL.Lw.lost_ues(st, S.State.ues(st), P.Bool.excluded(S.Ues.unique(S.State.ues(st)))))
-  +xs = N.Out.acts(l)
-  ((%et : {S.Sessions.dying(S.State.sessions(S.Tx.apply(_, st))) == True{} : Bool}; (%Equal.sym(Tb.Table(S.Session), S.State.sessions(S.Tx.apply(N.Out.tx(l), y)), S.State.sessions(y), PL.Lv.quiet_sessions(N.Out.tx(l), y, hq)) : {S.Sessions.dying(_) == True{} : Bool}; hd)), ((%et : {PT.Tk.ues(_, S.State.ues(st)) == PT.Tk.ues(N.Out.tx(l), S.State.ues(st)) : Tb.Table(S.Ue)}; (%Equal.sym(Tb.Table(S.Ue), PT.Tk.ues(N.Out.tx(f), S.State.ues(st)), S.State.ues(st), hu) : {PT.Tk.ues(N.Out.tx(l), _) == PT.Tk.ues(N.Out.tx(l), S.State.ues(st)) : Tb.Table(S.Ue)}; {==})), (N.Out.acts(f), ([], ((%Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(f, l)), List.append(&2, N.Act, N.Out.acts(f), xs), PF.Fs.acts_join(f, l)) : {_ == List.append(&2, N.Act, N.Out.acts(f), List.append(&2, N.Act, xs, [])) : List<&2, N.Act>}; (%Equal.sym(List<&2, N.Act>, List.append(&2, N.Act, xs, []), xs, PL.Lv.app_nil(xs)) : {List.append(&2, N.Act, N.Out.acts(f), xs) == List.append(&2, N.Act, N.Out.acts(f), _) : List<&2, N.Act>}; {==})), (hm, {==}))))))
-
-def Us.lost(+st: S.State) -> Us.Whole(st, Gsm.Gsm.lost(st)):
-  +rows = Gsm.Gsm.living(st)
-  +f = Gsm.Gsm.forgotten(rows)
-  Us.gone(st, f, Us.forgotten(rows, st, Us.covers_living(S.State.sessions(st))), Us.forgotten_ues(rows, S.State.ues(st)), P.Bool.and_true_r(PF.Fs.tmute(N.Out.tx(f)), PF.Fs.amute(N.Out.acts(f)), PL.Lu.forgotten_mute(rows)))
-
-def Us.outlived(+st: S.State) -> Us.Whole(st, Gsm.Gsm.outlived(st)):
-  +rows = Gsm.Gsm.living(st)
-  +seq = U32.add(S.State.pfcp_seq(st), 1)
-  +f = Up.N4.deletions(rows, seq)
-  Us.gone(st, f, Us.deletions(rows, seq, st, Us.covers_living(S.State.sessions(st))), PT.Tk.ues_sx(N.Out.tx(f), S.State.ues(st), PW.Sx.deletions(rows, seq)), P.Bool.and_true_r(PF.Fs.tmute(N.Out.tx(f)), PF.Fs.amute(N.Out.acts(f)), PF.Fs.deletions_mute(rows, seq)))
-
-def Us.after(+st: S.State, +a: N.GOut(), +b: N.GOut(), w: Us.Whole(st, a), +hi: {Us.idle(N.Out.tx(b)) == True{} : Bool}, +hm: {PF.Fs.amute(N.Out.acts(b)) == True{} : Bool}) -> Us.Whole(st, N.Out.join(a, b)):
-  match a:
-    case (+ta, +aa):
-      match b:
-        case (+tb, +ab):
-          match w:
-            case (+hd, (+hu, (+pre, (+post, (+ea, (+hp, +hq)))))):
-              +xs = N.Out.acts(Gsm.Gsm.lost_ues(st, S.State.ues(st)))
-              +y = S.Tx.apply(ta, st)
-              +m = List.append(&2, N.Act, xs, post)
-              +z = List.append(&2, N.Act, xs, List.append(&2, N.Act, post, ab))
-              +ez = Equal.trans(List<&2, N.Act>, List.append(&2, N.Act, List.append(&2, N.Act, pre, m), ab), List.append(&2, N.Act, pre, List.append(&2, N.Act, m, ab)), List.append(&2, N.Act, pre, z), Equal.sym(List<&2, N.Act>, List.append(&2, N.Act, pre, List.append(&2, N.Act, m, ab)), List.append(&2, N.Act, List.append(&2, N.Act, pre, m), ab), PL.Lv.app_assoc(pre, m, ab)), (%PL.Lv.app_assoc(xs, post, ab) : {List.append(&2, N.Act, pre, _) == List.append(&2, N.Act, pre, z) : List<&2, N.Act>}; {==}))
-              ((%Equal.sym(Tb.Table(S.Session), S.State.sessions(S.Tx.apply(tb, y)), S.State.sessions(y), Us.idle_sessions(tb, y, hi)) : {S.Sessions.dying(_) == True{} : Bool}; hd), (Equal.trans(Tb.Table(S.Ue), PT.Tk.ues(tb, PT.Tk.ues(ta, S.State.ues(st))), PT.Tk.ues(ta, S.State.ues(st)), PT.Tk.ues(N.Out.tx(Gsm.Gsm.lost_ues(st, S.State.ues(st))), S.State.ues(st)), Us.idle_ues(tb, PT.Tk.ues(ta, S.State.ues(st)), hi), hu), (pre, (List.append(&2, N.Act, post, ab), ((%Equal.sym(List<&2, N.Act>, aa, List.append(&2, N.Act, pre, m), ea) : {List.append(&2, N.Act, _, ab) == List.append(&2, N.Act, pre, z) : List<&2, N.Act>}; ez), (hp, PF.Fs.amute_app(post, ab, hq, hm)))))))
-
-def Us.unkept(+st: S.State, +tx: S.Tx, +xs: List<&2, N.Act>, w: Us.Whole(st, (S.Both{tx, S.Keep{}}, xs))) -> Us.Whole(st, (tx, xs)):
-  match w:
-    case (hd, (hu, r)):
-      (hd, (hu, r))
-
-def Us.also(+st: S.State, +a: N.GOut(), +more: List<&2, N.Act>, w: Us.Whole(st, a), +hm: {PF.Fs.amute(more) == True{} : Bool}) -> Us.Whole(st, N.Out.also(a, more)):
-  match a:
-    case (+ta, +aa):
-      Us.unkept(st, ta, List.append(&2, N.Act, aa, more), Us.after(st, (ta, aa), (S.Keep{}, more), w, {==}, hm))
-
-# An answer sent first.
-def Us.before(+st: S.State, +x: N.Act, +a: N.GOut(), w: Us.Whole(st, a), +hm: {PF.Fs.amute([x]) == True{} : Bool}) -> Us.Whole(st, N.Out.join((S.Keep{}, [x]), a)):
-  match a:
-    case (+ta, +aa):
-      match w:
-        case (hd, (hu, (+pre, (+post, (+ea, (+hp, hq)))))):
-          +m = List.append(&2, N.Act, pre, List.append(&2, N.Act, N.Out.acts(Gsm.Gsm.lost_ues(st, S.State.ues(st))), post))
-          (hd, (hu, (x <> pre, (post, ((%Equal.sym(List<&2, N.Act>, aa, m, ea) : {x <> _ == x <> m : List<&2, N.Act>}; {==}), (PF.Fs.amute_app([x], pre, hm, hp), hq))))))
-
-def Us.asked(+st: S.State, +cfg: Maybe<&2, S.Cfg>) -> {Bool.and(Us.idle(N.Out.tx(Up.N4.asked(st, cfg))), PF.Fs.amute(N.Out.acts(Up.N4.asked(st, cfg)))) == True{} : Bool}:
-  match cfg:
+def Us.cancel_one(+k: U32, +g: Maybe<&2, S.Guard>) -> {Us.short(1n, N.Guard.cancel(k, g)) == True{} : Bool}:
+  match g:
     case None{}:
       {==}
-    case Some{c}:
+    case Some{x}:
       {==}
 
-def Us.restarted(+st: S.State) -> Us.Whole(st, Up.N4.restarted(st, u => Gsm.Gsm.lost(st))):
-  +s = Up.N4.start(st)
-  +h = Us.asked(st, S.State.config(st))
-  Us.also(st, N.Out.join(Gsm.Gsm.lost(st), s), [N.Note{F.Warn{}, "PFCP: the UPF restarted; its sessions are given up"}], Us.after(st, Gsm.Gsm.lost(st), s, Us.lost(st), P.Bool.and_true_l(Us.idle(N.Out.tx(s)), PF.Fs.amute(N.Out.acts(s)), h), P.Bool.and_true_r(Us.idle(N.Out.tx(s)), PF.Fs.amute(N.Out.acts(s)), h)), {==})
-
-# What a UE is told
-# -----------------
-def Us.ne(+k1: U32, +k: U32, +key: U32, +h: {U32.is_eq(key, k1) == True{} : Bool}, +ne: {U32.is_eq(k1, k) == False{} : Bool}) -> {U32.is_eq(k, key) == False{} : Bool}:
-  Equal.trans(Bool, U32.is_eq(k, key), U32.is_eq(key, k), False{}, P.U32.sym(k, key), (%Equal.sym(U32, key, k1, P.U32.eq_of_is_eq(key, k1, h)) : {U32.is_eq(_, k) == False{} : Bool}; ne))
-
-def Us.off(+k1: U32, +k: U32, tx: S.Tx, +u: S.Ue, +ues: Tb.Table(S.Ue), +h: {PL.Lu.mine(k1, tx) == True{} : Bool}, +ne: {U32.is_eq(k1, k) == False{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, ues) == Some{u} : Maybe<&2, S.Ue>}) -> {Tb.Table.get(S.Ue, k, PT.Tk.ues(tx, ues)) == Some{u} : Maybe<&2, S.Ue>}:
-  match tx:
-    case S.Keep{}:
-      eg
-    case S.Rephase{+key, +p, +sent}:
-      PT.Rephase.get(key, p, sent, k, u, ues, eg, Us.ne(k1, k, key, h, ne))
-    case S.Owe{+key, +psi}:
-      PT.Owe.get(key, psi, k, u, ues, eg, Us.ne(k1, k, key, h, ne))
-    case S.Both{+a, +b}:
-      Us.off(k1, k, b, u, PT.Tk.ues(a, ues), P.Bool.and_true_r(PL.Lu.mine(k1, a), PL.Lu.mine(k1, b), h), ne, Us.off(k1, k, a, u, ues, P.Bool.and_true_l(PL.Lu.mine(k1, a), PL.Lu.mine(k1, b), h), ne, eg))
-    case S.Put{key, ue}:
-      Empty.absurd({Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Put{key, ue}, ues)) == Some{u} : Maybe<&2, S.Ue>}, P.Refute.bool(h))
-    case S.Del{key}:
-      Empty.absurd({Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Del{key}, ues)) == Some{u} : Maybe<&2, S.Ue>}, P.Refute.bool(h))
-    case S.Aside{x}:
-      eg
-
-# The outcome of one context of st.
-def Us.one(+st: S.State, +k: U32) -> N.GOut():
-  Gsm.Gsm.lost_ue(k, S.Sessions.of_ue(k, S.State.sessions(st)), Tb.Table.get(S.Ue, k, S.State.ues(st)))
-
-def Us.one_own(+st: S.State, +k: U32) -> {PL.Lu.own(k, Us.one(st, k)) == True{} : Bool}:
-  P.Bool.and_true_r(PL.Lv.okf(st, Us.one(st, k)), PL.Lu.own(k, Us.one(st, k)), PL.Lw.lost_ue(st, k, S.Sessions.of_ue(k, S.State.sessions(st)), Tb.Table.get(S.Ue, k, S.State.ues(st)), {==}))
-
-def Us.clear_ne(+k: U32, +u: S.Ue, +k1: U32, +u1: S.Ue, +more: Tb.Table(S.Ue), +hc: {S.Ues.clear(k, u, (k1, u1) <> more) == True{} : Bool}) -> {U32.is_eq(k1, k) == False{} : Bool}:
-  +c = S.Row.conflicts(k, u, k1, u1)
-  P.Bool.or_false_l(U32.is_eq(k1, k), S.Ue.conflicts(u, u1), P.Bool.not_true(c, P.Bool.and_true_l(Bool.not(c), S.Ues.clear(k, u, more), hc)))
-
-# Rows under other keys leave the row under k as it is.
-def Us.rest(+st: S.State, rows: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +w: S.Ue, +x: Tb.Table(S.Ue), +hc: {S.Ues.clear(k, u, rows) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, x) == Some{w} : Maybe<&2, S.Ue>}) -> {Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Gsm.Gsm.lost_ues(st, rows)), x)) == Some{w} : Maybe<&2, S.Ue>}:
-  match rows:
-    case Nil{}:
-      eg
-    case (+k1, +u1) <> +more:
-      +a = Us.one(st, k1)
-      +b = Gsm.Gsm.lost_ues(st, more)
-      (%Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, b)), S.Both{N.Out.tx(a), N.Out.tx(b)}, PW.Out.tx_join(a, b)) : {Tb.Table.get(S.Ue, k, PT.Tk.ues(_, x)) == Some{w} : Maybe<&2, S.Ue>}; Us.rest(st, more, k, u, w, PT.Tk.ues(N.Out.tx(a), x), P.Bool.and_true_r(Bool.not(S.Row.conflicts(k, u, k1, u1)), S.Ues.clear(k, u, more), hc), Us.off(k1, k, N.Out.tx(a), w, x, PL.Lu.own_mine(k1, a, Us.one_own(st, k1)), Us.clear_ne(k, u, k1, u1, more, hc), eg)))
-
-# The row under k after the step, known from its own outcome: what holds of it
-# (D) wherever k holds u holds after the whole.
-def Us.Own(-D: S.Ue -> Data, +st: S.State, +k: U32, +u: S.Ue) -> Type:
-  @y:Tb.Table(S.Ue) -> {Tb.Table.get(S.Ue, k, y) == Some{u} : Maybe<&2, S.Ue>} -> Sigma<&2, &2, S.Ue, w => Sigma<&2, &2, {Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Us.one(st, k)), y)) == Some{w} : Maybe<&2, S.Ue>}, _ => D(w)>>
-
-def Us.End(-D: S.Ue -> Data, +k: U32, +ues: Tb.Table(S.Ue)) -> Data:
-  Sigma<&2, &2, S.Ue, w => Sigma<&2, &2, {Tb.Table.get(S.Ue, k, ues) == Some{w} : Maybe<&2, S.Ue>}, _ => D(w)>>
-
-def Us.past(-D: S.Ue -> Data, +st: S.State, +more: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +z: Tb.Table(S.Ue), +hc: {S.Ues.clear(k, u, more) == True{} : Bool}, e: Us.End(D, k, z)) -> Us.End(D, k, PT.Tk.ues(N.Out.tx(Gsm.Gsm.lost_ues(st, more)), z)):
-  match e:
-    case (+w, (+eg, d)):
-      (w, (Us.rest(st, more, k, u, w, z, hc, eg), d))
-
-def Us.row_if(-D: S.Ue -> Data, +st: S.State, +k: U32, +u: S.Ue, +k1: U32, +u1: S.Ue, +more: Tb.Table(S.Ue), +x: Tb.Table(S.Ue), +b: Bool, +eb: {U32.is_eq(k1, k) == b : Bool}, +hc: {S.Ues.clear(k1, u1, more) == True{} : Bool}, +er: {Tb.Table.hit(S.Ue, u1, Tb.Table.get(S.Ue, k, more), b) == Some{u} : Maybe<&2, S.Ue>}, +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, own: Us.Own(D, st, k, u), ih: {Tb.Table.get(S.Ue, k, more) == Some{u} : Maybe<&2, S.Ue>} -> {Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Us.one(st, k1)), x)) == Some{u} : Maybe<&2, S.Ue>} -> Us.Own(D, st, k, u) -> Us.End(D, k, PT.Tk.ues(N.Out.tx(Gsm.Gsm.lost_ues(st, more)), PT.Tk.ues(N.Out.tx(Us.one(st, k1)), x)))) -> Us.End(D, k, PT.Tk.ues(N.Out.tx(Gsm.Gsm.lost_ues(st, more)), PT.Tk.ues(N.Out.tx(Us.one(st, k1)), x))):
+def Us.row_one(+k: U32, +s: S.Session, +b: Bool) -> {Us.short(1n, N.Gone.row(k, s, b)) == True{} : Bool}:
   match b:
     case True{}:
-      +ek = Equal.sym(U32, k1, k, P.U32.eq_of_is_eq(k1, k, eb))
-      %ek : Us.End(D, k, PT.Tk.ues(N.Out.tx(Gsm.Gsm.lost_ues(st, more)), PT.Tk.ues(N.Out.tx(Us.one(st, _)), x)))
-      Us.past(D, st, more, k, u1, PT.Tk.ues(N.Out.tx(Us.one(st, k)), x), (%P.U32.eq_of_is_eq(k1, k, eb) : {S.Ues.clear(_, u1, more) == True{} : Bool}; hc), own(x, eg))
+      {==}
     case False{}:
-      ih(er, Us.off(k1, k, N.Out.tx(Us.one(st, k1)), u, x, PL.Lu.own_mine(k1, Us.one(st, k1), Us.one_own(st, k1)), eb, eg), own)
+      Us.cancel_one(k, S.SPhase.guard(S.Session.phase(s)))
 
-def Us.row(-D: S.Ue -> Data, +st: S.State, +rows: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +x: Tb.Table(S.Ue), +un: {S.Ues.unique(rows) == True{} : Bool}, +er: {Tb.Table.get(S.Ue, k, rows) == Some{u} : Maybe<&2, S.Ue>}, +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, own: Us.Own(D, st, k, u)) -> Us.End(D, k, PT.Tk.ues(N.Out.tx(Gsm.Gsm.lost_ues(st, rows)), x)):
-  match rows:
-    case Nil{}:
-      Empty.absurd(Us.End(D, k, PT.Tk.ues(N.Out.tx(Gsm.Gsm.lost_ues(st, [])), x)), P.Refute.none_some(S.Ue, u, er))
-    case (+k1, +u1) <> +more:
-      +a = Us.one(st, k1)
-      +b = Gsm.Gsm.lost_ues(st, more)
-      %Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, b)), S.Both{N.Out.tx(a), N.Out.tx(b)}, PW.Out.tx_join(a, b)) : Us.End(D, k, PT.Tk.ues(_, x))
-      Us.row_if(D, st, k, u, k1, u1, more, x, U32.is_eq(k1, k), {==}, P.Bool.and_true_l(S.Ues.clear(k1, u1, more), S.Ues.unique(more), un), er, eg, own, +e1 => +e2 => o => Us.row(D, st, more, k, u, PT.Tk.ues(N.Out.tx(a), x), P.Bool.and_true_r(S.Ues.clear(k1, u1, more), S.Ues.unique(more), un), e1, e2, o))
-
-def Us.mute_one(+st: S.State, +k: U32, +k1: U32, +ne: {U32.is_eq(k1, k) == False{} : Bool}) -> {N.Acts.nas(k, N.Out.acts(Us.one(st, k1))) == [] : List<&2, B.Bytes()>}:
-  PF.Fs.nas_off(k1, k, N.Out.acts(Us.one(st, k1)), PL.Lu.own_to(k1, Us.one(st, k1), Us.one_own(st, k1)), Equal.trans(Bool, U32.is_eq(k, k1), U32.is_eq(k1, k), False{}, P.U32.sym(k, k1), ne))
-
-# The actions of the row under k stand whole among the actions, with no NAS
-# message to k around them.
-def Us.silent(+st: S.State, rows: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +hc: {S.Ues.clear(k, u, rows) == True{} : Bool}) -> {N.Acts.nas(k, N.Out.acts(Gsm.Gsm.lost_ues(st, rows))) == [] : List<&2, B.Bytes()>}:
-  match rows:
+def Us.gone_none(xs: Tb.Table(S.Session), +o: N.GOut(), +st: S.State, +skey: U32, +w: S.Session, +hn: {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, +hc: {S.Sessions.clear(skey, w, xs) == True{} : Bool}, +hh: {Us.held(xs, S.State.sessions(st)) == True{} : Bool}) -> {N.Gone.cancels(xs, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))) == [] : List<&2, N.Act>}:
+  match xs:
     case Nil{}:
       {==}
-    case (+k1, +u1) <> +more:
-      +a = Us.one(st, k1)
-      +b = Gsm.Gsm.lost_ues(st, more)
-      (%Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(a, b)), List.append(&2, N.Act, N.Out.acts(a), N.Out.acts(b)), PF.Fs.acts_join(a, b)) : {N.Acts.nas(k, _) == [] : List<&2, B.Bytes()>}; PRb.Rb.nas_nil(k, N.Out.acts(a), N.Out.acts(b), Us.mute_one(st, k, k1, Us.clear_ne(k, u, k1, u1, more, hc)), Us.silent(st, more, k, u, P.Bool.and_true_r(Bool.not(S.Row.conflicts(k, u, k1, u1)), S.Ues.clear(k, u, more), hc))))
+    case (+k, +s) <> +more:
+      +after = S.State.sessions(S.Tx.apply(N.Out.tx(o), st))
+      +a = Bool.not(S.SRow.conflicts(skey, w, k, s))
+      +b = S.Sessions.clear(skey, w, more)
+      +c = Tb.Table.has(S.Session, k, S.State.sessions(st))
+      +d = Us.held(more, S.State.sessions(st))
+      +ne = P.Bool.or_false_l(U32.is_eq(k, skey), S.Session.conflicts(w, s), P.Bool.not_true(S.SRow.conflicts(skey, w, k, s), P.Bool.and_true_l(a, b, hc)))
+      +er = Us.row_kept(k, s, Tb.Table.has(S.Session, k, after), Us.kept(o, st, skey, k, hn, PL.Lv.u32_ne(skey, k, ne), P.Bool.and_true_l(c, d, hh)))
+      (%Equal.sym(List<&2, N.Act>, N.Gone.row(k, s, Tb.Table.has(S.Session, k, after)), [], er) : {List.append(&2, N.Act, _, N.Gone.cancels(more, after)) == [] : List<&2, N.Act>}; Us.gone_none(more, o, st, skey, w, hn, P.Bool.and_true_r(a, b, hc), P.Bool.and_true_r(c, d, hh)))
 
-def Us.block_if(+st: S.State, +k: U32, +u: S.Ue, +k1: U32, +u1: S.Ue, +more: Tb.Table(S.Ue), +b: Bool, +eb: {U32.is_eq(k1, k) == b : Bool}, +hc: {S.Ues.clear(k1, u1, more) == True{} : Bool}, +er: {Tb.Table.hit(S.Ue, u1, Tb.Table.get(S.Ue, k, more), b) == Some{u} : Maybe<&2, S.Ue>}, ih: {Tb.Table.get(S.Ue, k, more) == Some{u} : Maybe<&2, S.Ue>} -> PRb.Rb.Block(k, N.Out.acts(Gsm.Gsm.lost_ues(st, more)), N.Out.acts(Us.one(st, k)))) -> PRb.Rb.Block(k, List.append(&2, N.Act, N.Out.acts(Us.one(st, k1)), N.Out.acts(Gsm.Gsm.lost_ues(st, more))), N.Out.acts(Us.one(st, k))):
+def Us.one_row(+k: U32, +s: S.Session, +more: Tb.Table(S.Session), +o: N.GOut(), +st: S.State, +skey: U32, +hn: {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, +hc: {S.Sessions.clear(k, s, more) == True{} : Bool}, +hk: {Tb.Table.has(S.Session, k, S.State.sessions(st)) == True{} : Bool}, +hh: {Us.held(more, S.State.sessions(st)) == True{} : Bool}, +ih: {Us.short(1n, N.Gone.cancels(more, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))) == True{} : Bool}, +b: Bool, +eb: {U32.is_eq(skey, k) == b : Bool}) -> {Us.short(1n, N.Gone.cancels((k, s) <> more, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))) == True{} : Bool}:
   match b:
     case True{}:
-      +bs = N.Out.acts(Gsm.Gsm.lost_ues(st, more))
-      +ek = Equal.sym(U32, k1, k, P.U32.eq_of_is_eq(k1, k, eb))
-      %ek : PRb.Rb.Block(k, List.append(&2, N.Act, N.Out.acts(Us.one(st, _)), bs), N.Out.acts(Us.one(st, k)))
-      ([], (bs, ({==}, ({==}, Us.silent(st, more, k, u1, (%P.U32.eq_of_is_eq(k1, k, eb) : {S.Ues.clear(_, u1, more) == True{} : Bool}; hc))))))
+      +en = Us.gone_none(more, o, st, skey, s, hn, (%Equal.sym(U32, skey, k, P.U32.eq_of_is_eq(skey, k, eb)) : {S.Sessions.clear(_, s, more) == True{} : Bool}; hc), hh)
+      (%Equal.sym(List<&2, N.Act>, N.Gone.cancels(more, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))), [], en) : {Us.short(1n, List.append(&2, N.Act, N.Gone.row(k, s, Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))), _)) == True{} : Bool}; Us.short_app(1n, 0n, N.Gone.row(k, s, Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))), [], Us.row_one(k, s, Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))), {==}))
     case False{}:
-      PRb.Rb.block_l(k, N.Out.acts(Us.one(st, k1)), Us.mute_one(st, k, k1, eb), N.Out.acts(Gsm.Gsm.lost_ues(st, more)), N.Out.acts(Us.one(st, k)), ih(er))
+      (%Equal.sym(List<&2, N.Act>, N.Gone.row(k, s, Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))), [], Us.row_kept(k, s, Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))), Us.kept(o, st, skey, k, hn, eb, hk))) : {Us.short(1n, List.append(&2, N.Act, _, N.Gone.cancels(more, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))))) == True{} : Bool}; ih)
 
-def Us.block(+st: S.State, +rows: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +un: {S.Ues.unique(rows) == True{} : Bool}, +er: {Tb.Table.get(S.Ue, k, rows) == Some{u} : Maybe<&2, S.Ue>}) -> PRb.Rb.Block(k, N.Out.acts(Gsm.Gsm.lost_ues(st, rows)), N.Out.acts(Us.one(st, k))):
-  match rows:
+def Us.gone_one(xs: Tb.Table(S.Session), +o: N.GOut(), +st: S.State, +skey: U32, +hn: {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, +hu: {S.Sessions.unique(xs) == True{} : Bool}, +hh: {Us.held(xs, S.State.sessions(st)) == True{} : Bool}) -> {Us.short(1n, N.Gone.cancels(xs, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))) == True{} : Bool}:
+  match xs:
     case Nil{}:
-      Empty.absurd(PRb.Rb.Block(k, N.Out.acts(Gsm.Gsm.lost_ues(st, [])), N.Out.acts(Us.one(st, k))), P.Refute.none_some(S.Ue, u, er))
-    case (+k1, +u1) <> +more:
-      +a = Us.one(st, k1)
-      +b = Gsm.Gsm.lost_ues(st, more)
-      %Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(a, b)), List.append(&2, N.Act, N.Out.acts(a), N.Out.acts(b)), PF.Fs.acts_join(a, b)) : PRb.Rb.Block(k, _, N.Out.acts(Us.one(st, k)))
-      Us.block_if(st, k, u, k1, u1, more, U32.is_eq(k1, k), {==}, P.Bool.and_true_l(S.Ues.clear(k1, u1, more), S.Ues.unique(more), un), er, e2 => Us.block(st, more, k, u, P.Bool.and_true_r(S.Ues.clear(k1, u1, more), S.Ues.unique(more), un), e2))
+      {==}
+    case (+k, +s) <> +more:
+      +a = S.Sessions.clear(k, s, more)
+      +b = S.Sessions.unique(more)
+      +c = Tb.Table.has(S.Session, k, S.State.sessions(st))
+      +d = Us.held(more, S.State.sessions(st))
+      +hm = P.Bool.and_true_r(c, d, hh)
+      Us.one_row(k, s, more, o, st, skey, hn, P.Bool.and_true_l(a, b, hu), P.Bool.and_true_l(c, d, hh), hm, Us.gone_one(more, o, st, skey, hn, P.Bool.and_true_r(a, b, hu), hm), U32.is_eq(skey, k), {==})
 
-# The UE is told of a session among its rows, whatever the rows around it.
-def Us.release(+psi: U32, +p: S.SPhase, +h: {S.SPhase.created(p) == True{} : Bool}) -> {Gsm.Gsm.lost_tell(psi, p) == Gsm.Release{} : Gsm.Tell}:
+def Us.gone_few(+keeps: Bool, +o: N.GOut(), +st: S.State, +skey: U32, +hn: {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, +hu: {S.Sessions.unique(S.State.sessions(st)) == True{} : Bool}) -> {Us.short(1n, N.Gone.when(keeps, S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))) == True{} : Bool}:
+  match keeps:
+    case True{}:
+      {==}
+    case False{}:
+      Us.gone_one(S.State.sessions(st), o, st, skey, hn, hu, Us.held_self(S.State.sessions(st)))
+
+# What the turn does
+# ------------------
+def Us.past(+st: S.State, +skey: U32, +s: S.Session, +p: S.SPhase, +h: {S.SPhase.created(p) == True{} : Bool}) -> {Gsm.Gsm.lost(st, skey, s, p) == Gsm.Gsm.refused(st, skey, s) : N.GOut()}:
   match p:
-    case S.Creating{guard, pti, accept, request}:
-      Empty.absurd({Gsm.Gsm.lost_tell(psi, S.Creating{guard, pti, accept, request}) == Gsm.Release{} : Gsm.Tell}, P.Refute.bool(h))
+    case S.Creating{guard, +pti, +accept, +request}:
+      Empty.absurd({Gsm.Gsm.lost(st, skey, s, S.Creating{guard, pti, accept, request}) == Gsm.Gsm.refused(st, skey, s) : N.GOut()}, P.Refute.bool(h))
     case S.Setting{guard, pti}:
       {==}
     case S.Modifying{guard, request}:
       {==}
     case S.Repointing{guard, request}:
       {==}
-    case S.Deleting{guard, request}:
-      {==}
     case S.Active{}:
       {==}
-
-def Us.tells_if(+key: U32, +ue: S.Ue, +k1: U32, +s1: S.Session, +more: Tb.Table(S.Session), +c: Maybe<&2, Sec.Nas.Ctx>, +skey: U32, +s: S.Session, +ctx: Sec.Nas.Ctx, +b: Bool, kc: PSm.Dd.KeyIs(Sec.Nas.Ctx.keys(ctx), c), +er: {Tb.Table.hit(S.Session, s1, Tb.Table.get(S.Session, skey, more), b) == Some{s} : Maybe<&2, S.Session>}, +ep: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, ih: @c2:Maybe<&2, Sec.Nas.Ctx> -> PSm.Dd.KeyIs(Sec.Nas.Ctx.keys(ctx), c2) -> {Tb.Table.get(S.Session, skey, more) == Some{s} : Maybe<&2, S.Session>} -> PSm.Dd.ISpec(Gsm.Gsm.lost_tells(key, ue, more, c2), PSm.Released{ue, key, ctx, s})) -> PSm.Dd.ISpec(Gsm.Gsm.lost_tells(key, ue, (k1, s1) <> more, c), PSm.Released{ue, key, ctx, s}):
-  match b:
-    case True{}:
-      +psi = S.Session.psi(s)
-      +none : N.GOut() = (S.Keep{}, [])
-      %Equal.sym(S.Session, s1, s, P.Some.inj(S.Session, s1, s, er)) : PSm.Dd.ISpec(Gsm.Gsm.lost_tells(key, ue, (k1, _) <> more, c), PSm.Released{ue, key, ctx, s})
-      %Equal.sym(Gsm.Tell, Gsm.Gsm.lost_tell(psi, S.Session.phase(s)), Gsm.Release{}, Us.release(psi, S.Session.phase(s), ep)) : PSm.Dd.ISpec(Gsm.Gsm.then(Gsm.Gsm.tell(key, ue, psi, _, none, c), c2 => Gsm.Gsm.lost_tells(key, ue, more, c2)), PSm.Released{ue, key, ctx, s})
-      PSm.Dd.then_l(key, Gsm.Gsm.tell(key, ue, psi, Gsm.Release{}, none, c), c2 => Gsm.Gsm.lost_tells(key, ue, more, c2), PSm.Released{ue, key, ctx, s}, PSm.Dd.told_rel(key, ue, s, none, c, ctx, kc), +c2 => PF.Fs.lost_ii(key, ue, more, c2))
-    case False{}:
-      +psi = S.Session.psi(s1)
-      +t = Gsm.Gsm.lost_tell(psi, S.Session.phase(s1))
-      +none : N.GOut() = (S.Keep{}, [])
-      +r = Gsm.Gsm.tell(key, ue, psi, t, none, c)
-      PSm.Dd.then_rk(PSm.Tell{ctx}, r, c2 => Gsm.Gsm.lost_tells(key, ue, more, c2), PSm.Released{ue, key, ctx, s}, PSm.Dd.keep_if(PSm.Tell{ctx}, key, c, r, kc, PF.Fs.tell_ii(key, ue, psi, t, none, c, {==})), +c2 => k2 => ih(c2, k2, er))
-
-def Us.tells(+key: U32, +ue: S.Ue, rows: Tb.Table(S.Session), +c: Maybe<&2, Sec.Nas.Ctx>, +skey: U32, +s: S.Session, +ctx: Sec.Nas.Ctx, kc: PSm.Dd.KeyIs(Sec.Nas.Ctx.keys(ctx), c), +er: {Tb.Table.get(S.Session, skey, rows) == Some{s} : Maybe<&2, S.Session>}, +ep: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}) -> PSm.Dd.ISpec(Gsm.Gsm.lost_tells(key, ue, rows, c), PSm.Released{ue, key, ctx, s}):
-  match rows:
-    case Nil{}:
-      Empty.absurd(PSm.Dd.ISpec(Gsm.Gsm.lost_tells(key, ue, [], c), PSm.Released{ue, key, ctx, s}), P.Refute.none_some(S.Session, s, er))
-    case (+k1, +s1) <> +more:
-      Us.tells_if(key, ue, k1, s1, more, c, skey, s, ctx, U32.is_eq(k1, skey), kc, er, ep, +c2 => k2 => +e2 => Us.tells(key, ue, more, c2, skey, s, ctx, k2, e2, ep))
-
-def Us.told(+key: U32, +ue: S.Ue, +rows: Tb.Table(S.Session), +skey: U32, +s: S.Session, +ctx: Sec.Nas.Ctx, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}, +er: {Tb.Table.get(S.Session, skey, rows) == Some{s} : Maybe<&2, S.Session>}, +ep: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}) -> Gsm.Gsm.told_gnb(ue, key, ctx, s, N.Out.acts(Gsm.Gsm.under(key, ue, c => Gsm.Gsm.lost_tells(key, ue, rows, c)))):
-  PSm.Dd.told(key, ue, s, ctx, c => Gsm.Gsm.lost_tells(key, ue, rows, c), S.Phase.ctx(S.Ue.phase(ue)), ec, +c => kc => Us.tells(key, ue, rows, c, skey, s, ctx, kc, er, ep), +c => PF.Fs.lost_ii(key, ue, rows, c))
-
-# What the row's own actions tell, the step's do.
-def Us.nas_block(+k: U32, +xs: List<&2, N.Act>, +x: List<&2, N.Act>, +pre: List<&2, N.Act>, +post: List<&2, N.Act>, +e: {xs == List.append(&2, N.Act, pre, List.append(&2, N.Act, x, post)) : List<&2, N.Act>}, +hp: {N.Acts.nas(k, pre) == [] : List<&2, B.Bytes()>}, +hq: {N.Acts.nas(k, post) == [] : List<&2, B.Bytes()>}) -> {N.Acts.nas(k, xs) == N.Acts.nas(k, x) : List<&2, B.Bytes()>}:
-  +m = List.append(&2, N.Act, x, post)
-  +nx = N.Acts.nas(k, x)
-  %Equal.sym(List<&2, N.Act>, xs, List.append(&2, N.Act, pre, m), e) : {N.Acts.nas(k, _) == nx : List<&2, B.Bytes()>}
-  %Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, List.append(&2, N.Act, pre, m)), List.append(&2, B.Bytes(), N.Acts.nas(k, pre), N.Acts.nas(k, m)), PF.Fs.nas_app(k, pre, m)) : {_ == nx : List<&2, B.Bytes()>}
-  %Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, pre), [], hp) : {List.append(&2, B.Bytes(), _, N.Acts.nas(k, m)) == nx : List<&2, B.Bytes()>}
-  %Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, m), List.append(&2, B.Bytes(), nx, N.Acts.nas(k, post)), PF.Fs.nas_app(k, x, post)) : {_ == nx : List<&2, B.Bytes()>}
-  %Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, post), [], hq) : {List.append(&2, B.Bytes(), nx, _) == nx : List<&2, B.Bytes()>}
-  PF.Fs.app_nil(nx)
-
-def Us.block_sealed(+k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +s: S.Session, +xs: List<&2, N.Act>, +x: List<&2, N.Act>, b: PRb.Rb.Block(k, xs, x), h: Gsm.Gsm.told_sealed(ue, k, Sec.Nas.Ctx.keys(ctx), s, x)) -> Gsm.Gsm.told_gnb(ue, k, ctx, s, xs):
-  match b:
-    case (+pre, (+post, (+e, (hp, hq)))):
-      (%Equal.sym(List<&2, N.Act>, xs, List.append(&2, N.Act, pre, List.append(&2, N.Act, x, post)), e) : Gsm.Gsm.told_gnb(ue, k, ctx, s, _); Inl{PSm.Rt.app_r(ue, k, Sec.Nas.Ctx.keys(ctx), s, pre, List.append(&2, N.Act, x, post), PSm.Rt.app_l(ue, k, Sec.Nas.Ctx.keys(ctx), s, x, post, h))})
-
-# An action among the row's is among the step's.
-def Us.among(+a: N.Act, +xs: List<&2, N.Act>, +x: List<&2, N.Act>, +p: List<&2, N.Act>, +q: List<&2, N.Act>, +e: {xs == List.append(&2, N.Act, p, List.append(&2, N.Act, x, q)) : List<&2, N.Act>}, +r: List<&2, N.Act>, +t: List<&2, N.Act>, +ex: {x == List.append(&2, N.Act, r, a <> t) : List<&2, N.Act>}) -> {xs == List.append(&2, N.Act, List.append(&2, N.Act, p, r), a <> List.append(&2, N.Act, t, q)) : List<&2, N.Act>}:
-  +z : List<&2, N.Act> = a <> List.append(&2, N.Act, t, q)
-  %Equal.sym(List<&2, N.Act>, xs, List.append(&2, N.Act, p, List.append(&2, N.Act, x, q)), e) : {_ == List.append(&2, N.Act, List.append(&2, N.Act, p, r), z) : List<&2, N.Act>}
-  %Equal.sym(List<&2, N.Act>, x, List.append(&2, N.Act, r, a <> t), ex) : {List.append(&2, N.Act, p, List.append(&2, N.Act, _, q)) == List.append(&2, N.Act, List.append(&2, N.Act, p, r), z) : List<&2, N.Act>}
-  %PL.Lv.app_assoc(r, a <> t, q) : {List.append(&2, N.Act, p, _) == List.append(&2, N.Act, List.append(&2, N.Act, p, r), z) : List<&2, N.Act>}
-  PL.Lv.app_assoc(p, r, z)
-
-def Us.block_out(+k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +s: S.Session, +xs: List<&2, N.Act>, +x: List<&2, N.Act>, b: PRb.Rb.Block(k, xs, x), +c: Sec.Nas.Count, +er: {N.Fresh.run(N.Acts.nas(k, x), Sec.Nas.Ctx.keys(ctx), Sec.Nas.Ctx.dl(ctx)) == Some{c} : Maybe<&2, Sec.Nas.Count>}, +eo: {Sec.Nas.Count.room(c) == False{} : Bool}, +r: List<&2, N.Act>, +t: List<&2, N.Act>, +ex: {x == List.append(&2, N.Act, r, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), N.Ngap.nas_cause(G.CauseNas.unspecified())} <> t) : List<&2, N.Act>}) -> Gsm.Gsm.told_gnb(ue, k, ctx, s, xs):
-  match b:
-    case (+pre, (+post, (+e, (+hp, +hq)))):
-      +a : N.Act = N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), N.Ngap.nas_cause(G.CauseNas.unspecified())}
-      Inr{((c, ((%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, xs), N.Acts.nas(k, x), Us.nas_block(k, xs, x, pre, post, e, hp, hq)) : {N.Fresh.run(_, Sec.Nas.Ctx.keys(ctx), Sec.Nas.Ctx.dl(ctx)) == Some{c} : Maybe<&2, Sec.Nas.Count>}; er), eo)), (List.append(&2, N.Act, pre, r), (List.append(&2, N.Act, t, post), Us.among(a, xs, x, pre, post, e, r, t, ex))))}
-
-def Us.block_told(+k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +s: S.Session, +xs: List<&2, N.Act>, +x: List<&2, N.Act>, b: PRb.Rb.Block(k, xs, x), h: Gsm.Gsm.told_gnb(ue, k, ctx, s, x)) -> Gsm.Gsm.told_gnb(ue, k, ctx, s, xs):
-  match h:
-    case Inl{a}:
-      Us.block_sealed(k, ue, ctx, s, xs, x, b, a)
-    case Inr{((+c, (+er, +eo)), (+r, (+t, +ex)))}:
-      Us.block_out(k, ue, ctx, s, xs, x, b, c, er, eo, r, t, ex)
-
-# With no NAS context in force, its release is owed.
-def Us.owed_if(+key: U32, +ue: S.Ue, +k1: U32, +s1: S.Session, +more: Tb.Table(S.Session), +skey: U32, +s: S.Session, +b: Bool, +er: {Tb.Table.hit(S.Session, s1, Tb.Table.get(S.Session, skey, more), b) == Some{s} : Maybe<&2, S.Session>}, +ep: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, ih: {Tb.Table.get(S.Session, skey, more) == Some{s} : Maybe<&2, S.Session>} -> {PO.Ob.has(key, S.Session.psi(s), N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.lost_tells(key, ue, more, None{})))) == True{} : Bool}) -> {PO.Ob.has(key, S.Session.psi(s), N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.lost_tells(key, ue, (k1, s1) <> more, None{})))) == True{} : Bool}:
-  match b:
-    case True{}:
-      +psi = S.Session.psi(s)
-      +none : N.GOut() = (S.Keep{}, [])
-      %Equal.sym(S.Session, s1, s, P.Some.inj(S.Session, s1, s, er)) : {PO.Ob.has(key, psi, N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.lost_tells(key, ue, (k1, _) <> more, None{})))) == True{} : Bool}
-      %Equal.sym(Gsm.Tell, Gsm.Gsm.lost_tell(psi, S.Session.phase(s)), Gsm.Release{}, Us.release(psi, S.Session.phase(s), ep)) : {PO.Ob.has(key, psi, N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.then(Gsm.Gsm.tell(key, ue, psi, _, none, None{}), c2 => Gsm.Gsm.lost_tells(key, ue, more, c2))))) == True{} : Bool}
-      PO.Oh.then_l(Gsm.Gsm.tell(key, ue, psi, Gsm.Release{}, none, None{}), c2 => Gsm.Gsm.lost_tells(key, ue, more, c2), key, psi, P.Bool.or_l(Bool.and(U32.is_eq(key, key), U32.is_eq(psi, psi)), False{}, P.Bool.and_intro(U32.is_eq(key, key), U32.is_eq(psi, psi), P.U32.is_eq_refl(key), P.U32.is_eq_refl(psi))))
-    case False{}:
-      +psi = S.Session.psi(s1)
-      PO.Oh.then_none(Gsm.Gsm.tell(key, ue, psi, Gsm.Gsm.lost_tell(psi, S.Session.phase(s1)), (S.Keep{}, []), None{}), c2 => Gsm.Gsm.lost_tells(key, ue, more, c2), key, S.Session.psi(s), {==}, ih(er))
-
-def Us.owed(+key: U32, +ue: S.Ue, rows: Tb.Table(S.Session), +skey: U32, +s: S.Session, +er: {Tb.Table.get(S.Session, skey, rows) == Some{s} : Maybe<&2, S.Session>}, +ep: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}) -> {PO.Ob.has(key, S.Session.psi(s), N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.lost_tells(key, ue, rows, None{})))) == True{} : Bool}:
-  match rows:
-    case Nil{}:
-      Empty.absurd({PO.Ob.has(key, S.Session.psi(s), N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.lost_tells(key, ue, [], None{})))) == True{} : Bool}, P.Refute.none_some(S.Session, s, er))
-    case (+k1, +s1) <> +more:
-      Us.owed_if(key, ue, k1, s1, more, skey, s, U32.is_eq(k1, skey), er, ep, +e2 => Us.owed(key, ue, more, skey, s, e2, ep))
-
-def Us.mono(+key: U32, +ue: S.Ue, rows: Tb.Table(S.Session), +c: Maybe<&2, Sec.Nas.Ctx>) -> {PO.Ob.mono(N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.lost_tells(key, ue, rows, c)))) == True{} : Bool}:
-  match rows:
-    case Nil{}:
-      {==}
-    case (+k1, +s1) <> +more:
-      +psi = S.Session.psi(s1)
-      +t = Gsm.Gsm.lost_tell(psi, S.Session.phase(s1))
-      +none : N.GOut() = (S.Keep{}, [])
-      PW.It.then(o => {PO.Ob.mono(N.Out.tx(o)) == True{} : Bool}, PO.Om.join(), Gsm.Gsm.tell(key, ue, psi, t, none, c), c2 => Gsm.Gsm.lost_tells(key, ue, more, c2), PW.It.tell(o => {PO.Ob.mono(N.Out.tx(o)) == True{} : Bool}, PO.Om.join(), key, ue, psi, t, none, c, x => {==}, PO.Om.owed(key, psi, t), {==}), +c2 => Us.mono(key, ue, more, c2))
-
-def Us.held(+w: Maybe<&2, S.Ue>, +psi: U32, +h: {S.Ue.owes(w, psi) == True{} : Bool}) -> Sigma<&2, &2, S.Ue, v => Sigma<&2, &2, {w == Some{v} : Maybe<&2, S.Ue>}, _ => {S.Ue.owes(Some{v}, psi) == True{} : Bool}>>:
-  match w:
-    case None{}:
-      Empty.absurd(Sigma<&2, &2, S.Ue, v => Sigma<&2, &2, {None{} == Some{v} : Maybe<&2, S.Ue>}, _ => {S.Ue.owes(Some{v}, psi) == True{} : Bool}>>, P.Refute.bool(h))
-    case Some{+v}:
-      (v, ({==}, h))
-
-# The outcome of the context st has under k, which holds a session.
-def Us.rows_if(+key: U32, +ue: S.Ue, +rows: Tb.Table(S.Session), +skey: U32, +s: S.Session, +er: {Tb.Table.get(S.Session, skey, rows) == Some{s} : Maybe<&2, S.Session>}) -> {Gsm.Gsm.lost_ue(key, rows, Some{ue}) == Gsm.Gsm.lost_phase(key, ue, rows, S.Ue.phase(ue)) : N.GOut()}:
-  match rows:
-    case Nil{}:
-      Empty.absurd({Gsm.Gsm.lost_ue(key, [], Some{ue}) == Gsm.Gsm.lost_phase(key, ue, [], S.Ue.phase(ue)) : N.GOut()}, P.Refute.none_some(S.Session, s, er))
-    case r <> more:
+    case S.Deleting{guard, request}:
       {==}
 
-def Us.one_is(+st: S.State, +k: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +er: {Tb.Table.get(S.Session, skey, S.Sessions.of_ue(k, S.State.sessions(st))) == Some{s} : Maybe<&2, S.Session>}) -> {Us.one(st, k) == Gsm.Gsm.lost_phase(k, ue, S.Sessions.of_ue(k, S.State.sessions(st)), S.Ue.phase(ue)) : N.GOut()}:
-  +rows = S.Sessions.of_ue(k, S.State.sessions(st))
-  %Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.State.ues(st)), Some{ue}, eg) : {Gsm.Gsm.lost_ue(k, rows, _) == Gsm.Gsm.lost_phase(k, ue, rows, S.Ue.phase(ue)) : N.GOut()}
-  Us.rows_if(k, ue, rows, skey, s, er)
-
-def Us.settles(+key: U32, +ue: S.Ue, +rows: Tb.Table(S.Session), +p: S.Phase, +h: {Gsm.Gsm.settles(p) == True{} : Bool}) -> {Gsm.Gsm.lost_phase(key, ue, rows, p) == Gsm.Gsm.under(key, ue, c => Gsm.Gsm.lost_tells(key, ue, rows, c)) : N.GOut()}:
+def Us.dropped_in(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +p: S.Phase, +h: {Gsm.Gsm.settles(p) == True{} : Bool}) -> {Gsm.Gsm.refused_in(st, skey, s, ue, p) == Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)) : N.GOut()}:
   match p:
-    case S.Switching{ctx, nh, released}:
-      Empty.absurd({Gsm.Gsm.lost_phase(key, ue, rows, S.Switching{ctx, nh, released}) == Gsm.Gsm.under(key, ue, c => Gsm.Gsm.lost_tells(key, ue, rows, c)) : N.GOut()}, P.Refute.bool(h))
+    case S.Switching{+ctx, +nh, +released}:
+      Empty.absurd({Gsm.Gsm.refused_in(st, skey, s, ue, S.Switching{ctx, nh, released}) == Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)) : N.GOut()}, P.Refute.bool(h))
     case S.Created{}:
       {==}
     case S.Identifying{guard}:
       {==}
     case S.Authenticating{guard, av, resynced, supi}:
       {==}
-    case S.SecurityMode{guard, ctx, k_amf}:
+    case S.SecurityMode{guard, cx, k_amf}:
       {==}
-    case S.ContextSetup{guard, ctx, nh, response, complete}:
+    case S.ContextSetup{guard, cx, nh, response, complete}:
       {==}
-    case S.Registered{ctx, nh, released}:
+    case S.Registered{cx, nh, released}:
       {==}
-    case S.Renewing{guard, ctx, nh, step}:
+    case S.Handover{cx, nh, source, leg, owed}:
       {==}
-    case S.Handover{ctx, nh, source, leg, owed}:
+    case S.Renewing{guard, cx, nh, step}:
       {==}
     case S.Releasing{guard}:
       {==}
 
-# A context with none in force is in no Path Switch.
-def Us.unforced(+p: S.Phase, +h: {S.Phase.ctx(p) == None{} : Maybe<&2, Sec.Nas.Ctx>}) -> {Gsm.Gsm.settles(p) == True{} : Bool}:
+def Us.refuses_in(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +hc: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}) -> {Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)) == Gsm.Gsm.refused_in(st, skey, s, ue, S.Ue.phase(ue)) : N.GOut()}:
+  Equal.trans(N.GOut(), Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Gsm.Gsm.refused(st, skey, s), Gsm.Gsm.refused_in(st, skey, s, ue, S.Ue.phase(ue)), Us.past(st, skey, s, S.Session.phase(s), hc), (%Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), Some{ue}, eg) : {Gsm.Gsm.refused_of(st, skey, s, _) == Gsm.Gsm.refused_in(st, skey, s, ue, S.Ue.phase(ue)) : N.GOut()}; {==}))
+
+def Us.drops(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +hc: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hs: {Gsm.Gsm.settles(S.Ue.phase(ue)) == True{} : Bool}) -> {Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)) == Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)) : N.GOut()}:
+  Equal.trans(N.GOut(), Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Gsm.Gsm.refused_in(st, skey, s, ue, S.Ue.phase(ue)), Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)), Us.refuses_in(st, skey, s, ue, hc, eg), Us.dropped_in(st, skey, s, ue, S.Ue.phase(ue), hs))
+
+def Us.acts_also(+o: N.GOut(), +n: List<&2, N.Act>) -> {N.Out.acts(N.Out.also(o, n)) == List.append(&2, N.Act, N.Out.acts(o), n) : List<&2, N.Act>}:
+  match o:
+    case (tx, acts):
+      {==}
+
+def Us.turn_drop(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +hc: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hs: {Gsm.Gsm.settles(S.Ue.phase(ue)) == True{} : Bool}) -> {N.Out.acts(N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())) == List.append(&2, N.Act, N.Out.acts(Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st))), Up.N4.turn()) : List<&2, N.Act>}:
+  (%Equal.sym(N.GOut(), Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)), Us.drops(st, skey, s, ue, hc, eg, hs)) : {N.Out.acts(N.Out.also(_, Up.N4.turn())) == List.append(&2, N.Act, N.Out.acts(Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st))), Up.N4.turn()) : List<&2, N.Act>}; Us.acts_also(Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)), Up.N4.turn()))
+
+def Us.turn_tells(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +hc: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hs: {Gsm.Gsm.settles(S.Ue.phase(ue)) == True{} : Bool}, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}) -> Gsm.Gsm.tells_gnb(ue, ctx, s, K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())))):
+  PSm.Rel.told_at(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())), st, skey, s, S.State.pfcp_seq(st), N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()), ue, ctx, {==}, Up.N4.turn(), Us.turn_drop(st, skey, s, ue, hc, eg, hs))(eg, ec)
+
+def Us.no_switch(+p: S.Phase, +ec: {S.Phase.ctx(p) == None{} : Maybe<&2, Sec.Nas.Ctx>}) -> {Gsm.Gsm.settles(p) == True{} : Bool}:
   match p:
-    case S.Switching{ctx, nh, released}:
-      Empty.absurd({False{} == True{} : Bool}, P.Refute.none_some(Sec.Nas.Ctx, ctx, Equal.sym(Maybe<&2, Sec.Nas.Ctx>, Some{ctx}, None{}, h)))
+    case S.Switching{+cx, +nh, released}:
+      Empty.absurd({False{} == True{} : Bool}, P.Refute.none_some(Sec.Nas.Ctx, cx, Equal.sym(Maybe<&2, Sec.Nas.Ctx>, Some{cx}, None{}, ec)))
     case S.Created{}:
       {==}
     case S.Identifying{guard}:
       {==}
     case S.Authenticating{guard, av, resynced, supi}:
       {==}
-    case S.SecurityMode{guard, ctx, k_amf}:
+    case S.SecurityMode{guard, cx, k_amf}:
       {==}
-    case S.ContextSetup{guard, ctx, nh, response, complete}:
+    case S.ContextSetup{guard, cx, nh, response, complete}:
       {==}
-    case S.Registered{ctx, nh, released}:
+    case S.Registered{cx, nh, released}:
       {==}
-    case S.Renewing{guard, ctx, nh, step}:
+    case S.Handover{cx, nh, source, leg, owed}:
       {==}
-    case S.Handover{ctx, nh, source, leg, owed}:
+    case S.Renewing{guard, cx, nh, step}:
       {==}
     case S.Releasing{guard}:
       {==}
 
-# The step
-# --------
-def Us.state(+st: S.State, +o: N.GOut()) -> {K.Kernel.state(N.Step.of(st, o)) == S.Tx.apply(N.Out.tx(o), st) : S.State}:
-  match o:
-    case (tx, acts):
-      {==}
+def Us.turn_owes(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +hc: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == None{} : Maybe<&2, Sec.Nas.Ctx>}, +en: {S.Phase.nas(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}) -> {S.Ue.owes(Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))), S.Session.psi(s)) == True{} : Bool}:
+  PSm.Ex.owes(st, Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()), None{}, Up.N4.turn(), PSm.Ex.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()), S.Session.ue(s), S.Session.psi(s), (%Equal.sym(N.GOut(), Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)), Us.drops(st, skey, s, ue, hc, eg, Us.no_switch(S.Ue.phase(ue), ec))) : {S.Ue.owes(Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(N.Step.of(st, _)))), S.Session.psi(s)) == True{} : Bool}; POw.Ob.drop(st, skey, s, S.State.pfcp_seq(st), ue, ctx, eg, ec, en)))
 
-def Us.around(+k: U32, +xs: List<&2, N.Act>, +x: List<&2, N.Act>, +pre: List<&2, N.Act>, +post: List<&2, N.Act>, +e: {xs == List.append(&2, N.Act, pre, List.append(&2, N.Act, x, post)) : List<&2, N.Act>}, +hp: {PF.Fs.amute(pre) == True{} : Bool}, +hq: {PF.Fs.amute(post) == True{} : Bool}, +y: List<&2, N.Act>, b: PRb.Rb.Block(k, x, y)) -> PRb.Rb.Block(k, xs, y):
-  %Equal.sym(List<&2, N.Act>, xs, List.append(&2, N.Act, pre, List.append(&2, N.Act, x, post)), e) : PRb.Rb.Block(k, _, y)
-  PRb.Rb.block_l(k, pre, PF.Fs.amute_nas(k, pre, hp), List.append(&2, N.Act, x, post), y, PRb.Rb.block_r(k, x, y, b, post, PF.Fs.amute_nas(k, post, hq)))
+def Us.sealed(+ue: S.Ue, +s: S.Session, +keys: Sec.Nas.Keys, +dl: Sec.Nas.Count, +ul: Maybe<&2, Sec.Nas.Count>, +pti: U32, +hr: {Sec.Nas.Count.room(dl) == True{} : Bool}) -> {Gsm.Gsm.told(S.Session.ue(s), ue, Sec.Ctx{keys, dl, ul}, S.Session.psi(s), Gsm.Reply{Gsm.Gsm.reject(S.Session.psi(s), pti, 38)}) == (Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))), [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}]) : N.Told()}:
+  (%Equal.sym(Bool, Sec.Nas.Count.room(dl), True{}, hr) : {N.Out.seal_if(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)), m => N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), m}, _) == (Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))), [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}]) : N.Told()}; {==})
 
-def Us.step_block(+st: S.State, +o: N.GOut(), w: Us.Whole(st, o), +k: U32, +u: S.Ue, +un: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}) -> PRb.Rb.Block(k, K.Kernel.actions(N.Step.of(st, o)), N.Out.acts(Us.one(st, k))):
-  match w:
-    case (hd, (hu, (+pre, (+post, (+ea, (+hp, +hq)))))):
-      +g = N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(o)), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))
-      %Equal.sym(List<&2, N.Act>, N.Step.acts(N.Step.of(st, o)), List.append(&2, N.Act, N.Out.acts(o), g), PRb.Rb.step_acts(st, o)) : PRb.Rb.Block(k, _, N.Out.acts(Us.one(st, k)))
-      PRb.Rb.block_r(k, N.Out.acts(o), N.Out.acts(Us.one(st, k)), Us.around(k, N.Out.acts(o), N.Out.acts(Gsm.Gsm.lost_ues(st, S.State.ues(st))), pre, post, ea, hp, hq, N.Out.acts(Us.one(st, k)), Us.block(st, S.State.ues(st), k, u, un, eg)), g, PF.Fs.amute_nas(k, g, PF.Fs.gone_mute(S.Tx.keeps_sessions(N.Out.tx(o)), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))))
+def Us.lost_sealed(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +keys: Sec.Nas.Keys, +dl: Sec.Nas.Count, +ul: Maybe<&2, Sec.Nas.Count>, +guard: S.Guard, +pti: U32, +accept: Sm.Sm, +request: B.Bytes(), +ep: {S.Session.phase(s) == S.Creating{guard, pti, accept, request} : S.SPhase}, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == Some{Sec.Ctx{keys, dl, ul}} : Maybe<&2, Sec.Nas.Ctx>}, +hr: {Sec.Nas.Count.room(dl) == True{} : Bool}) -> {Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)) == Gsm.Gsm.settled(S.Session.ue(s), ue, Gsm.Gsm.told_then((Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))), [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}]), Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)))) : N.GOut()}:
+  (%Equal.sym(S.SPhase, S.Session.phase(s), S.Creating{guard, pti, accept, request}, ep) : {Gsm.Gsm.lost(st, skey, s, _) == Gsm.Gsm.settled(S.Session.ue(s), ue, Gsm.Gsm.told_then((Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))), [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}]), Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)))) : N.GOut()}; (%Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), Some{ue}, eg) : {Gsm.Gsm.give_up_ue(skey, s, Gsm.Reply{Gsm.Gsm.reject(S.Session.psi(s), pti, 38)}, S.State.pfcp_seq(st), _) == Gsm.Gsm.settled(S.Session.ue(s), ue, Gsm.Gsm.told_then((Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))), [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}]), Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)))) : N.GOut()}; (%Equal.sym(Maybe<&2, Sec.Nas.Ctx>, S.Phase.ctx(S.Ue.phase(ue)), Some{Sec.Ctx{keys, dl, ul}}, ec) : {Gsm.Gsm.under_ctx(S.Session.ue(s), ue, c => Gsm.Gsm.give_up_in(S.Session.ue(s), ue, skey, s, Gsm.Reply{Gsm.Gsm.reject(S.Session.psi(s), pti, 38)}, S.State.pfcp_seq(st), c), _) == Gsm.Gsm.settled(S.Session.ue(s), ue, Gsm.Gsm.told_then((Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))), [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}]), Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)))) : N.GOut()}; (%Equal.sym(N.Told(), Gsm.Gsm.told(S.Session.ue(s), ue, Sec.Ctx{keys, dl, ul}, S.Session.psi(s), Gsm.Reply{Gsm.Gsm.reject(S.Session.psi(s), pti, 38)}), (Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))), [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}]), Us.sealed(ue, s, keys, dl, ul, pti, hr)) : {Gsm.Gsm.settled(S.Session.ue(s), ue, Gsm.Gsm.told_then(_, Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)))) == Gsm.Gsm.settled(S.Session.ue(s), ue, Gsm.Gsm.told_then((Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))), [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}]), Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)))) : N.GOut()}; {==}))))
 
-def Us.step_end(-D: S.Ue -> Data, +st: S.State, +o: N.GOut(), w: Us.Whole(st, o), +k: U32, +u: S.Ue, +un: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, own: Us.Own(D, st, k, u)) -> Us.End(D, k, S.State.ues(K.Kernel.state(N.Step.of(st, o)))):
-  match w:
-    case (hd, (+hu, r)):
-      %Equal.sym(Tb.Table(S.Ue), S.State.ues(K.Kernel.state(N.Step.of(st, o))), PT.Tk.ues(N.Out.tx(o), S.State.ues(st)), PT.Tk.render(st, o)) : Us.End(D, k, _)
-      %Equal.sym(Tb.Table(S.Ue), PT.Tk.ues(N.Out.tx(o), S.State.ues(st)), PT.Tk.ues(N.Out.tx(Gsm.Gsm.lost_ues(st, S.State.ues(st))), S.State.ues(st)), hu) : Us.End(D, k, _)
-      Us.row(D, st, S.State.ues(st), k, u, S.State.ues(st), un, eg, eg, own)
+def Us.turn_rejects(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +keys: Sec.Nas.Keys, +dl: Sec.Nas.Count, +ul: Maybe<&2, Sec.Nas.Count>, +guard: S.Guard, +pti: U32, +accept: Sm.Sm, +request: B.Bytes(), +ep: {S.Session.phase(s) == S.Creating{guard, pti, accept, request} : S.SPhase}, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == Some{Sec.Ctx{keys, dl, ul}} : Maybe<&2, Sec.Nas.Ctx>}, +hr: {Sec.Nas.Count.room(dl) == True{} : Bool}) -> Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))) == List.append(&2, N.Act, pre, N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))} <> post) : List<&2, N.Act>}>>:
+  +r : N.Told() = (Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))), [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}])
+  +t : List<&2, N.Act> = N.TimerStart{None{}, 0, 2} <> N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), st)))
+  +l = N.Out.left_acts(S.Session.ue(s), ue, N.Out.room(Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38))))))
+  +post = List.append(&2, N.Act, N.Out.acts(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st))), t)
+  +e1 = Us.turn_acts(st, skey, s)
+  +e2 = Equal.cong(N.GOut(), List<&2, N.Act>, o => List.append(&2, N.Act, N.Out.acts(o), N.TimerStart{None{}, 0, 2} <> N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), st)))), Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Gsm.Gsm.settled(S.Session.ue(s), ue, Gsm.Gsm.told_then((Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))), [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}]), Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)))), Us.lost_sealed(st, skey, s, ue, keys, dl, ul, guard, pti, accept, request, ep, eg, ec, hr))
+  +e3 = PSm.Rel.tells_r(ue, Sec.Ctx{keys, dl, ul}, s, r, Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), t)
+  +e4 = Us.app1(l, N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}, post)
+  (l, (post, Equal.trans(List<&2, N.Act>, K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))), List.append(&2, N.Act, N.Out.acts(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), t), List.append(&2, N.Act, l, N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))} <> post), e1, Equal.trans(List<&2, N.Act>, List.append(&2, N.Act, N.Out.acts(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), t), List.append(&2, N.Act, N.Out.acts(Gsm.Gsm.settled(S.Session.ue(s), ue, Gsm.Gsm.told_then((Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))), [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}]), Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st))))), t), List.append(&2, N.Act, l, N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))} <> post), e2, Equal.trans(List<&2, N.Act>, List.append(&2, N.Act, N.Out.acts(Gsm.Gsm.settled(S.Session.ue(s), ue, Gsm.Gsm.told_then((Sec.Nas.Protected.ctx(Sec.Nas.protect(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))), [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}]), Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st))))), t), List.append(&2, N.Act, List.append(&2, N.Act, l, [N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))}]), post), List.append(&2, N.Act, l, N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))} <> post), e3, e4)))))
 
-def Us.step_dying(+st: S.State, +o: N.GOut(), w: Us.Whole(st, o)) -> {S.Sessions.dying(S.State.sessions(K.Kernel.state(N.Step.of(st, o)))) == True{} : Bool}:
-  match w:
-    case (+hd, r):
-      (%Equal.sym(S.State, K.Kernel.state(N.Step.of(st, o)), S.Tx.apply(N.Out.tx(o), st), Us.state(st, o)) : {S.Sessions.dying(S.State.sessions(_)) == True{} : Bool}; hd)
+def Us.switch_is(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +hc: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ew: {S.Ue.phase(ue) == S.Switching{ctx, nh, released} : S.Phase}, +w: Bool, +hw: {Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st)) == w : Bool}) -> {Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)) == N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_next(st, S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)), w)) : N.GOut()}:
+  Equal.trans(N.GOut(), Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Gsm.Gsm.refused_in(st, skey, s, ue, S.Ue.phase(ue)), N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_next(st, S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)), w)), Us.refuses_in(st, skey, s, ue, hc, eg), (%Equal.sym(S.Phase, S.Ue.phase(ue), S.Switching{ctx, nh, released}, ew) : {Gsm.Gsm.refused_in(st, skey, s, ue, _) == N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_next(st, S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)), w)) : N.GOut()}; (%Equal.sym(Bool, Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st)), w, hw) : {N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_next(st, S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)), _)) == N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_next(st, S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)), w)) : N.GOut()}; {==})))
 
-def Us.end_owes(+k: U32, +ues: Tb.Table(S.Ue), +psi: U32, e: Sigma<&2, &2, S.Ue, w => Sigma<&2, &2, {Tb.Table.get(S.Ue, k, ues) == Some{w} : Maybe<&2, S.Ue>}, _ => {S.Ue.owes(Some{w}, psi) == True{} : Bool}>>) -> {S.Ue.owes(Tb.Table.get(S.Ue, k, ues), psi) == True{} : Bool}:
-  match e:
-    case (+w, (+eg, +h)):
-      (%Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, ues), Some{w}, eg) : {S.Ue.owes(_, psi) == True{} : Bool}; h)
-
-def Us.end_is(+k: U32, +ues: Tb.Table(S.Ue), +v: S.Ue, e: Sigma<&2, &2, S.Ue, w => Sigma<&2, &2, {Tb.Table.get(S.Ue, k, ues) == Some{w} : Maybe<&2, S.Ue>}, _ => {w == v : S.Ue}>>) -> {Tb.Table.get(S.Ue, k, ues) == Some{v} : Maybe<&2, S.Ue>}:
-  match e:
-    case (+w, (+eg, +h)):
-      (%h : {Tb.Table.get(S.Ue, k, ues) == Some{_} : Maybe<&2, S.Ue>}; eg)
-
-def Us.told_step(+st: S.State, +o: N.GOut(), w: Us.Whole(st, o), +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +skey: U32, +s: S.Session, +un: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +er: {Tb.Table.get(S.Session, skey, S.Sessions.of_ue(k, S.State.sessions(st))) == Some{s} : Maybe<&2, S.Session>}, +ep: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}, +et: {Gsm.Gsm.settles(S.Ue.phase(ue)) == True{} : Bool}) -> Gsm.Gsm.told_gnb(ue, k, ctx, s, K.Kernel.actions(N.Step.of(st, o))):
-  +rows = S.Sessions.of_ue(k, S.State.sessions(st))
-  +f = Gsm.Gsm.under(k, ue, c => Gsm.Gsm.lost_tells(k, ue, rows, c))
-  +e1 = Equal.trans(N.GOut(), Us.one(st, k), Gsm.Gsm.lost_phase(k, ue, rows, S.Ue.phase(ue)), f, Us.one_is(st, k, ue, skey, s, eg, er), Us.settles(k, ue, rows, S.Ue.phase(ue), et))
-  Us.block_told(k, ue, ctx, s, K.Kernel.actions(N.Step.of(st, o)), N.Out.acts(Us.one(st, k)), Us.step_block(st, o, w, k, ue, un, eg), (%Equal.sym(N.GOut(), Us.one(st, k), f, e1) : Gsm.Gsm.told_gnb(ue, k, ctx, s, N.Out.acts(_)); Us.told(k, ue, rows, skey, s, ctx, ec, er, ep)))
-
-def Us.owed_own(+st: S.State, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +skey: U32, +s: S.Session, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +er: {Tb.Table.get(S.Session, skey, S.Sessions.of_ue(k, S.State.sessions(st))) == Some{s} : Maybe<&2, S.Session>}, +ep: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == None{} : Maybe<&2, Sec.Nas.Ctx>}, +en: {S.Phase.nas(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}, +y: Tb.Table(S.Ue), +ey: {Tb.Table.get(S.Ue, k, y) == Some{ue} : Maybe<&2, S.Ue>}) -> Us.End(w => {S.Ue.owes(Some{w}, S.Session.psi(s)) == True{} : Bool}, k, PT.Tk.ues(N.Out.tx(Us.one(st, k)), y)):
-  +rows = S.Sessions.of_ue(k, S.State.sessions(st))
-  +psi = S.Session.psi(s)
-  +f = Gsm.Gsm.Item.out(Gsm.Gsm.lost_tells(k, ue, rows, None{}))
-  +g = Gsm.Gsm.under(k, ue, c => Gsm.Gsm.lost_tells(k, ue, rows, c))
-  +eu : {g == f : N.GOut()} = (%Equal.sym(Maybe<&2, Sec.Nas.Ctx>, S.Phase.ctx(S.Ue.phase(ue)), None{}, ec) : {Gsm.Gsm.under_ctx(k, ue, c => Gsm.Gsm.lost_tells(k, ue, rows, c), _) == f : N.GOut()}; {==})
-  +e1 = Equal.trans(N.GOut(), Us.one(st, k), Gsm.Gsm.lost_phase(k, ue, rows, S.Ue.phase(ue)), g, Us.one_is(st, k, ue, skey, s, eg, er), Us.settles(k, ue, rows, S.Ue.phase(ue), Us.unforced(S.Ue.phase(ue), ec)))
-  +e = Equal.trans(N.GOut(), Us.one(st, k), g, f, e1, eu)
-  %Equal.sym(N.GOut(), Us.one(st, k), f, e) : Us.End(w => {S.Ue.owes(Some{w}, psi) == True{} : Bool}, k, PT.Tk.ues(N.Out.tx(_), y))
-  +due : {PO.Ob.due(Tb.Table.get(S.Ue, k, y)) == True{} : Bool} = (%Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, y), Some{ue}, ey) : {PO.Ob.due(_) == True{} : Bool}; (%eg : {PO.Ob.due(_) == True{} : Bool}; PO.Ob.due_of(st, k, ue, ctx, eg, ec, en)))
-  Us.held(Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(f), y)), psi, PO.Ob.read(k, psi, N.Out.tx(f), y, Us.mono(k, ue, rows, None{}), Us.owed(k, ue, rows, skey, s, er, ep), due))
-
-def Us.switch_is(+st: S.State, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +skey: U32, +s: S.Session, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +er: {Tb.Table.get(S.Session, skey, S.Sessions.of_ue(k, S.State.sessions(st))) == Some{s} : Maybe<&2, S.Session>}, +ep: {S.Ue.phase(ue) == S.Switching{ctx, nh, released} : S.Phase}) -> {Us.one(st, k) == Gsm.Gsm.switch_failed(k, ue, List.append(&2, U32, released, Gsm.Gsm.psis(S.Sessions.of_ue(k, S.State.sessions(st))))) : N.GOut()}:
-  +rows = S.Sessions.of_ue(k, S.State.sessions(st))
-  +f = Gsm.Gsm.switch_failed(k, ue, List.append(&2, U32, released, Gsm.Gsm.psis(rows)))
-  Equal.trans(N.GOut(), Us.one(st, k), Gsm.Gsm.lost_phase(k, ue, rows, S.Ue.phase(ue)), f, Us.one_is(st, k, ue, skey, s, eg, er), (%Equal.sym(S.Phase, S.Ue.phase(ue), S.Switching{ctx, nh, released}, ep) : {Gsm.Gsm.lost_phase(k, ue, rows, _) == f : N.GOut()}; {==}))
-
-def Us.switch_own(+st: S.State, +k: U32, +ue: S.Ue, +f: N.GOut(), +q: S.Phase, +e: {Us.one(st, k) == f : N.GOut()}, +ef: {N.Out.tx(f) == S.Rephase{k, q, None{}} : S.Tx}, +y: Tb.Table(S.Ue), +ey: {Tb.Table.get(S.Ue, k, y) == Some{ue} : Maybe<&2, S.Ue>}) -> Us.End(w => {w == S.Ue.with_phase(ue, q) : S.Ue}, k, PT.Tk.ues(N.Out.tx(Us.one(st, k)), y)):
-  %Equal.sym(N.GOut(), Us.one(st, k), f, e) : Us.End(w => {w == S.Ue.with_phase(ue, q) : S.Ue}, k, PT.Tk.ues(N.Out.tx(_), y))
-  %Equal.sym(S.Tx, N.Out.tx(f), S.Rephase{k, q, None{}}, ef) : Us.End(w => {w == S.Ue.with_phase(ue, q) : S.Ue}, k, PT.Tk.ues(_, y))
-  (S.Ue.with_phase(ue, q), (PT.Rephase.self(k, q, None{}, ue, y, ey), {==}))
-
-def Us.switch_acts(+k: U32, +xs: List<&2, N.Act>, +x: List<&2, N.Act>, +a: N.Act, +c: N.Act, +t: List<&2, N.Act>, b: PRb.Rb.Block(k, xs, x), +ex: {x == a <> c <> t : List<&2, N.Act>}) -> Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {xs == List.append(&2, N.Act, pre, a <> c <> post) : List<&2, N.Act>}>>:
-  match b:
-    case (+pre, (+post, (+e, r))):
-      (pre, (List.append(&2, N.Act, t, post), (%Equal.sym(List<&2, N.Act>, xs, List.append(&2, N.Act, pre, List.append(&2, N.Act, x, post)), e) : {_ == List.append(&2, N.Act, pre, a <> c <> List.append(&2, N.Act, t, post)) : List<&2, N.Act>}; (%Equal.sym(List<&2, N.Act>, x, a <> c <> t, ex) : {List.append(&2, N.Act, pre, List.append(&2, N.Act, _, post)) == List.append(&2, N.Act, pre, a <> c <> List.append(&2, N.Act, t, post)) : List<&2, N.Act>}; {==}))))
-
-# What the message is
-# -------------------
-def Us.read(+st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}) -> {N.Step.of(st, Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1))) == K.Kernel.step(st, F.PfcpData{len, bytes}, entropy) : N.Step()}:
-  (%Equal.sym(B.Read(Pf.Msg), Pf.Msg.read(bytes), Done{(msg, rest)}, em) : {N.Step.of(st, Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1))) == N.Step.of(st, Gsm.Gsm.pfcp_msg(st, _)) : N.Step()}; {==})
-
-def Us.request(+st: S.State, +msg: Pf.Msg, +ek: {Pf.Msg.kind(msg) == 1 : U32}) -> {Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)) == Up.N4.heartbeat_answer(st, u => Gsm.Gsm.lost(st), msg) : N.GOut()}:
-  (%Equal.sym(U32, Pf.Msg.kind(msg), 1, ek) : {Gsm.Gsm.pfcp_k1(st, msg, _, U32.is_eq(_, 1)) == Up.N4.heartbeat_answer(st, u => Gsm.Gsm.lost(st), msg) : N.GOut()}; {==})
-
-def Us.response(+st: S.State, +msg: Pf.Msg, +ek: {Pf.Msg.kind(msg) == 2 : U32}) -> {Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)) == Up.N4.alive_for(st, u => Gsm.Gsm.lost(st), S.N4.link(S.State.n4(st)), msg) : N.GOut()}:
-  (%Equal.sym(U32, Pf.Msg.kind(msg), 2, ek) : {Gsm.Gsm.pfcp_k1(st, msg, _, U32.is_eq(_, 1)) == Up.N4.alive_for(st, u => Gsm.Gsm.lost(st), S.N4.link(S.State.n4(st)), msg) : N.GOut()}; {==})
-
-def Us.setup(+st: S.State, +msg: Pf.Msg, +ek: {Pf.Msg.kind(msg) == 6 : U32}) -> {Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)) == Up.N4.assoc_for(st, u => Gsm.Gsm.outlived(st), S.N4.link(S.State.n4(st)), msg) : N.GOut()}:
-  (%Equal.sym(U32, Pf.Msg.kind(msg), 6, ek) : {Gsm.Gsm.pfcp_k1(st, msg, _, U32.is_eq(_, 1)) == Up.N4.assoc_for(st, u => Gsm.Gsm.outlived(st), S.N4.link(S.State.n4(st)), msg) : N.GOut()}; {==})
-
-def Us.is_gt(+c: Cmp, +h: {Cmp.is_gt(c) == True{} : Bool}) -> {c == GT{} : Cmp}:
-  match c:
-    case GT{}:
-      {==}
-    case EQ{}:
-      Empty.absurd({EQ{} == GT{} : Cmp}, P.Refute.bool(h))
-    case LT{}:
-      Empty.absurd({LT{} == GT{} : Cmp}, P.Refute.bool(h))
-
-def Us.newer(+known: Maybe<&2, U32>, +stamp: Maybe<&2, U32>, +h: {Up.N4.newer(known, stamp) == True{} : Bool}) -> {Up.N4.against(known, stamp) == GT{} : Cmp}:
-  match known stamp:
-    case Some{+k} Some{+s}:
-      Us.is_gt(U32.cmp(s, k), h)
-    case None{} Some{s}:
-      Empty.absurd({EQ{} == GT{} : Cmp}, P.Refute.bool(h))
-    case Some{k} None{}:
-      Empty.absurd({LT{} == GT{} : Cmp}, P.Refute.bool(h))
-    case None{} None{}:
-      Empty.absurd({LT{} == GT{} : Cmp}, P.Refute.bool(h))
-
-# The outcome that gives the sessions up, by the message: the answer to a
-# Heartbeat Request first, if any, then the restart; or the association set up.
-type Us.Case is Data:
-  Asked{}
-  Answered{}
-  SetUp{}
-
-def Us.out(+st: S.State, +msg: Pf.Msg, c: Us.Case) -> N.GOut():
-  match c:
-    case Asked{}:
-      N.Out.join(Up.N4.answer(st, Pf.Msg.seq(msg)), Up.N4.restarted(st, u => Gsm.Gsm.lost(st)))
-    case Answered{}:
-      Up.N4.restarted(st, u => Gsm.Gsm.lost(st))
-    case SetUp{}:
-      N.Out.join(Gsm.Gsm.outlived(st), N.Out.also(Up.N4.beat(st, None{}), [N.Note{F.Info{}, "PFCP: association with the UPF up"}]))
-
-def Us.six(+msg: Pf.Msg, c: Us.Case) -> Data:
-  match c:
-    case SetUp{}:
-      {Pf.Msg.kind(msg) == 6 : U32}
-    case _:
-      {U32.is_eq(Pf.Msg.kind(msg), 6) == False{} : Bool}
-
-def Us.whole(+st: S.State, +msg: Pf.Msg, +c: Us.Case) -> Us.Whole(st, Us.out(st, msg, c)):
-  match c:
-    case Asked{}:
-      Us.before(st, N.Pfcp{None{}, Up.N4.heartbeat(Pf.Type.heartbeat_response(), S.N4.recovery(S.State.n4(st)), Pf.Msg.seq(msg))}, Up.N4.restarted(st, u => Gsm.Gsm.lost(st)), Us.restarted(st), {==})
-    case Answered{}:
-      Us.restarted(st)
-    case SetUp{}:
-      Us.after(st, Gsm.Gsm.outlived(st), N.Out.also(Up.N4.beat(st, None{}), [N.Note{F.Info{}, "PFCP: association with the UPF up"}]), Us.outlived(st), {==}, {==})
-
-def Us.Is(+st: S.State, +msg: Pf.Msg) -> Data:
-  Sigma<&2, &2, Us.Case, c => Sigma<&2, &2, {Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)) == Us.out(st, msg, c) : N.GOut()}, _ => Us.six(msg, c)>>
-
-def Us.kind_of(+msg: Pf.Msg, +n: U32, +ek: {Pf.Msg.kind(msg) == n : U32}, +e: {U32.is_eq(n, 6) == False{} : Bool}) -> {U32.is_eq(Pf.Msg.kind(msg), 6) == False{} : Bool}:
-  (%Equal.sym(U32, Pf.Msg.kind(msg), n, ek) : {U32.is_eq(_, 6) == False{} : Bool}; e)
-
-def Us.asks(+st: S.State, +msg: Pf.Msg, +known: Maybe<&2, U32>, +ek: {Pf.Msg.kind(msg) == 1 : U32}, +el: {Up.Link.stamp(S.N4.link(S.State.n4(st))) == known : Maybe<&2, U32>}, +h: {Up.N4.newer(known, Up.N4.stamp(msg)) == True{} : Bool}) -> Us.Is(st, msg):
-  +T = Us.out(st, msg, Asked{})
-  +e : {Up.N4.heartbeat_answer(st, u => Gsm.Gsm.lost(st), msg) == T : N.GOut()} = (%Equal.sym(Maybe<&2, U32>, Up.Link.stamp(S.N4.link(S.State.n4(st))), known, el) : {Up.N4.asked_as(st, u => Gsm.Gsm.lost(st), Pf.Msg.seq(msg), Up.N4.against(_, Up.N4.stamp(msg))) == T : N.GOut()}; (%Equal.sym(Cmp, Up.N4.against(known, Up.N4.stamp(msg)), GT{}, Us.newer(known, Up.N4.stamp(msg), h)) : {Up.N4.asked_as(st, u => Gsm.Gsm.lost(st), Pf.Msg.seq(msg), _) == T : N.GOut()}; {==}))
-  (Asked{}, (Equal.trans(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.heartbeat_answer(st, u => Gsm.Gsm.lost(st), msg), T, Us.request(st, msg, ek), e), Us.kind_of(msg, 1, ek, {==})))
-
-def Us.answers(+st: S.State, +msg: Pf.Msg, +known: Maybe<&2, U32>, +request: B.Bytes(), +seq: U32, +resent: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, seq, resent} : S.Link}, +ek: {Pf.Msg.kind(msg) == 2 : U32}, +es: {U32.is_eq(seq, Pf.Msg.seq(msg)) == True{} : Bool}, +h: {Up.N4.newer(known, Up.N4.stamp(msg)) == True{} : Bool}) -> Us.Is(st, msg):
-  +T = Us.out(st, msg, Answered{})
-  +e : {Up.N4.alive_for(st, u => Gsm.Gsm.lost(st), S.N4.link(S.State.n4(st)), msg) == T : N.GOut()} = (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Heartbeat{known}, request, seq, resent}, el) : {Up.N4.alive_for(st, u => Gsm.Gsm.lost(st), _, msg) == T : N.GOut()}; (%Equal.sym(Bool, U32.is_eq(seq, Pf.Msg.seq(msg)), True{}, es) : {Up.N4.alive_seq(st, u => Gsm.Gsm.lost(st), known, Up.N4.stamp(msg), _) == T : N.GOut()}; (%Equal.sym(Cmp, Up.N4.against(known, Up.N4.stamp(msg)), GT{}, Us.newer(known, Up.N4.stamp(msg), h)) : {Up.N4.alive_as(st, u => Gsm.Gsm.lost(st), Up.N4.stamp(msg), _) == T : N.GOut()}; {==})))
-  (Answered{}, (Equal.trans(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.alive_for(st, u => Gsm.Gsm.lost(st), S.N4.link(S.State.n4(st)), msg), T, Us.response(st, msg, ek), e), Us.kind_of(msg, 2, ek, {==})))
-
-def Us.sets_up(+st: S.State, +msg: Pf.Msg, +request: B.Bytes(), +seq: U32, +resent: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Setup{}, request, seq, resent} : S.Link}, +ek: {Pf.Msg.kind(msg) == 6 : U32}, +es: {U32.is_eq(seq, Pf.Msg.seq(msg)) == True{} : Bool}, +ea: {Up.N4.accepted(Up.N4.cause(msg)) == True{} : Bool}) -> Us.Is(st, msg):
-  +T = Us.out(st, msg, SetUp{})
-  +e : {Up.N4.assoc_for(st, u => Gsm.Gsm.outlived(st), S.N4.link(S.State.n4(st)), msg) == T : N.GOut()} = (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Setup{}, request, seq, resent}, el) : {Up.N4.assoc_for(st, u => Gsm.Gsm.outlived(st), _, msg) == T : N.GOut()}; (%Equal.sym(Bool, U32.is_eq(seq, Pf.Msg.seq(msg)), True{}, es) : {Up.N4.assoc_seq(st, u => Gsm.Gsm.outlived(st), msg, _) == T : N.GOut()}; (%Equal.sym(Bool, Up.N4.accepted(Up.N4.cause(msg)), True{}, ea) : {Up.N4.assoc_answer(st, u => Gsm.Gsm.outlived(st), _) == T : N.GOut()}; {==})))
-  (SetUp{}, (Equal.trans(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.assoc_for(st, u => Gsm.Gsm.outlived(st), S.N4.link(S.State.n4(st)), msg), T, Us.setup(st, msg, ek), e), ek))
-
-def Us.beat_is(+st: S.State, +msg: Pf.Msg, +known: Maybe<&2, U32>, +request: B.Bytes(), +seq: U32, +resent: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, seq, resent} : S.Link}, +h: {Up.N4.newer(known, Up.N4.stamp(msg)) == True{} : Bool}, +a: Bool, +ea: {U32.is_eq(Pf.Msg.kind(msg), 1) == a : Bool}, +hk: {Bool.or(a, Bool.and(U32.is_eq(Pf.Msg.kind(msg), 2), U32.is_eq(seq, Pf.Msg.seq(msg)))) == True{} : Bool}) -> Us.Is(st, msg):
-  match a:
-    case True{}:
-      Us.asks(st, msg, known, P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 1, ea), (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Heartbeat{known}, request, seq, resent}, el) : {Up.Link.stamp(_) == known : Maybe<&2, U32>}; {==}), h)
-    case False{}:
-      +k2 = U32.is_eq(Pf.Msg.kind(msg), 2)
-      +sq = U32.is_eq(seq, Pf.Msg.seq(msg))
-      Us.answers(st, msg, known, request, seq, resent, el, P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 2, P.Bool.and_true_l(k2, sq, hk)), P.Bool.and_true_r(k2, sq, hk), h)
-
-def Us.is(+st: S.State, +msg: Pf.Msg, +l: S.Link, +el: {S.N4.link(S.State.n4(st)) == l : S.Link}, +h: {Up.N4.ends(l, msg) == True{} : Bool}) -> Us.Is(st, msg):
-  match l:
-    case S.Idle{}:
-      Empty.absurd(Us.Is(st, msg), P.Refute.bool(h))
-    case S.Waiting{S.Setup{}, +request, +seq, +resent}:
-      +k6 = U32.is_eq(Pf.Msg.kind(msg), 6)
-      +sq = U32.is_eq(seq, Pf.Msg.seq(msg))
-      +ok = Up.N4.accepted(Up.N4.cause(msg))
-      +r = P.Bool.and_true_r(k6, Bool.and(sq, ok), h)
-      Us.sets_up(st, msg, request, seq, resent, el, P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 6, P.Bool.and_true_l(k6, Bool.and(sq, ok), h)), P.Bool.and_true_l(sq, ok, r), P.Bool.and_true_r(sq, ok, r))
-    case S.Waiting{S.Heartbeat{+known}, +request, +seq, +resent}:
-      +nw = Up.N4.newer(known, Up.N4.stamp(msg))
-      +ks = Bool.or(U32.is_eq(Pf.Msg.kind(msg), 1), Bool.and(U32.is_eq(Pf.Msg.kind(msg), 2), U32.is_eq(seq, Pf.Msg.seq(msg))))
-      Us.beat_is(st, msg, known, request, seq, resent, el, P.Bool.and_true_l(nw, ks, h), U32.is_eq(Pf.Msg.kind(msg), 1), {==}, P.Bool.and_true_r(nw, ks, h))
-    case S.Paused{}:
-      Empty.absurd(Us.Is(st, msg), P.Refute.bool(h))
-    case S.Up{+known}:
-      +nw = Up.N4.newer(known, Up.N4.stamp(msg))
-      +k1 = U32.is_eq(Pf.Msg.kind(msg), 1)
-      Us.asks(st, msg, known, P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 1, P.Bool.and_true_r(nw, k1, h)), (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Up{known}, el) : {Up.Link.stamp(_) == known : Maybe<&2, U32>}; {==}), P.Bool.and_true_l(nw, k1, h))
-
-# The association asked for again
-# -------------------------------
-def Us.acts_also(+o: N.GOut(), +m: List<&2, N.Act>) -> {N.Out.acts(N.Out.also(o, m)) == List.append(&2, N.Act, N.Out.acts(o), m) : List<&2, N.Act>}:
-  match o:
-    case (tx, acts):
-      {==}
-
-def Us.start_sends(+st: S.State, +cfg: S.Cfg, +ec: {S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>}) -> {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), N.Out.acts(Up.N4.start(st))) == True{} : Bool}:
-  +r = Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st))
-  %Equal.sym(Maybe<&2, S.Cfg>, S.State.config(st), Some{cfg}, ec) : {N.Acts.sends(r, N.Out.acts(Up.N4.asked(st, _))) == True{} : Bool}
-  P.Bool.or_l(B.bytes_eq(r, r), False{}, P.Bytes.eq_refl(r))
-
-def Us.restart_sends(+st: S.State, +cfg: S.Cfg, +ec: {S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>}) -> {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), N.Out.acts(Up.N4.restarted(st, u => Gsm.Gsm.lost(st)))) == True{} : Bool}:
-  +r = Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st))
-  +l = Gsm.Gsm.lost(st)
-  +s = Up.N4.start(st)
-  +n : List<&2, N.Act> = [N.Note{F.Warn{}, "PFCP: the UPF restarted; its sessions are given up"}]
-  %Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.also(N.Out.join(l, s), n)), List.append(&2, N.Act, N.Out.acts(N.Out.join(l, s)), n), Us.acts_also(N.Out.join(l, s), n)) : {N.Acts.sends(r, _) == True{} : Bool}
-  %Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(l, s)), List.append(&2, N.Act, N.Out.acts(l), N.Out.acts(s)), PF.Fs.acts_join(l, s)) : {N.Acts.sends(r, List.append(&2, N.Act, _, n)) == True{} : Bool}
-  PL.Lv.sends_l(r, List.append(&2, N.Act, N.Out.acts(l), N.Out.acts(s)), n, PL.Lv.sends_r(r, N.Out.acts(l), N.Out.acts(s), Us.start_sends(st, cfg, ec)))
-
-def Us.out_sends(+st: S.State, +msg: Pf.Msg, +c: Us.Case, +cfg: S.Cfg, +ec: {S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>}, +e6: {U32.is_eq(Pf.Msg.kind(msg), 6) == False{} : Bool}, +hk: Us.six(msg, c)) -> {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), N.Out.acts(Us.out(st, msg, c))) == True{} : Bool}:
-  match c:
-    case Asked{}:
-      +r = Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st))
-      +a = Up.N4.answer(st, Pf.Msg.seq(msg))
-      +b = Up.N4.restarted(st, u => Gsm.Gsm.lost(st))
-      (%Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(a, b)), List.append(&2, N.Act, N.Out.acts(a), N.Out.acts(b)), PF.Fs.acts_join(a, b)) : {N.Acts.sends(r, _) == True{} : Bool}; PL.Lv.sends_r(r, N.Out.acts(a), N.Out.acts(b), Us.restart_sends(st, cfg, ec)))
-    case Answered{}:
-      Us.restart_sends(st, cfg, ec)
-    case SetUp{}:
-      +r = Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st))
-      Empty.absurd({N.Acts.sends(r, N.Out.acts(Us.out(st, msg, SetUp{}))) == True{} : Bool}, P.Refute.bool(Equal.sym(Bool, True{}, False{}, (%hk : {U32.is_eq(_, 6) == False{} : Bool}; e6))))
-
-def Us.step_sends(+st: S.State, +o: N.GOut(), +r: B.Bytes(), +h: {N.Acts.sends(r, N.Out.acts(o)) == True{} : Bool}) -> {N.Acts.sends(r, K.Kernel.actions(N.Step.of(st, o))) == True{} : Bool}:
-  +g = N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(o)), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))
-  (%Equal.sym(List<&2, N.Act>, N.Step.acts(N.Step.of(st, o)), List.append(&2, N.Act, N.Out.acts(o), g), PRb.Rb.step_acts(st, o)) : {N.Acts.sends(r, _) == True{} : Bool}; PL.Lv.sends_l(r, N.Out.acts(o), g, h))
-
-# The laws
-# --------
-def Us.Law(+st: S.State, +msg: Pf.Msg, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +skey: U32, +s: S.Session, +cfg: S.Cfg, +o: N.Step()) -> Type:
-  {S.Sessions.dying(S.State.sessions(K.Kernel.state(o))) == True{} : Bool}
-  & (({S.Ues.unique(S.State.ues(st)) == True{} : Bool} -> {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>} -> {Tb.Table.get(S.Session, skey, S.State.sessions(st)) == Some{s} : Maybe<&2, S.Session>} -> {S.Maybe.same_u32(S.Session.tag(s), Some{k}) == True{} : Bool} -> {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}
-    -> ({S.Phase.ctx(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>} -> {Gsm.Gsm.settles(S.Ue.phase(ue)) == True{} : Bool} -> Gsm.Gsm.told_gnb(ue, k, ctx, s, K.Kernel.actions(o)))
-    & ({S.Phase.ctx(S.Ue.phase(ue)) == None{} : Maybe<&2, Sec.Nas.Ctx>} -> {S.Phase.nas(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>} -> {S.Ue.owes(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o))), S.Session.psi(s)) == True{} : Bool})
-    & ({S.Ue.phase(ue) == S.Switching{ctx, nh, released} : S.Phase} -> {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o))) == Some{S.Ue.with_phase(ue, S.Releasing{S.Guard{0}})} : Maybe<&2, S.Ue>} & Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {K.Kernel.actions(o) == List.append(&2, N.Act, pre, N.SwitchFail{S.Ue.assoc(ue), S.Ue.stream(ue), Some{k}, N.Ngap.big(k), S.Ue.ran_id(ue), List.append(&2, U32, released, Gsm.Gsm.psis(S.Sessions.of_ue(k, S.State.sessions(st)))), N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())} <> N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())} <> post) : List<&2, N.Act>}>>))
-  & ({S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>} -> {U32.is_eq(Pf.Msg.kind(msg), 6) == False{} : Bool} -> {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), K.Kernel.actions(o)) == True{} : Bool})
-  & ({Pf.Msg.kind(msg) == 6 : U32} -> {Tb.Table.get(S.Session, skey, S.State.sessions(st)) == Some{s} : Maybe<&2, S.Session>} -> {S.SPhase.live(S.Session.phase(s)) == True{} : Bool} -> {S.Session.known(s) == True{} : Bool} -> Up.N4.deleted(skey, s, K.Kernel.actions(o))))
-
-def Us.in_rows(+st: S.State, +k: U32, +skey: U32, +s: S.Session, +es: {Tb.Table.get(S.Session, skey, S.State.sessions(st)) == Some{s} : Maybe<&2, S.Session>}, +et: {S.Maybe.same_u32(S.Session.tag(s), Some{k}) == True{} : Bool}) -> {Tb.Table.get(S.Session, skey, S.Sessions.of_ue(k, S.State.sessions(st))) == Some{s} : Maybe<&2, S.Session>}:
-  PSm.Hd.get_sift(S.SOf{k}, S.State.sessions(st), skey, s, es, et)
-
-def Us.joined_l(+skey: U32, +s: S.Session, +a: N.GOut(), +b: N.GOut(), h: Up.N4.deleted(skey, s, N.Out.acts(a))) -> Up.N4.deleted(skey, s, N.Out.acts(N.Out.join(a, b))):
-  (%Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(a, b)), List.append(&2, N.Act, N.Out.acts(a), N.Out.acts(b)), PF.Fs.acts_join(a, b)) : Up.N4.deleted(skey, s, _); PSm.Del.app_l(skey, s, N.Out.acts(a), N.Out.acts(b), h))
-
-def Us.out_deletes(+st: S.State, +msg: Pf.Msg, +c: Us.Case, +skey: U32, +s: S.Session, +ek: {Pf.Msg.kind(msg) == 6 : U32}, +hk: Us.six(msg, c), +es: {Tb.Table.get(S.Session, skey, S.State.sessions(st)) == Some{s} : Maybe<&2, S.Session>}, +lv: {S.SPhase.live(S.Session.phase(s)) == True{} : Bool}, +kn: {S.Session.known(s) == True{} : Bool}) -> Up.N4.deleted(skey, s, N.Out.acts(Us.out(st, msg, c))):
-  match c:
-    case SetUp{}:
-      +rows = Gsm.Gsm.living(st)
-      +d = Up.N4.deletions(rows, U32.add(S.State.pfcp_seq(st), 1))
-      Us.joined_l(skey, s, Gsm.Gsm.outlived(st), N.Out.also(Up.N4.beat(st, None{}), [N.Note{F.Info{}, "PFCP: association with the UPF up"}]), Us.joined_l(skey, s, d, Gsm.Gsm.lost_ues(st, S.State.ues(st)), Us.sent(rows, U32.add(S.State.pfcp_seq(st), 1), skey, s, kn, lv, PSm.Hd.get_sift(S.SLiving{}, S.State.sessions(st), skey, s, es, lv))))
-    case Asked{}:
-      Empty.absurd(Up.N4.deleted(skey, s, N.Out.acts(Us.out(st, msg, Asked{}))), P.Refute.true_false((%ek : {U32.is_eq(_, 6) == False{} : Bool}; hk)))
-    case Answered{}:
-      Empty.absurd(Up.N4.deleted(skey, s, N.Out.acts(Us.out(st, msg, Answered{}))), P.Refute.true_false((%ek : {U32.is_eq(_, 6) == False{} : Bool}; hk)))
-
-def Us.step_deletes(+st: S.State, +msg: Pf.Msg, +c: Us.Case, +skey: U32, +s: S.Session, +ek: {Pf.Msg.kind(msg) == 6 : U32}, +hk: Us.six(msg, c), +es: {Tb.Table.get(S.Session, skey, S.State.sessions(st)) == Some{s} : Maybe<&2, S.Session>}, +lv: {S.SPhase.live(S.Session.phase(s)) == True{} : Bool}, +kn: {S.Session.known(s) == True{} : Bool}) -> Up.N4.deleted(skey, s, K.Kernel.actions(N.Step.of(st, Us.out(st, msg, c)))):
-  +o = Us.out(st, msg, c)
-  +g = N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(o)), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))
-  (%Equal.sym(List<&2, N.Act>, N.Step.acts(N.Step.of(st, o)), List.append(&2, N.Act, N.Out.acts(o), g), PRb.Rb.step_acts(st, o)) : Up.N4.deleted(skey, s, _); PSm.Del.app_l(skey, s, N.Out.acts(o), g, Us.out_deletes(st, msg, c, skey, s, ek, hk, es, lv, kn)))
-
-def Us.law(+st: S.State, +msg: Pf.Msg, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +skey: U32, +s: S.Session, +cfg: S.Cfg, +c: Us.Case, +hk: Us.six(msg, c)) -> Us.Law(st, msg, k, ue, ctx, nh, released, skey, s, cfg, N.Step.of(st, Us.out(st, msg, c))):
-  +o = Us.out(st, msg, c)
-  +w = Us.whole(st, msg, c)
-  +q : S.Phase = S.Releasing{S.Guard{0}}
-  +f = Gsm.Gsm.switch_failed(k, ue, List.append(&2, U32, released, Gsm.Gsm.psis(S.Sessions.of_ue(k, S.State.sessions(st)))))
-  (Us.step_dying(st, o, w), ((+un => +eg => +es => +et => +ep => ((+ec => +ez => Us.told_step(st, o, w, k, ue, ctx, skey, s, un, eg, Us.in_rows(st, k, skey, s, es, et), ep, ec, ez)), ((+ec => +en => Us.end_owes(k, S.State.ues(K.Kernel.state(N.Step.of(st, o))), S.Session.psi(s), Us.step_end(v => {S.Ue.owes(Some{v}, S.Session.psi(s)) == True{} : Bool}, st, o, w, k, ue, un, eg, +y => +ey => Us.owed_own(st, k, ue, ctx, skey, s, eg, Us.in_rows(st, k, skey, s, es, et), ep, ec, en, y, ey)))), (+eph => (Us.end_is(k, S.State.ues(K.Kernel.state(N.Step.of(st, o))), S.Ue.with_phase(ue, q), Us.step_end(v => {v == S.Ue.with_phase(ue, q) : S.Ue}, st, o, w, k, ue, un, eg, +y => +ey => Us.switch_own(st, k, ue, f, q, Us.switch_is(st, k, ue, ctx, nh, released, skey, s, eg, Us.in_rows(st, k, skey, s, es, et), eph), {==}, y, ey))), Us.switch_acts(k, K.Kernel.actions(N.Step.of(st, o)), N.Out.acts(Us.one(st, k)), N.SwitchFail{S.Ue.assoc(ue), S.Ue.stream(ue), Some{k}, N.Ngap.big(k), S.Ue.ran_id(ue), List.append(&2, U32, released, Gsm.Gsm.psis(S.Sessions.of_ue(k, S.State.sessions(st)))), N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, [N.TimerStart{Some{k}, k, N.Ue.guard_ms()}, N.Note{F.Warn{}, "NGAP: Path Switch failed; UE released"}], Us.step_block(st, o, w, k, ue, un, eg), (%Equal.sym(N.GOut(), Us.one(st, k), f, Us.switch_is(st, k, ue, ctx, nh, released, skey, s, eg, Us.in_rows(st, k, skey, s, es, et), eph)) : {N.Out.acts(_) == N.Out.acts(f) : List<&2, N.Act>}; {==}))))))), ((+ec => +e6 => Us.step_sends(st, o, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), Us.out_sends(st, msg, c, cfg, ec, e6, hk))), (+ek => +es => +lv => +kn => Us.step_deletes(st, msg, c, skey, s, ek, hk, es, lv, kn)))))
-
-def Us.law_of(+st: S.State, +msg: Pf.Msg, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +skey: U32, +s: S.Session, +cfg: S.Cfg, i: Us.Is(st, msg)) -> Us.Law(st, msg, k, ue, ctx, nh, released, skey, s, cfg, N.Step.of(st, Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)))):
-  match i:
-    case (+c, (+e, +hk)):
-      (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Us.out(st, msg, c), e) : Us.Law(st, msg, k, ue, ctx, nh, released, skey, s, cfg, N.Step.of(st, _)); Us.law(st, msg, k, ue, ctx, nh, released, skey, s, cfg, c, hk))
-
-def L.smf.upf.sessions_lost(st, entropy, len, bytes, msg, rest, k, ue, ctx, nh, released, skey, s, cfg, em, el):
-  (%Us.read(st, entropy, len, bytes, msg, rest, em) : Us.Law(st, msg, k, ue, ctx, nh, released, skey, s, cfg, _); Us.law_of(st, msg, k, ue, ctx, nh, released, skey, s, cfg, Us.is(st, msg, S.N4.link(S.State.n4(st)), {==}, el)))
-
-# Any other message keeps the tables.
-def Us.asked_cmp(+st: S.State, +seq: U32, +c: Cmp, +h: {Cmp.is_gt(c) == False{} : Bool}) -> {Us.idle(N.Out.tx(Up.N4.asked_as(st, u => Gsm.Gsm.lost(st), seq, c))) == True{} : Bool}:
-  match c:
-    case EQ{}:
-      {==}
-    case LT{}:
-      {==}
-    case GT{}:
-      Empty.absurd({Us.idle(N.Out.tx(Up.N4.asked_as(st, u => Gsm.Gsm.lost(st), seq, GT{}))) == True{} : Bool}, P.Refute.true_false(h))
-
-def Us.asked_idle(+st: S.State, +seq: U32, +known: Maybe<&2, U32>, +stamp: Maybe<&2, U32>, +h: {Up.N4.newer(known, stamp) == False{} : Bool}) -> {Us.idle(N.Out.tx(Up.N4.asked_as(st, u => Gsm.Gsm.lost(st), seq, Up.N4.against(known, stamp)))) == True{} : Bool}:
-  match known stamp:
-    case Some{+k} Some{+s}:
-      Us.asked_cmp(st, seq, U32.cmp(s, k), h)
-    case None{} Some{s}:
-      {==}
-    case Some{k} None{}:
-      {==}
-    case None{} None{}:
-      {==}
-
-def Us.alive_cmp(+st: S.State, +stamp: Maybe<&2, U32>, +c: Cmp, +h: {Cmp.is_gt(c) == False{} : Bool}) -> {Us.idle(N.Out.tx(Up.N4.alive_as(st, u => Gsm.Gsm.lost(st), stamp, c))) == True{} : Bool}:
-  match c:
-    case EQ{}:
-      {==}
-    case LT{}:
-      {==}
-    case GT{}:
-      Empty.absurd({Us.idle(N.Out.tx(Up.N4.alive_as(st, u => Gsm.Gsm.lost(st), stamp, GT{}))) == True{} : Bool}, P.Refute.true_false(h))
-
-def Us.alive_idle(+st: S.State, +known: Maybe<&2, U32>, +stamp: Maybe<&2, U32>, +h: {Up.N4.newer(known, stamp) == False{} : Bool}) -> {Us.idle(N.Out.tx(Up.N4.alive_as(st, u => Gsm.Gsm.lost(st), stamp, Up.N4.against(known, stamp)))) == True{} : Bool}:
-  match known stamp:
-    case Some{+k} Some{+s}:
-      Us.alive_cmp(st, Some{s}, U32.cmp(s, k), h)
-    case None{} Some{s}:
-      {==}
-    case Some{k} None{}:
-      {==}
-    case None{} None{}:
-      {==}
-
-def Us.and_false_l(+a: Bool, +b: Bool, +eb: {b == True{} : Bool}, +h: {Bool.and(a, b) == False{} : Bool}) -> {a == False{} : Bool}:
-  match a:
-    case False{}:
-      {==}
-    case True{}:
-      Equal.trans(Bool, True{}, b, False{}, Equal.sym(Bool, b, True{}, eb), h)
-
-def Us.none_newer(+stamp: Maybe<&2, U32>) -> {Up.N4.newer(None{}, stamp) == False{} : Bool}:
-  match stamp:
+def Us.end_none(+key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +cfg: Maybe<&2, S.Cfg>) -> {Gsm.Gsm.switch_end(key, ue, ctx, nh, released, [], cfg) == Gsm.Gsm.switch_failed(key, ue, List.append(&2, U32, released, [])) : N.GOut()}:
+  match cfg:
     case None{}:
       {==}
-    case Some{s}:
+    case Some{c}:
       {==}
 
-def Us.request_old(+msg: Pf.Msg, +l: S.Link, +ek: {Pf.Msg.kind(msg) == 1 : U32}, +h: {Up.N4.ends(l, msg) == False{} : Bool}) -> {Up.N4.newer(Up.Link.stamp(l), Up.N4.stamp(msg)) == False{} : Bool}:
-  match l:
-    case S.Waiting{S.Heartbeat{+known}, request, +seq, resent}:
-      +k1 : {U32.is_eq(Pf.Msg.kind(msg), 1) == True{} : Bool} = (%Equal.sym(U32, Pf.Msg.kind(msg), 1, ek) : {U32.is_eq(_, 1) == True{} : Bool}; {==})
-      Us.and_false_l(Up.N4.newer(known, Up.N4.stamp(msg)), Bool.or(U32.is_eq(Pf.Msg.kind(msg), 1), Bool.and(U32.is_eq(Pf.Msg.kind(msg), 2), U32.is_eq(seq, Pf.Msg.seq(msg)))), P.Bool.or_l(U32.is_eq(Pf.Msg.kind(msg), 1), Bool.and(U32.is_eq(Pf.Msg.kind(msg), 2), U32.is_eq(seq, Pf.Msg.seq(msg))), k1), h)
-    case S.Up{+known}:
-      +k1 : {U32.is_eq(Pf.Msg.kind(msg), 1) == True{} : Bool} = (%Equal.sym(U32, Pf.Msg.kind(msg), 1, ek) : {U32.is_eq(_, 1) == True{} : Bool}; {==})
-      Us.and_false_l(Up.N4.newer(known, Up.N4.stamp(msg)), U32.is_eq(Pf.Msg.kind(msg), 1), k1, h)
-    case S.Idle{}:
-      Us.none_newer(Up.N4.stamp(msg))
-    case S.Waiting{S.Setup{}, request, seq, resent}:
-      Us.none_newer(Up.N4.stamp(msg))
-    case S.Paused{}:
-      Us.none_newer(Up.N4.stamp(msg))
+# The context after the deletion and an outcome that rephases it.
+def Us.phase_after(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +q: S.Phase, +acts: List<&2, N.Act>, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +e: {Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)) == N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), (S.Rephase{S.Session.ue(s), q, None{}}, acts)) : N.GOut()}) -> {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) == Some{S.Ue.with_phase(ue, q)} : Maybe<&2, S.Ue>}:
+  +b : N.GOut() = (S.Rephase{S.Session.ue(s), q, None{}}, acts)
+  +o = N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), b)
+  (%Equal.sym(Tb.Table(S.Ue), S.State.ues(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())))), PT.Tk.ues(N.Out.tx(N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())), S.State.ues(st)), PT.Tk.render(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))) : {Tb.Table.get(S.Ue, S.Session.ue(s), _) == Some{S.Ue.with_phase(ue, q)} : Maybe<&2, S.Ue>}; (%Equal.sym(S.Tx, N.Out.tx(N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())), N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), Us.tx_also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())) : {Tb.Table.get(S.Ue, S.Session.ue(s), PT.Tk.ues(_, S.State.ues(st))) == Some{S.Ue.with_phase(ue, q)} : Maybe<&2, S.Ue>}; (%Equal.sym(N.GOut(), Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), o, e) : {Tb.Table.get(S.Ue, S.Session.ue(s), PT.Tk.ues(N.Out.tx(_), S.State.ues(st))) == Some{S.Ue.with_phase(ue, q)} : Maybe<&2, S.Ue>}; (%Equal.sym(S.Tx, N.Out.tx(o), S.Both{N.Out.tx(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st))), N.Out.tx(b)}, PW.Out.tx_join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), b)) : {Tb.Table.get(S.Ue, S.Session.ue(s), PT.Tk.ues(_, S.State.ues(st))) == Some{S.Ue.with_phase(ue, q)} : Maybe<&2, S.Ue>}; (%Equal.sym(Tb.Table(S.Ue), PT.Tk.ues(N.Out.tx(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st))), S.State.ues(st)), S.State.ues(st), PT.Tk.ues_deletions([(skey, s)], S.State.pfcp_seq(st), S.State.ues(st))) : {Tb.Table.get(S.Ue, S.Session.ue(s), PT.Tk.ues(N.Out.tx(b), _)) == Some{S.Ue.with_phase(ue, q)} : Maybe<&2, S.Ue>}; PT.Rephase.self(S.Session.ue(s), q, None{}, ue, S.State.ues(st), eg))))))
 
-def Us.alive_seq(+st: S.State, +msg: Pf.Msg, +known: Maybe<&2, U32>, +sq: Bool, +h: {Bool.and(Up.N4.newer(known, Up.N4.stamp(msg)), sq) == False{} : Bool}) -> {Us.idle(N.Out.tx(Up.N4.alive_seq(st, u => Gsm.Gsm.lost(st), known, Up.N4.stamp(msg), sq))) == True{} : Bool}:
-  match sq:
-    case True{}:
-      Us.alive_idle(st, known, Up.N4.stamp(msg), Us.and_false_l(Up.N4.newer(known, Up.N4.stamp(msg)), True{}, {==}, h))
-    case False{}:
-      {==}
+def Us.turn_waits(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +hc: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ew: {S.Ue.phase(ue) == S.Switching{ctx, nh, released} : S.Phase}, +hw: {Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st)) == True{} : Bool}) -> {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) == Some{S.Ue.with_phase(ue, S.Switching{ctx, nh, S.Session.psi(s) <> released})} : Maybe<&2, S.Ue>}:
+  Us.phase_after(st, skey, s, ue, S.Switching{ctx, nh, S.Session.psi(s) <> released}, [], eg, Us.switch_is(st, skey, s, ue, ctx, nh, released, hc, eg, ew, True{}, hw))
 
-def Us.response_old(+st: S.State, +msg: Pf.Msg, +l: S.Link, +ek: {Pf.Msg.kind(msg) == 2 : U32}, +h: {Up.N4.ends(l, msg) == False{} : Bool}) -> {Us.idle(N.Out.tx(Up.N4.alive_for(st, u => Gsm.Gsm.lost(st), l, msg))) == True{} : Bool}:
-  match l:
-    case S.Waiting{S.Heartbeat{+known}, request, +seq, resent}:
-      Us.alive_seq(st, msg, known, U32.is_eq(seq, Pf.Msg.seq(msg)), (%ek : {Bool.and(Up.N4.newer(known, Up.N4.stamp(msg)), Bool.or(U32.is_eq(_, 1), Bool.and(U32.is_eq(_, 2), U32.is_eq(seq, Pf.Msg.seq(msg))))) == False{} : Bool}; h))
-    case S.Up{known}:
-      {==}
-    case S.Idle{}:
-      {==}
-    case S.Waiting{S.Setup{}, request, seq, resent}:
-      {==}
-    case S.Paused{}:
-      {==}
+def Us.switch_over(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +hc: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ew: {S.Ue.phase(ue) == S.Switching{ctx, nh, released} : S.Phase}, +hw: {Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st)) == False{} : Bool}, +hn: {Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)) == [] : List<&2, U32>}) -> {Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)) == N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_failed(S.Session.ue(s), ue, List.append(&2, U32, S.Session.psi(s) <> released, []))) : N.GOut()}:
+  Equal.trans(N.GOut(), Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_next(st, S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)), False{})), N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_failed(S.Session.ue(s), ue, List.append(&2, U32, S.Session.psi(s) <> released, []))), Us.switch_is(st, skey, s, ue, ctx, nh, released, hc, eg, ew, False{}, hw), (%Equal.sym(List<&2, U32>, Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)), [], hn) : {N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_end(S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, _, S.State.config(st))) == N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_failed(S.Session.ue(s), ue, List.append(&2, U32, S.Session.psi(s) <> released, []))) : N.GOut()}; (%Equal.sym(N.GOut(), Gsm.Gsm.switch_end(S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, [], S.State.config(st)), Gsm.Gsm.switch_failed(S.Session.ue(s), ue, List.append(&2, U32, S.Session.psi(s) <> released, [])), Us.end_none(S.Session.ue(s), ue, ctx, nh, S.Session.psi(s) <> released, S.State.config(st))) : {N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), _) == N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_failed(S.Session.ue(s), ue, List.append(&2, U32, S.Session.psi(s) <> released, []))) : N.GOut()}; {==})))
 
-def Us.setup_ok(+st: S.State, +ok: Bool, +h: {ok == False{} : Bool}) -> {Us.idle(N.Out.tx(Up.N4.assoc_answer(st, u => Gsm.Gsm.outlived(st), ok))) == True{} : Bool}:
-  match ok:
-    case False{}:
-      {==}
-    case True{}:
-      Empty.absurd({Us.idle(N.Out.tx(Up.N4.assoc_answer(st, u => Gsm.Gsm.outlived(st), True{}))) == True{} : Bool}, P.Refute.true_false(h))
+def Us.turn_fails(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +hc: {S.SPhase.created(S.Session.phase(s)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ew: {S.Ue.phase(ue) == S.Switching{ctx, nh, released} : S.Phase}, +hw: {Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st)) == False{} : Bool}, +hn: {Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)) == [] : List<&2, U32>}) -> {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) == Some{S.Ue.with_phase(ue, S.Releasing{S.Guard{0}})} : Maybe<&2, S.Ue>} & Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))) == List.append(&2, N.Act, pre, List.append(&2, N.Act, [N.SwitchFail{S.Ue.assoc(ue), S.Ue.stream(ue), Some{S.Session.ue(s)}, N.Ngap.big(S.Session.ue(s)), S.Ue.ran_id(ue), List.append(&2, U32, S.Session.psi(s) <> released, []), N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}], post)) : List<&2, N.Act>}>>:
+  +e = Us.switch_over(st, skey, s, ue, ctx, nh, released, hc, eg, ew, hw, hn)
+  +t : List<&2, N.Act> = N.TimerStart{None{}, 0, 2} <> N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), st)))
+  +d = N.Out.acts(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)))
+  +f = N.Out.acts(Gsm.Gsm.switch_failed(S.Session.ue(s), ue, List.append(&2, U32, S.Session.psi(s) <> released, [])))
+  +post : List<&2, N.Act> = N.TimerStart{Some{S.Session.ue(s)}, S.Session.ue(s), N.Ue.guard_ms()} <> N.Note{F.Warn{}, "NGAP: Path Switch failed; UE released"} <> t
+  +e2 = Equal.cong(N.GOut(), List<&2, N.Act>, o => List.append(&2, N.Act, N.Out.acts(o), N.TimerStart{None{}, 0, 2} <> N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), st)))), Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_failed(S.Session.ue(s), ue, List.append(&2, U32, S.Session.psi(s) <> released, []))), e)
+  +e3 = Equal.cong(List<&2, N.Act>, List<&2, N.Act>, x => List.append(&2, N.Act, x, N.TimerStart{None{}, 0, 2} <> N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), st)))), N.Out.acts(N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_failed(S.Session.ue(s), ue, List.append(&2, U32, S.Session.psi(s) <> released, [])))), List.append(&2, N.Act, d, f), Us.acts_join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_failed(S.Session.ue(s), ue, List.append(&2, U32, S.Session.psi(s) <> released, []))))
+  +e4 = Equal.sym(List<&2, N.Act>, List.append(&2, N.Act, d, List.append(&2, N.Act, f, t)), List.append(&2, N.Act, List.append(&2, N.Act, d, f), t), PL.Lv.app_assoc(d, f, t))
+  +z = List.append(&2, N.Act, d, List.append(&2, N.Act, f, t))
+  (Us.phase_after(st, skey, s, ue, S.Releasing{S.Guard{0}}, N.Out.acts(Gsm.Gsm.switch_failed(S.Session.ue(s), ue, List.append(&2, U32, S.Session.psi(s) <> released, []))), eg, e), (d, (post, Equal.trans(List<&2, N.Act>, K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))), List.append(&2, N.Act, N.Out.acts(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), t), z, Us.turn_acts(st, skey, s), Equal.trans(List<&2, N.Act>, List.append(&2, N.Act, N.Out.acts(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), t), List.append(&2, N.Act, N.Out.acts(N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_failed(S.Session.ue(s), ue, List.append(&2, U32, S.Session.psi(s) <> released, [])))), t), z, e2, Equal.trans(List<&2, N.Act>, List.append(&2, N.Act, N.Out.acts(N.Out.join(Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st)), Gsm.Gsm.switch_failed(S.Session.ue(s), ue, List.append(&2, U32, S.Session.psi(s) <> released, [])))), t), List.append(&2, N.Act, List.append(&2, N.Act, d, f), t), z, e3, e4))))))
 
-def Us.setup_seq(+st: S.State, +msg: Pf.Msg, +sq: Bool, +h: {Bool.and(sq, Up.N4.accepted(Up.N4.cause(msg))) == False{} : Bool}) -> {Us.idle(N.Out.tx(Up.N4.assoc_seq(st, u => Gsm.Gsm.outlived(st), msg, sq))) == True{} : Bool}:
-  match sq:
-    case True{}:
-      Us.setup_ok(st, Up.N4.accepted(Up.N4.cause(msg)), h)
-    case False{}:
-      {==}
+def Us.turn_few(+st: S.State, +skey: U32, +s: S.Session, +hu: {S.Sessions.unique(S.State.sessions(st)) == True{} : Bool}) -> {Nat.is_le(List.length(&2, N.Act, K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())))), Nat.add(10n, List.length(&2, U32, S.Ue.refused(Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))))) == True{} : Bool}:
+  +n = Nat.add(8n, List.length(&2, U32, S.Ue.refused(Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))))
+  +xs = N.Out.acts(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))
+  +t : List<&2, N.Act> = N.TimerStart{None{}, 0, 2} <> N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), st)))
+  (%Equal.sym(List<&2, N.Act>, K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))), List.append(&2, N.Act, xs, t), Us.turn_acts(st, skey, s)) : {Nat.is_le(List.length(&2, N.Act, _), Nat.add(2n, n)) == True{} : Bool}; Us.short_is(Nat.add(2n, n), List.append(&2, N.Act, xs, t), Us.short_rev(2n, n, xs, t, Us.short_lost(st, skey, s, S.Session.phase(s)), Us.short_app(1n, 1n, [N.TimerStart{None{}, 0, 2}], N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), st))), {==}, Us.gone_few(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), st, skey, Us.near_lost(st, skey, s, S.Session.phase(s)), hu)))))
 
-def Us.setup_old(+st: S.State, +msg: Pf.Msg, +l: S.Link, +ek: {Pf.Msg.kind(msg) == 6 : U32}, +h: {Up.N4.ends(l, msg) == False{} : Bool}) -> {Us.idle(N.Out.tx(Up.N4.assoc_for(st, u => Gsm.Gsm.outlived(st), l, msg))) == True{} : Bool}:
-  match l:
-    case S.Waiting{S.Setup{}, request, +seq, resent}:
-      Us.setup_seq(st, msg, U32.is_eq(seq, Pf.Msg.seq(msg)), (%ek : {Bool.and(U32.is_eq(_, 6), Bool.and(U32.is_eq(seq, Pf.Msg.seq(msg)), Up.N4.accepted(Up.N4.cause(msg)))) == False{} : Bool}; h))
-    case S.Waiting{S.Heartbeat{known}, request, seq, resent}:
-      {==}
-    case S.Up{known}:
-      {==}
-    case S.Idle{}:
-      {==}
-    case S.Paused{}:
-      {==}
+def Us.live(+st: S.State, +skey: U32, +s: S.Session, +em: {S.Sessions.living(S.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}) -> {S.SPhase.live(S.Session.phase(s)) == True{} : Bool}:
+  (%em : {PL.Lv.lives(_) == True{} : Bool}; PL.Lv.lives_living(S.State.sessions(st)))
 
-def Us.idle_kind(+st: S.State, +msg: Pf.Msg, +a: Bool, +ea: {U32.is_eq(Pf.Msg.kind(msg), 1) == a : Bool}, +b: Bool, +eb: {U32.is_eq(Pf.Msg.kind(msg), 2) == b : Bool}, +hk: {Bool.or(a, Bool.or(b, U32.is_eq(Pf.Msg.kind(msg), 6))) == True{} : Bool}, +h: {Up.N4.ends(S.N4.link(S.State.n4(st)), msg) == False{} : Bool}) -> {Us.idle(N.Out.tx(Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)))) == True{} : Bool}:
-  match a b:
-    case True{} _:
-      +ek = P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 1, ea)
-      (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.heartbeat_answer(st, u => Gsm.Gsm.lost(st), msg), Us.request(st, msg, ek)) : {Us.idle(N.Out.tx(_)) == True{} : Bool}; Us.asked_idle(st, Pf.Msg.seq(msg), Up.Link.stamp(S.N4.link(S.State.n4(st))), Up.N4.stamp(msg), Us.request_old(msg, S.N4.link(S.State.n4(st)), ek, h)))
-    case False{} True{}:
-      +ek = P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 2, eb)
-      (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.alive_for(st, u => Gsm.Gsm.lost(st), S.N4.link(S.State.n4(st)), msg), Us.response(st, msg, ek)) : {Us.idle(N.Out.tx(_)) == True{} : Bool}; Us.response_old(st, msg, S.N4.link(S.State.n4(st)), ek, h))
-    case False{} False{}:
-      +ek = P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 6, hk)
-      (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.assoc_for(st, u => Gsm.Gsm.outlived(st), S.N4.link(S.State.n4(st)), msg), Us.setup(st, msg, ek)) : {Us.idle(N.Out.tx(_)) == True{} : Bool}; Us.setup_old(st, msg, S.N4.link(S.State.n4(st)), ek, h))
+def Us.turn_runs(+st: S.State, +skey: U32, +s: S.Session, +ez: {Tb.Table.get(S.Session, 0, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}) -> {N.Acts.runs(0, 2, K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())))) == True{} : Bool}:
+  (%Equal.sym(List<&2, N.Act>, K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))), List.append(&2, N.Act, N.Out.acts(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), N.TimerStart{None{}, 0, 2} <> N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), st)))), Us.turn_acts(st, skey, s)) : {N.Acts.runs(0, 2, _) == True{} : Bool}; Us.runs(N.Out.acts(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), 2, N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), st))), Us.gone_when(S.Tx.keeps_sessions(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)))), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s))), st)), ez)))
 
-def Us.idle_step(+st: S.State, +o: N.GOut(), +h: {Us.idle(N.Out.tx(o)) == True{} : Bool}) -> {S.State.sessions(K.Kernel.state(N.Step.of(st, o))) == S.State.sessions(st) : Tb.Table(S.Session)} & {S.State.ues(K.Kernel.state(N.Step.of(st, o))) == S.State.ues(st) : Tb.Table(S.Ue)}:
-  ((%Equal.sym(S.State, K.Kernel.state(N.Step.of(st, o)), S.Tx.apply(N.Out.tx(o), st), Us.state(st, o)) : {S.State.sessions(_) == S.State.sessions(st) : Tb.Table(S.Session)}; Us.idle_sessions(N.Out.tx(o), st, h)), Equal.trans(Tb.Table(S.Ue), S.State.ues(K.Kernel.state(N.Step.of(st, o))), PT.Tk.ues(N.Out.tx(o), S.State.ues(st)), S.State.ues(st), PT.Tk.render(st, o), Us.idle_ues(N.Out.tx(o), S.State.ues(st), h)))
+def Us.turn(+st: S.State, +skey: U32, +s: S.Session, +stamp: S.Stamp, +j: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +keys: Sec.Nas.Keys, +dl: Sec.Nas.Count, +ul: Maybe<&2, Sec.Nas.Count>, +nh: S.Nh, +released: List<&2, U32>, +guard: S.Guard, +pti: U32, +accept: Sm.Sm, +request: B.Bytes(), +ez: {Tb.Table.get(S.Session, 0, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +el: {S.N4.link(S.State.n4(st)) == S.Clearing{stamp} : S.Link}, +em: {S.Sessions.living(S.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}, h: PSm.Rel.Law(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())), skey, s)) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) == S.Clearing{stamp} : S.Link} & {N.Acts.runs(0, 2, K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())))) == True{} : Bool} & {S.Sessions.each(skey, S.SFresh{}, S.State.sessions(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) == True{} : Bool} & ({U32.is_eq(skey, j) == False{} : Bool} -> {Tb.Table.get(S.Session, j, S.State.sessions(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) == Tb.Table.get(S.Session, j, S.State.sessions(st)) : Maybe<&2, S.Session>}) & ({S.Session.known(s) == False{} : Bool} -> {Tb.Table.get(S.Session, skey, S.State.sessions(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) == None{} : Maybe<&2, S.Session>}) & ({S.Session.known(s) == True{} : Bool} -> Up.N4.deleted(skey, s, K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) & ({S.Sessions.unique(S.State.sessions(st)) == True{} : Bool} -> {Nat.is_le(List.length(&2, N.Act, K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())))), Nat.add(10n, List.length(&2, U32, S.Ue.refused(Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))))) == True{} : Bool}) & ({Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>} -> ({S.SPhase.created(S.Session.phase(s)) == True{} : Bool} -> {S.Phase.ctx(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>} -> {Gsm.Gsm.settles(S.Ue.phase(ue)) == True{} : Bool} -> Gsm.Gsm.tells_gnb(ue, ctx, s, K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) & ({S.SPhase.created(S.Session.phase(s)) == True{} : Bool} -> {S.Phase.ctx(S.Ue.phase(ue)) == None{} : Maybe<&2, Sec.Nas.Ctx>} -> {S.Phase.nas(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>} -> {S.Ue.owes(Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))), S.Session.psi(s)) == True{} : Bool}) & ({S.Session.phase(s) == S.Creating{guard, pti, accept, request} : S.SPhase} -> {S.Phase.ctx(S.Ue.phase(ue)) == Some{Sec.Ctx{keys, dl, ul}} : Maybe<&2, Sec.Nas.Ctx>} -> {Sec.Nas.Count.room(dl) == True{} : Bool} -> Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))) == List.append(&2, N.Act, pre, N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))} <> post) : List<&2, N.Act>}>>) & ({S.SPhase.created(S.Session.phase(s)) == True{} : Bool} -> {S.Ue.phase(ue) == S.Switching{ctx, nh, released} : S.Phase} -> ({Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st)) == True{} : Bool} -> {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) == Some{S.Ue.with_phase(ue, S.Switching{ctx, nh, S.Session.psi(s) <> released})} : Maybe<&2, S.Ue>}) & ({Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st)) == False{} : Bool} -> {Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)) == [] : List<&2, U32>} -> {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))))) == Some{S.Ue.with_phase(ue, S.Releasing{S.Guard{0}})} : Maybe<&2, S.Ue>} & Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {K.Kernel.actions(N.Step.of(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()))) == List.append(&2, N.Act, pre, List.append(&2, N.Act, [N.SwitchFail{S.Ue.assoc(ue), S.Ue.stream(ue), Some{S.Session.ue(s)}, N.Ngap.big(S.Session.ue(s)), S.Ue.ran_id(ue), List.append(&2, U32, S.Session.psi(s) <> released, []), N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}], post)) : List<&2, N.Act>}>>))):
+  (g, (n, d)) = h
+  (Us.turn_link(st, skey, s, stamp, el), (Us.turn_runs(st, skey, s, ez), (g, (+ne => Us.turn_other(st, skey, s, j, ne), (n, (k => d(k, Us.live(st, skey, s, em)), (+hu => Us.turn_few(st, skey, s, hu), +eg => (+hc => +ec => +hs => Us.turn_tells(st, skey, s, ue, ctx, hc, eg, hs, ec), (+hc => +ec => +en => Us.turn_owes(st, skey, s, ue, ctx, hc, eg, ec, en), (+ep => +ec => +hr => Us.turn_rejects(st, skey, s, ue, keys, dl, ul, guard, pti, accept, request, ep, eg, ec, hr), +hc => +ew => (+hw => Us.turn_waits(st, skey, s, ue, ctx, nh, released, hc, eg, ew, hw), +hw => +hn => Us.turn_fails(st, skey, s, ue, ctx, nh, released, hc, eg, ew, hw, hn))))))))))))
 
-# The link moved.
-def Us.link_set(+x: S.State, +l: S.Link) -> {S.N4.link(S.State.n4(S.Tx.apply(S.Aside{S.SetLink{l}}, x))) == l : S.Link}:
-  match x:
-    case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, S.N4{recovery, link}}:
-      {==}
-
-def Us.first(+st: S.State, +msg: Pf.Msg, +request: B.Bytes(), +resent: U32, +v: U32, +ek: {Pf.Msg.kind(msg) == 2 : U32}, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{None{}}, request, Pf.Msg.seq(msg), resent} : S.Link}, +ev: {Up.N4.stamp(msg) == Some{v} : Maybe<&2, U32>}) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)))))) == S.Up{Some{v}} : S.Link}:
-  %Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.alive_for(st, u => Gsm.Gsm.lost(st), S.N4.link(S.State.n4(st)), msg), Us.response(st, msg, ek)) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, _)))) == S.Up{Some{v}} : S.Link}
-  %Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Heartbeat{None{}}, request, Pf.Msg.seq(msg), resent}, el) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.alive_for(st, u => Gsm.Gsm.lost(st), _, msg))))) == S.Up{Some{v}} : S.Link}
-  %Equal.sym(Bool, U32.is_eq(Pf.Msg.seq(msg), Pf.Msg.seq(msg)), True{}, P.U32.is_eq_refl(Pf.Msg.seq(msg))) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.alive_seq(st, u => Gsm.Gsm.lost(st), None{}, Up.N4.stamp(msg), _))))) == S.Up{Some{v}} : S.Link}
-  %Equal.sym(Maybe<&2, U32>, Up.N4.stamp(msg), Some{v}, ev) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.alive_as(st, u => Gsm.Gsm.lost(st), _, Up.N4.against(None{}, _)))))) == S.Up{Some{v}} : S.Link}
-  Us.link_set(st, S.Up{Some{v}})
-
-def Us.beat_link(+st: S.State, +msg: Pf.Msg, +c: Us.Case, +ek: {Pf.Msg.kind(msg) == 6 : U32}, +hk: Us.six(msg, c)) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Us.out(st, msg, c))))) == S.Waiting{S.Heartbeat{None{}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link}:
-  match c:
-    case SetUp{}:
-      +l : S.Link = S.Waiting{S.Heartbeat{None{}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}
-      +a = Gsm.Gsm.outlived(st)
-      +b = N.Out.also(Up.N4.beat(st, None{}), [N.Note{F.Info{}, "PFCP: association with the UPF up"}])
-      %Equal.sym(S.State, K.Kernel.state(N.Step.of(st, N.Out.join(a, b))), S.Tx.apply(N.Out.tx(N.Out.join(a, b)), st), Us.state(st, N.Out.join(a, b))) : {S.N4.link(S.State.n4(_)) == l : S.Link}
-      %Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, b)), S.Both{N.Out.tx(a), N.Out.tx(b)}, PW.Out.tx_join(a, b)) : {S.N4.link(S.State.n4(S.Tx.apply(_, st))) == l : S.Link}
-      Us.link_set(S.Tx.apply(S.Aside{S.BumpSeq{1}}, S.Tx.apply(N.Out.tx(a), st)), l)
-    case Asked{}:
-      Empty.absurd({S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Us.out(st, msg, Asked{}))))) == S.Waiting{S.Heartbeat{None{}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link}, P.Refute.true_false((%ek : {U32.is_eq(_, 6) == False{} : Bool}; hk)))
-    case Answered{}:
-      Empty.absurd({S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Us.out(st, msg, Answered{}))))) == S.Waiting{S.Heartbeat{None{}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link}, P.Refute.true_false((%ek : {U32.is_eq(_, 6) == False{} : Bool}; hk)))
-
-def Us.beat_of(+st: S.State, +msg: Pf.Msg, +ek: {Pf.Msg.kind(msg) == 6 : U32}, i: Us.Is(st, msg)) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)))))) == S.Waiting{S.Heartbeat{None{}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link}:
-  match i:
-    case (+c, (+e, +hk)):
-      (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Us.out(st, msg, c), e) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, _)))) == S.Waiting{S.Heartbeat{None{}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link}; Us.beat_link(st, msg, c, ek, hk))
-
-def L.smf.upf.heartbeat_keeps(st, entropy, len, bytes, msg, rest, request, resent, v, t, em):
-  +r = Us.read(st, entropy, len, bytes, msg, rest, em)
-  ((+hk => +h => (%r : {S.State.sessions(K.Kernel.state(_)) == S.State.sessions(st) : Tb.Table(S.Session)} & {S.State.ues(K.Kernel.state(_)) == S.State.ues(st) : Tb.Table(S.Ue)}; Us.idle_step(st, Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Us.idle_kind(st, msg, U32.is_eq(Pf.Msg.kind(msg), 1), {==}, U32.is_eq(Pf.Msg.kind(msg), 2), {==}, hk, h)))), ((+ek => +el => +ev => (%r : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Up{Some{v}} : S.Link}; Us.first(st, msg, request, resent, v, ek, el, ev))), ((+ek => +h => (%r : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Heartbeat{None{}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link}; Us.beat_of(st, msg, ek, Us.is(st, msg, S.N4.link(S.State.n4(st)), {==}, h)))), (+ef => +ev => (%Equal.sym(Maybe<&2, T.Tlv>, T.Tlvs.find(96, Pf.Msg.ies(msg)), Some{t}, ef) : {Up.N4.word_of(_) == Some{v} : Maybe<&2, U32>}; (%Equal.sym(Result<&2, &2, B.Err, U32>, Pf.Word.read(T.Tlv.body(t)), Done{v}, ev) : {Up.N4.value_of(_) == Some{v} : Maybe<&2, U32>}; {==}))))))
+def L.smf.upf.sessions_lost(st, entropy, stamp, skey, s, j, ue, ctx, keys, dl, ul, nh, released, guard, pti, accept, request, et, ez, el):
+  (+en => (%Equal.sym(N.Step(), K.Kernel.step(st, F.TimerFired{0}, entropy), N.Step.of(st, Gsm.Gsm.clear(st, stamp, None{})), Us.fires(st, entropy, stamp, None{}, et, ez, el, en)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Waiting{S.Heartbeat{stamp}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {K.Kernel.actions(_) == [N.Pfcp{None{}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Info{}, "PFCP: association with the UPF up"}] : List<&2, N.Act>}; Us.is_clear(st, stamp)), +em => (%Equal.sym(N.Step(), K.Kernel.step(st, F.TimerFired{0}, entropy), N.Step.of(st, Gsm.Gsm.clear(st, stamp, Some{(skey, s)})), Us.fires(st, entropy, stamp, Some{(skey, s)}, et, ez, el, em)) : {S.N4.link(S.State.n4(K.Kernel.state(_))) == S.Clearing{stamp} : S.Link} & {N.Acts.runs(0, 2, K.Kernel.actions(_)) == True{} : Bool} & {S.Sessions.each(skey, S.SFresh{}, S.State.sessions(K.Kernel.state(_))) == True{} : Bool} & ({U32.is_eq(skey, j) == False{} : Bool} -> {Tb.Table.get(S.Session, j, S.State.sessions(K.Kernel.state(_))) == Tb.Table.get(S.Session, j, S.State.sessions(st)) : Maybe<&2, S.Session>}) & ({S.Session.known(s) == False{} : Bool} -> {Tb.Table.get(S.Session, skey, S.State.sessions(K.Kernel.state(_))) == None{} : Maybe<&2, S.Session>}) & ({S.Session.known(s) == True{} : Bool} -> Up.N4.deleted(skey, s, K.Kernel.actions(_))) & ({S.Sessions.unique(S.State.sessions(st)) == True{} : Bool} -> {Nat.is_le(List.length(&2, N.Act, K.Kernel.actions(_)), Nat.add(10n, List.length(&2, U32, S.Ue.refused(Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))))) == True{} : Bool}) & ({Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>} -> ({S.SPhase.created(S.Session.phase(s)) == True{} : Bool} -> {S.Phase.ctx(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>} -> {Gsm.Gsm.settles(S.Ue.phase(ue)) == True{} : Bool} -> Gsm.Gsm.tells_gnb(ue, ctx, s, K.Kernel.actions(_))) & ({S.SPhase.created(S.Session.phase(s)) == True{} : Bool} -> {S.Phase.ctx(S.Ue.phase(ue)) == None{} : Maybe<&2, Sec.Nas.Ctx>} -> {S.Phase.nas(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>} -> {S.Ue.owes(Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(_))), S.Session.psi(s)) == True{} : Bool}) & ({S.Session.phase(s) == S.Creating{guard, pti, accept, request} : S.SPhase} -> {S.Phase.ctx(S.Ue.phase(ue)) == Some{Sec.Ctx{keys, dl, ul}} : Maybe<&2, Sec.Nas.Ctx>} -> {Sec.Nas.Count.room(dl) == True{} : Bool} -> Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {K.Kernel.actions(_) == List.append(&2, N.Act, pre, N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(S.Session.psi(s), Gsm.Gsm.reject(S.Session.psi(s), pti, 38)))} <> post) : List<&2, N.Act>}>>) & ({S.SPhase.created(S.Session.phase(s)) == True{} : Bool} -> {S.Ue.phase(ue) == S.Switching{ctx, nh, released} : S.Phase} -> ({Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st)) == True{} : Bool} -> {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(_))) == Some{S.Ue.with_phase(ue, S.Switching{ctx, nh, S.Session.psi(s) <> released})} : Maybe<&2, S.Ue>}) & ({Gsm.Gsm.waits(S.Session.ue(s), skey, S.State.sessions(st)) == False{} : Bool} -> {Gsm.Gsm.active_psis(S.Session.ue(s), S.State.sessions(st)) == [] : List<&2, U32>} -> {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(_))) == Some{S.Ue.with_phase(ue, S.Releasing{S.Guard{0}})} : Maybe<&2, S.Ue>} & Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {K.Kernel.actions(_) == List.append(&2, N.Act, pre, List.append(&2, N.Act, [N.SwitchFail{S.Ue.assoc(ue), S.Ue.stream(ue), Some{S.Session.ue(s)}, N.Ngap.big(S.Session.ue(s)), S.Ue.ran_id(ue), List.append(&2, U32, S.Session.psi(s) <> released, []), N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}], post)) : List<&2, N.Act>}>>))); Us.turn(st, skey, s, stamp, j, ue, ctx, keys, dl, ul, nh, released, guard, pti, accept, request, ez, el, em, PSm.Rel.step(st, N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()), skey, s, PSm.Ex.spec(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), N.Out.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()), skey, s, None{}, Up.N4.turn(), PSm.Ex.also(Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn()), Us.spec_lost(st, skey, s, S.Session.phase(s)))))))

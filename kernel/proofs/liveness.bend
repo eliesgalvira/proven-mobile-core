@@ -488,6 +488,21 @@ def Lv.chain_at(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +eg: {Tb.Table.
   sp = Equal.sym(S.Phase, S.Ue.phase(ue), p, ep)
   P.Bool.or_l(Lv.chains(n, S.Ue.nh(m)), Bool.not(S.Ues.unique(S.State.ues(st))), (%sg : {Lv.chains(n, S.Ue.nh(_)) == True{} : Bool}; (%sp : {Lv.chains(n, S.Phase.nh(_)) == True{} : Bool}; h)))
 
+# The association is taken into use, where it was not up, only when no session
+# belongs to a UE; and a session is put only while it is up.
+def Lv.linked(+st: S.State, l: S.Link) -> Bool:
+  Bool.or(Bool.not(Up.Link.up(l)), Bool.or(Up.N4.up(st), S.Sessions.dying(S.State.sessions(st))))
+
+def Lv.linked_up(+st: S.State, +l: S.Link, +e: {Up.N4.up(st) == True{} : Bool}) -> {Lv.linked(st, l) == True{} : Bool}:
+  P.Bool.or_r(Bool.not(Up.Link.up(l)), Bool.or(Up.N4.up(st), S.Sessions.dying(S.State.sessions(st))), P.Bool.or_l(Up.N4.up(st), S.Sessions.dying(S.State.sessions(st)), e))
+
+def Lv.linked_none(+st: S.State, +l: S.Link, +e: {S.Sessions.dying(S.State.sessions(st)) == True{} : Bool}) -> {Lv.linked(st, l) == True{} : Bool}:
+  P.Bool.or_r(Bool.not(Up.Link.up(l)), Bool.or(Up.N4.up(st), S.Sessions.dying(S.State.sessions(st))), P.Bool.or_r(Up.N4.up(st), S.Sessions.dying(S.State.sessions(st)), e))
+
+# The same where the link is known.
+def Lv.linked_at(+st: S.State, +l: S.Link, +l0: S.Link, +el: {S.N4.link(S.State.n4(st)) == l0 : S.Link}, +e: {Up.Link.up(l0) == True{} : Bool}) -> {Lv.linked(st, l) == True{} : Bool}:
+  Lv.linked_up(st, l, (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), l0, el) : {Up.Link.up(_) == True{} : Bool}; e))
+
 def Lv.free(+st: S.State, tx: S.Tx) -> Bool:
   match tx:
     case S.Put{+key, +ue}:
@@ -502,6 +517,8 @@ def Lv.free(+st: S.State, tx: S.Tx) -> Bool:
       Lv.kept(st, key)
     case S.Both{a, b}:
       Bool.and(Lv.free(st, a), Lv.free(st, b))
+    case S.Aside{S.SetLink{link}}:
+      Lv.linked(st, link)
     case _:
       True{}
 
@@ -512,13 +529,15 @@ def Lv.homed(+st: S.State, +tx: S.Tx, +ues: Tb.Table(S.Ue)) -> Bool:
     case S.Rephase{+key, +phase, +sent}:
       Bool.and(Lv.chain(st, key, S.Phase.nh(phase)), Bool.and(S.Phase.guarded(phase), S.Ue.fits(phase, Tb.Table.get(S.Ue, key, ues))))
     case S.Aside{S.PutSession{+key, +s}}:
-      Bool.and(Lv.clear(key, s, S.State.sessions(st)), Lv.puts(key, s, ues))
+      Bool.and(Lv.clear(key, s, S.State.sessions(st)), Bool.and(Up.N4.up(st), Lv.puts(key, s, ues)))
     case S.Aside{S.Revar{+key, +v}}:
       Bool.and(Lv.spare(st, key, v), Lv.revar_ok(st, v))
     case S.Aside{S.DelSession{+key}}:
       Lv.kept(st, key)
     case S.Both{+a, b}:
       Bool.and(Lv.homed(st, a, ues), Lv.homed(st, b, PT.Tk.ues(a, ues)))
+    case S.Aside{S.SetLink{link}}:
+      Lv.linked(st, link)
     case _:
       True{}
 
@@ -531,11 +550,13 @@ def Lv.homedw(+st: S.State, +tx: S.Tx, +ues: Tb.Table(S.Ue)) -> Bool:
     case S.Rephase{+key, +phase, +sent}:
       Bool.and(S.Phase.guarded(phase), S.Ue.fits(phase, Tb.Table.get(S.Ue, key, ues)))
     case S.Aside{S.PutSession{+key, +s}}:
-      Lv.puts(key, s, ues)
+      Bool.and(Up.N4.up(st), Lv.puts(key, s, ues))
     case S.Aside{S.Revar{key, +v}}:
       Lv.revar_ok(st, v)
     case S.Both{+a, b}:
       Bool.and(Lv.homedw(st, a, ues), Lv.homedw(st, b, PT.Tk.ues(a, ues)))
+    case S.Aside{S.SetLink{link}}:
+      Lv.linked(st, link)
     case _:
       True{}
 
@@ -910,7 +931,7 @@ def Lv.free_homed(+st: S.State, +tx: S.Tx, +ues: Tb.Table(S.Ue), +e: {Lv.free(st
     case S.Aside{S.Subs{subs}}:
       {==}
     case S.Aside{S.SetLink{link}}:
-      {==}
+      e
     case S.Aside{S.BumpUe{bk}}:
       {==}
     case S.Aside{S.BumpSeq{n}}:
@@ -985,7 +1006,7 @@ def Lv.weak(+st: S.State, +tx: S.Tx, +ues: Tb.Table(S.Ue), +h: {Lv.homed(st, tx,
     case S.Del{key}:
       {==}
     case S.Aside{S.PutSession{+key, +s}}:
-      P.Bool.and_true_r(Lv.clear(key, s, S.State.sessions(st)), Lv.puts(key, s, ues), h)
+      P.Bool.and_true_r(Lv.clear(key, s, S.State.sessions(st)), Bool.and(Up.N4.up(st), Lv.puts(key, s, ues)), h)
     case S.Aside{S.Revar{+key, +v}}:
       P.Bool.and_true_r(Lv.spare(st, key, v), Lv.revar_ok(st, v), h)
     case S.Aside{S.DelSession{key}}:
@@ -993,7 +1014,7 @@ def Lv.weak(+st: S.State, +tx: S.Tx, +ues: Tb.Table(S.Ue), +h: {Lv.homed(st, tx,
     case S.Aside{S.Subs{subs}}:
       {==}
     case S.Aside{S.SetLink{link}}:
-      {==}
+      h
     case S.Aside{S.BumpUe{bk}}:
       {==}
     case S.Aside{S.BumpSeq{n}}:
@@ -2534,7 +2555,7 @@ def Lv.kept_miss(+st: S.State, +k: U32, +m: Maybe<&2, S.Session>, +em: {Tb.Table
       Empty.absurd({Lv.kept(st, k) == True{} : Bool}, P.Refute.bool(fk))
 
 # The one path that puts a session: its UE is the context the message names.
-def Lw.create(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +cfg: S.Cfg, +psi: U32, +pti: U32, +ip: U32, +teid: U32, +seid: U32, +v4v6: Bool, +dns: Bool, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(ue))) == True{} : Bool}, +es: {S.Ids.seid(seid) == True{} : Bool}, +fk: {Bool.not(Tb.Table.has(S.Session, seid, S.State.sessions(st))) == True{} : Bool}, +fi: {Bool.not(S.Sessions.holds(S.Ip{}, ip, S.State.sessions(st))) == True{} : Bool}, +ft: {Bool.not(S.Sessions.holds(S.Teid{}, teid, S.State.sessions(st))) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.ok(st, Gsm.Gsm.create(st, key, ue, ctx, cfg, psi, pti, ip, teid, seid, v4v6, dns)) == True{} : Bool}:
+def Lw.create(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +cfg: S.Cfg, +psi: U32, +pti: U32, +ip: U32, +teid: U32, +seid: U32, +v4v6: Bool, +dns: Bool, +eup: {Up.N4.up(st) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(ue))) == True{} : Bool}, +es: {S.Ids.seid(seid) == True{} : Bool}, +fk: {Bool.not(Tb.Table.has(S.Session, seid, S.State.sessions(st))) == True{} : Bool}, +fi: {Bool.not(S.Sessions.holds(S.Ip{}, ip, S.State.sessions(st))) == True{} : Bool}, +ft: {Bool.not(S.Sessions.holds(S.Teid{}, teid, S.State.sessions(st))) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.ok(st, Gsm.Gsm.create(st, key, ue, ctx, cfg, psi, pti, ip, teid, seid, v4v6, dns)) == True{} : Bool}:
   +seq = S.State.pfcp_seq(st)
   +ph = S.Phase.with_ctx(S.Ue.phase(ue), ctx)
   +s : S.Session = S.Session{S.SId{key, psi, ip, teid}, S.SVar{[], seq, S.Creating{S.Guard{0}, pti, Gsm.Gsm.accept(cfg, psi, pti, ip, dns, v4v6), Up.N4.establish(cfg, seid, ip, teid, seq)}}}
@@ -2553,7 +2574,7 @@ def Lw.create(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +cfg: S.Cfg
   +hd = Lv.dels(st, vs, U32.add(seq, 1), Lv.srows_sift(S.SVictims{seid, s}, S.State.sessions(st)), Lv.krows_sift(st, S.SVictims{seid, s}, P.Bool.and_true_l(sv, cl, fr)))
   +hg = P.Bool.and_intro(Lv.homed(st, S.Rephase{key, ph, None{}}, S.State.ues(st)), True{}, Lv.free_homed(st, S.Rephase{key, ph, None{}}, S.State.ues(st), Lv.free_ctx(st, key, ue, ctx, eg, ec)), {==})
   +ho = P.Bool.and_intro(Tb.Table.has(S.Ue, key, rep), Bool.and(Gsm.Gsm.phase_bounded(S.Session.phase(s)), S.SPhase.knows(S.Session.phase(s), S.Session.known(s))), (%hr : {_ == True{} : Bool}; Lv.get_has(S.State.ues(st), key, ue, eg)), {==})
-  +hp = P.Bool.and_intro(cl, Bool.and(S.Ids.seid(seid), old), P.Bool.and_true_r(sv, cl, fr), P.Bool.and_intro(S.Ids.seid(seid), old, es, ho))
+  +hp = P.Bool.and_intro(cl, Bool.and(Up.N4.up(st), put), P.Bool.and_true_r(sv, cl, fr), P.Bool.and_intro(Up.N4.up(st), put, eup, P.Bool.and_intro(S.Ids.seid(seid), old, es, ho)))
   +hdo = Lv.ok_in(st, d, rep, hd)
   eu = Equal.sym(Tb.Table(S.Ue), PT.Tk.ues(N.Out.tx(d), rep), rep, PT.Tk.ues_deletions(vs, U32.add(seq, 1), rep))
   +hpl = Lv.ojoin(st, d, (S.Aside{S.PutSession{seid, s}}, []), rep, hdo, P.Bool.and_intro(True{}, Lv.homed(st, S.Aside{S.PutSession{seid, s}}, PT.Tk.ues(N.Out.tx(d), rep)), {==}, (%eu : {Lv.homed(st, S.Aside{S.PutSession{seid, s}}, _) == True{} : Bool}; hp)), {==}, Lv.mute_dels(vs, U32.add(seq, 1), (S.Aside{S.PutSession{seid, s}}, [])))
@@ -2707,7 +2728,51 @@ def Ck.validate(+cfg: S.Cfg, +psi: U32, +mm_opts: List<&2, I.Ie>, +sm_opts: List
   +t = I.Opts.t1(I.Iei.pdu_session_type(), sm_opts)
   Ck.allocate(Gsm.Gsm.pick(Bool.and(U32.is_lt(0, psi), U32.is_lt(psi, 16)), 95, Gsm.Gsm.pick(Gsm.Gsm.request_type_ok(I.Opts.t1(I.Iei.request_type(), mm_opts)), 31, Gsm.Gsm.pick(Gsm.Gsm.dnn_ok(cfg, I.Opts.find(I.Iei.dnn(), mm_opts)), 27, Gsm.Gsm.pick(Gsm.Gsm.slice_ok(cfg, I.Opts.find(I.Iei.s_nssai(), mm_opts)), 70, Gsm.Gsm.pick(up, 38, Gsm.Gsm.pick(Gsm.Gsm.type_ok(t), 50, None{})))))), Gsm.Gsm.v4v6(t), Gsm.Gsm.dns_asked(I.Opts.find(I.Iei.extended_pco(), sm_opts)), cfg, ss, entropy)
 
-def Lw.checked(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +cfg: S.Cfg, +psi: U32, +pti: U32, +c: Gsm.Check, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(ue))) == True{} : Bool}, +eck: {Ck.ok(c, S.State.sessions(st)) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.ok(st, Gsm.Gsm.checked(st, key, ue, ctx, cfg, psi, pti, c)) == True{} : Bool}:
+# A session is created only while the association is up.
+def Ck.needs(+up: Bool, c: Gsm.Check) -> Bool:
+  match c:
+    case Gsm.Refuse{cause}:
+      True{}
+    case Gsm.Go{v4v6, dns, ip, teid, seid}:
+      up
+
+def Ck.needs_true(c: Gsm.Check) -> {Ck.needs(True{}, c) == True{} : Bool}:
+  match c:
+    case Gsm.Refuse{cause}:
+      {==}
+    case Gsm.Go{v4v6, dns, ip, teid, seid}:
+      {==}
+
+def Ck.picked(+ok: Bool, +cause: U32, +next: Maybe<&2, U32>, +e: {Tb.Table.present(U32, next) == True{} : Bool}) -> {Tb.Table.present(U32, Gsm.Gsm.pick(ok, cause, next)) == True{} : Bool}:
+  match ok:
+    case True{}:
+      e
+    case False{}:
+      {==}
+
+def Ck.refuses(+up: Bool, +r: Maybe<&2, U32>, +v4v6: Bool, +dns: Bool, +cfg: S.Cfg, +ss: Tb.Table(S.Session), +entropy: B.Bytes(), +e: {Tb.Table.present(U32, r) == True{} : Bool}) -> {Ck.needs(up, Gsm.Gsm.allocate(r, v4v6, dns, cfg, ss, entropy)) == True{} : Bool}:
+  match r:
+    case Some{cause}:
+      {==}
+    case None{}:
+      Empty.absurd({Ck.needs(up, Gsm.Gsm.allocate(None{}, v4v6, dns, cfg, ss, entropy)) == True{} : Bool}, P.Refute.bool(e))
+
+def Ck.up(+cfg: S.Cfg, +psi: U32, +mm_opts: List<&2, I.Ie>, +sm_opts: List<&2, I.Ie>, +up: Bool, +ss: Tb.Table(S.Session), +entropy: B.Bytes()) -> {Ck.needs(up, Gsm.Gsm.validate(cfg, psi, mm_opts, sm_opts, up, ss, entropy)) == True{} : Bool}:
+  match up:
+    case True{}:
+      Ck.needs_true(Gsm.Gsm.validate(cfg, psi, mm_opts, sm_opts, True{}, ss, entropy))
+    case False{}:
+      +t = I.Opts.t1(I.Iei.pdu_session_type(), sm_opts)
+      +ok1 = Bool.and(U32.is_lt(0, psi), U32.is_lt(psi, 16))
+      +ok2 = Gsm.Gsm.request_type_ok(I.Opts.t1(I.Iei.request_type(), mm_opts))
+      +ok3 = Gsm.Gsm.dnn_ok(cfg, I.Opts.find(I.Iei.dnn(), mm_opts))
+      +ok4 = Gsm.Gsm.slice_ok(cfg, I.Opts.find(I.Iei.s_nssai(), mm_opts))
+      +r4 = Gsm.Gsm.pick(ok4, 70, Some{38})
+      +r3 = Gsm.Gsm.pick(ok3, 27, r4)
+      +r2 = Gsm.Gsm.pick(ok2, 31, r3)
+      Ck.refuses(False{}, Gsm.Gsm.pick(ok1, 95, r2), Gsm.Gsm.v4v6(t), Gsm.Gsm.dns_asked(I.Opts.find(I.Iei.extended_pco(), sm_opts)), cfg, ss, entropy, Ck.picked(ok1, 95, r2, Ck.picked(ok2, 31, r3, Ck.picked(ok3, 27, r4, Ck.picked(ok4, 70, Some{38}, {==})))))
+
+def Lw.checked(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +cfg: S.Cfg, +psi: U32, +pti: U32, +c: Gsm.Check, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(ue))) == True{} : Bool}, +eck: {Ck.ok(c, S.State.sessions(st)) == True{} : Bool}, +eup: {Ck.needs(Up.N4.up(st), c) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.ok(st, Gsm.Gsm.checked(st, key, ue, ctx, cfg, psi, pti, c)) == True{} : Bool}:
   match c:
     case Gsm.Refuse{+cause}:
       Lv.ok_of(st, Gsm.Gsm.dl(key, ue, ctx, psi, Gsm.Gsm.reject(psi, pti, cause)), Lw.out_dl(st, key, ue, ctx, Gsm.Gsm.dl_transport(psi, Gsm.Gsm.reject(psi, pti, cause)), Lv.has_held(st, key, Lv.get_has(S.State.ues(st), key, ue, eg)), ec, eg, ev))
@@ -2717,14 +2782,14 @@ def Lw.checked(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +cfg: S.Cf
       +hs = P.Bool.and_true_l(ok_s, ok_r, eck)
       +hr = P.Bool.and_true_r(ok_s, ok_r, eck)
       +nk = Bool.not(Tb.Table.has(S.Session, seid, S.State.sessions(st)))
-      Lw.create(st, key, ue, ctx, cfg, psi, pti, ip, teid, seid, v4v6, dns, eg, ec, P.Bool.and_true_l(S.Ids.seid(seid), nk, hs), P.Bool.and_true_r(S.Ids.seid(seid), nk, hs), P.Bool.and_true_l(Ck.ip_ok(Some{ip}, S.State.sessions(st)), Ck.teid_ok(Some{teid}, S.State.sessions(st)), hr), P.Bool.and_true_r(Ck.ip_ok(Some{ip}, S.State.sessions(st)), Ck.teid_ok(Some{teid}, S.State.sessions(st)), hr), ev)
+      Lw.create(st, key, ue, ctx, cfg, psi, pti, ip, teid, seid, v4v6, dns, eup, eg, ec, P.Bool.and_true_l(S.Ids.seid(seid), nk, hs), P.Bool.and_true_r(S.Ids.seid(seid), nk, hs), P.Bool.and_true_l(Ck.ip_ok(Some{ip}, S.State.sessions(st)), Ck.teid_ok(Some{teid}, S.State.sessions(st)), hr), P.Bool.and_true_r(Ck.ip_ok(Some{ip}, S.State.sessions(st)), Ck.teid_ok(Some{teid}, S.State.sessions(st)), hr), ev)
 
 def Lw.gsm_with_cfg(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +psi: U32, +pti: U32, +mm_opts: List<&2, I.Ie>, +sm_opts: List<&2, I.Ie>, +entropy: B.Bytes(), +cfg: Maybe<&2, S.Cfg>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(ue))) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.ok(st, Gsm.Gsm.with_cfg(st, key, ue, ctx, psi, pti, mm_opts, sm_opts, entropy, cfg)) == True{} : Bool}:
   match cfg:
     case None{}:
       Lw.out_verified(st, key, ue, ctx, "5GSM: no configuration", ec, eg, ev)
     case Some{+c}:
-      Lw.checked(st, key, ue, ctx, c, psi, pti, Gsm.Gsm.validate(c, psi, mm_opts, sm_opts, Up.N4.up(st), S.State.sessions(st), entropy), eg, ec, Ck.validate(c, psi, mm_opts, sm_opts, Up.N4.up(st), S.State.sessions(st), entropy), ev)
+      Lw.checked(st, key, ue, ctx, c, psi, pti, Gsm.Gsm.validate(c, psi, mm_opts, sm_opts, Up.N4.up(st), S.State.sessions(st), entropy), eg, ec, Ck.validate(c, psi, mm_opts, sm_opts, Up.N4.up(st), S.State.sessions(st), entropy), Ck.up(c, psi, mm_opts, sm_opts, Up.N4.up(st), S.State.sessions(st), entropy), ev)
 
 def Lw.establish(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +psi: U32, +pti: U32, +mm_opts: List<&2, I.Ie>, +sm_opts: List<&2, I.Ie>, +entropy: B.Bytes(), +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(ue))) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.ok(st, Gsm.Gsm.establish(st, key, ue, ctx, psi, pti, mm_opts, sm_opts, entropy)) == True{} : Bool}:
   Lw.gsm_with_cfg(st, key, ue, ctx, psi, pti, mm_opts, sm_opts, entropy, S.State.config(st), eg, ec, ev)
@@ -4311,22 +4376,52 @@ def Lw.setup(+st: S.State, +skey: U32, +s: S.Session, +pti: U32, +accept: Sm.Sm,
     case Some{+ue}:
       Lw.setup_ue(st, skey, s, pti, accept, up_seid, ue, S.Phase.ctx(S.Ue.phase(ue)), S.State.config(st), es, em, {==}, e8, ekd)
 
-def Lw.established_as(+st: S.State, +skey: U32, +s: S.Session, +pti: U32, +accept: Sm.Sm, +ok: Bool, +up: Maybe<&2, B.Bytes()>, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +eu: {Lv.seid_ok(up) == True{} : Bool}, +ekd: {Lv.kept(st, skey) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.established_as(st, skey, s, pti, accept, ok, up)) == True{} : Bool}:
+# The association asked for again beside an outcome (Up.N4.refused).
+def Lw.asked(+st: S.State, +seq: U32, +n: U32, +cfg: Maybe<&2, S.Cfg>) -> {Lv.okf(st, Up.N4.asked(st, seq, n, cfg)) == True{} : Bool}:
+  match cfg:
+    case None{}:
+      {==}
+    case Some{c}:
+      {==}
+
+def Lu.start_mute(+st: S.State, +seq: U32, +n: U32, +cfg: Maybe<&2, S.Cfg>) -> {PF.Fs.mute(N.Out.tx(Up.N4.asked(st, seq, n, cfg)), N.Out.acts(Up.N4.asked(st, seq, n, cfg))) == True{} : Bool}:
+  match cfg:
+    case None{}:
+      {==}
+    case Some{c}:
+      {==}
+
+def Lu.after(+st: S.State, +l: N.GOut(), +o: N.GOut(), +hl: {Lv.okf(st, l) == True{} : Bool}, +h: {Lv.okf(st, o) == True{} : Bool}, +hm: {PF.Fs.mute(N.Out.tx(o), N.Out.acts(o)) == True{} : Bool}) -> {Lv.okf(st, N.Out.join(l, o)) == True{} : Bool}:
+  Lv.join(st, l, o, hl, h, P.Bool.or_r(PF.Fs.mute(N.Out.tx(l), N.Out.acts(l)), PF.Fs.mute(N.Out.tx(o), N.Out.acts(o)), hm))
+
+def Lw.again_if(+st: S.State, +o: N.GOut(), +gone: Bool, +h: {Lv.okf(st, o) == True{} : Bool}) -> {Lv.okf(st, Up.N4.again_if(st, o, gone)) == True{} : Bool}:
+  match gone:
+    case True{}:
+      +seq = U32.add(S.State.pfcp_seq(st), 1)
+      +a = Up.N4.asked(st, seq, 2, S.State.config(st))
+      Lv.also(st, N.Out.join(o, a), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}], Lu.after(st, o, a, h, Lw.asked(st, seq, 2, S.State.config(st)), Lu.start_mute(st, seq, 2, S.State.config(st))), {==}, {==}, {==})
+    case False{}:
+      h
+
+def Lw.n4_refused(+st: S.State, +msg: Pf.Msg, +o: N.GOut(), +h: {Lv.okf(st, o) == True{} : Bool}) -> {Lv.okf(st, Up.N4.refused(st, msg, o)) == True{} : Bool}:
+  Lw.again_if(st, o, Bool.and(Up.N4.none_there(Up.N4.cause(msg)), Up.Link.set_up(S.N4.link(S.State.n4(st)))), h)
+
+def Lw.established_as(+st: S.State, +skey: U32, +s: S.Session, +pti: U32, +accept: Sm.Sm, +msg: Pf.Msg, +ok: Bool, +up: Maybe<&2, B.Bytes()>, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +eu: {Lv.seid_ok(up) == True{} : Bool}, +ekd: {Lv.kept(st, skey) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.established_as(st, skey, s, pti, accept, msg, ok, up)) == True{} : Bool}:
   match ok up:
     case True{} Some{+up_seid}:
       Lw.setup(st, skey, s, pti, accept, up_seid, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), es, {==}, eu, ekd)
     case True{} None{}:
-      Lw.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st), es, ekd)
+      Lw.n4_refused(st, msg, Gsm.Gsm.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st)), Lw.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st), es, ekd))
     case False{} Some{up_seid}:
-      Lw.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st), es, ekd)
+      Lw.n4_refused(st, msg, Gsm.Gsm.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st)), Lw.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st), es, ekd))
     case False{} None{}:
-      Lw.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st), es, ekd)
+      Lw.n4_refused(st, msg, Gsm.Gsm.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st)), Lw.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st), es, ekd))
 
 def Lw.established_phase(+st: S.State, +skey: U32, +s: S.Session, +msg: Pf.Msg, +p: S.SPhase, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +eki: {Lv.kept_if(st, skey, p) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.established_phase(st, skey, s, msg, p)) == True{} : Bool}:
   match p:
     case S.Creating{+guard, +pti, +accept, +request}:
       +ekd = Lv.kept_at(st, skey, S.Creating{guard, pti, accept, request}, eki, {==})
-      Lw.established_as(st, skey, s, pti, accept, Up.N4.accepted(Up.N4.cause(msg)), Up.N4.up_seid(msg), es, Lv.up_seid(msg), ekd)
+      Lw.established_as(st, skey, s, pti, accept, msg, Up.N4.accepted(Up.N4.cause(msg)), Up.N4.up_seid(msg), es, Lv.up_seid(msg), ekd)
     case S.Setting{guard, pti}:
       {==}
     case S.Modifying{guard, request}:
@@ -4347,9 +4442,6 @@ def Lw.established(+st: S.State, +msg: Pf.Msg, +m: Maybe<&2, Sigma<&2, &2, U32, 
 
 # Path Switch: a repointed session settled
 # ----------------------------------------
-
-def Lw.repoint_done(+st: S.State, +skey: U32, +s: S.Session, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +ekd: {Lv.kept(st, skey) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.repoint_done(st, skey, s, False{})) == True{} : Bool}:
-  Lv.dels(st, [(skey, s)], S.State.pfcp_seq(st), Lw.one(st, skey, s, es), Lv.one_kept(st, skey, s, ekd))
 
 # The Path Switch done: the context the releases leave written, or the UE
 # released if it has no room left.
@@ -4433,8 +4525,15 @@ def Lw.switch_next(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S
     case False{}:
       Lw.switch_end(st, key, ue, ctx, nh, released, switched, S.State.config(st), eg, p0, ep, hb, er, ec, ev)
 
-def Lw.switch_ue(+st: S.State, +skey: U32, +s: S.Session, +ok: Bool, +ue: S.Ue, +p: S.Phase, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p : S.Phase}) -> {Lv.okf(st, Gsm.Gsm.switch_ue(st, skey, s, ok, ue, p)) == True{} : Bool}:
+def Lw.switch_ue(+st: S.State, +skey: U32, +s: S.Session, +ok: Bool, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == S.Switching{ctx, nh, released} : S.Phase}) -> {Lv.okf(st, Gsm.Gsm.switch_ue(st, skey, s, ok, ue, ctx, nh, released)) == True{} : Bool}:
+  +key = S.Session.ue(s)
+  +psi = S.Session.psi(s)
+  Lw.switch_next(st, key, ue, ctx, nh, Gsm.Gsm.psi_if(psi, released, Bool.not(ok)), Gsm.Gsm.psi_if(psi, Gsm.Gsm.active_psis(key, S.State.sessions(st)), ok), Gsm.Gsm.waits(key, skey, S.State.sessions(st)), eg, S.Switching{ctx, nh, released}, ep, {==}, Lv.ends_at(st, key, ue, S.Switching{ctx, nh, released}, eg, ep, {==}), Lv.chain_at(st, key, ue, S.Switching{ctx, nh, released}, eg, ep, Some{nh}, Lv.chains_same(nh)), PF.Fs.view_at(st, key, ue, S.Switching{ctx, nh, released}, eg, ep))
+
+def Lw.switched_in(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +p: S.Phase, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p : S.Phase}) -> {Lv.okf(st, Gsm.Gsm.switched_in(st, skey, s, ue, p)) == True{} : Bool}:
   match p:
+    case S.Switching{+ctx, +nh, +released}:
+      Lw.switch_ue(st, skey, s, True{}, ue, ctx, nh, released, eg, ep)
     case S.Created{}:
       {==}
     case S.Identifying{guard}:
@@ -4447,10 +4546,6 @@ def Lw.switch_ue(+st: S.State, +skey: U32, +s: S.Session, +ok: Bool, +ue: S.Ue, 
       {==}
     case S.Registered{ctx, nh, released}:
       {==}
-    case S.Switching{+ctx, +nh, +released}:
-      +key = S.Session.ue(s)
-      +psi = S.Session.psi(s)
-      Lw.switch_next(st, key, ue, ctx, nh, Gsm.Gsm.psi_if(psi, released, Bool.not(ok)), Gsm.Gsm.psi_if(psi, Gsm.Gsm.active_psis(key, S.State.sessions(st)), ok), Gsm.Gsm.waits(key, skey, S.State.sessions(st)), eg, S.Switching{ctx, nh, released}, ep, {==}, Lv.ends_at(st, key, ue, S.Switching{ctx, nh, released}, eg, ep, {==}), Lv.chain_at(st, key, ue, S.Switching{ctx, nh, released}, eg, ep, Some{nh}, Lv.chains_same(nh)), PF.Fs.view_at(st, key, ue, S.Switching{ctx, nh, released}, eg, ep))
     case S.Handover{ctx, nh, source, leg, owed}:
       {==}
     case S.Renewing{guard, ctx, nh, step}:
@@ -4458,31 +4553,66 @@ def Lw.switch_ue(+st: S.State, +skey: U32, +s: S.Session, +ok: Bool, +ue: S.Ue, 
     case S.Releasing{guard}:
       {==}
 
-def Lw.switch_of(+st: S.State, +skey: U32, +s: S.Session, +ok: Bool, +m: Maybe<&2, S.Ue>, +em: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == m : Maybe<&2, S.Ue>}) -> {Lv.okf(st, Gsm.Gsm.switch_of(st, skey, s, ok, m)) == True{} : Bool}:
+def Lw.switched_of(+st: S.State, +skey: U32, +s: S.Session, +m: Maybe<&2, S.Ue>, +em: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == m : Maybe<&2, S.Ue>}) -> {Lv.okf(st, Gsm.Gsm.switched_of(st, skey, s, m)) == True{} : Bool}:
   match m:
     case None{}:
       {==}
     case Some{+ue}:
-      Lw.switch_ue(st, skey, s, ok, ue, S.Ue.phase(ue), em, {==})
+      Lw.switched_in(st, skey, s, ue, S.Ue.phase(ue), em, {==})
 
-def Lw.repointed(+st: S.State, +skey: U32, +s: S.Session, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +ekd: {Lv.kept(st, skey) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.repointed(st, skey, s, False{})) == True{} : Bool}:
-  Lv.join(st, Gsm.Gsm.repoint_done(st, skey, s, False{}), Gsm.Gsm.switch_of(st, skey, s, False{}, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st))), Lw.repoint_done(st, skey, s, es, ekd), Lw.switch_of(st, skey, s, False{}, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), {==}), P.Bool.or_l(PF.Fs.mute(N.Out.tx(Gsm.Gsm.repoint_done(st, skey, s, False{})), N.Out.acts(Gsm.Gsm.repoint_done(st, skey, s, False{}))), PF.Fs.mute(N.Out.tx(Gsm.Gsm.switch_of(st, skey, s, False{}, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))), N.Out.acts(Gsm.Gsm.switch_of(st, skey, s, False{}, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st))))), PF.Fs.deletions_mute([(skey, s)], S.State.pfcp_seq(st))))
+def Lw.refused_in(+st: S.State, +skey: U32, +s: S.Session, +ue: S.Ue, +p: S.Phase, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p : S.Phase}, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +ekd: {Lv.kept(st, skey) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.refused_in(st, skey, s, ue, p)) == True{} : Bool}:
+  match p:
+    case S.Switching{+ctx, +nh, +released}:
+      +a = Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st))
+      +b = Gsm.Gsm.switch_ue(st, skey, s, False{}, ue, ctx, nh, released)
+      Lv.join(st, a, b, Lv.dels(st, [(skey, s)], S.State.pfcp_seq(st), Lw.one(st, skey, s, es), Lv.one_kept(st, skey, s, ekd)), Lw.switch_ue(st, skey, s, False{}, ue, ctx, nh, released, eg, ep), P.Bool.or_l(PF.Fs.mute(N.Out.tx(a), N.Out.acts(a)), PF.Fs.mute(N.Out.tx(b), N.Out.acts(b)), PF.Fs.deletions_mute([(skey, s)], S.State.pfcp_seq(st))))
+    case S.Created{}:
+      Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd)
+    case S.Identifying{guard}:
+      Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd)
+    case S.Authenticating{guard, av, resynced, supi}:
+      Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd)
+    case S.SecurityMode{guard, ctx, k_amf}:
+      Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd)
+    case S.ContextSetup{guard, ctx, nh, response, complete}:
+      Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd)
+    case S.Registered{ctx, nh, released}:
+      Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd)
+    case S.Handover{ctx, nh, source, leg, owed}:
+      Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd)
+    case S.Renewing{guard, ctx, nh, step}:
+      Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd)
+    case S.Releasing{guard}:
+      Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd)
 
-def Lw.repointed_f(+st: S.State, +skey: U32, +s: S.Session, +ok: Bool, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +kf: {Bool.or(S.Session.known(s), Bool.not(S.Sessions.known(S.State.sessions(st)))) == True{} : Bool}, +ekd: {Lv.kept(st, skey) == True{} : Bool}, +eh: {Tb.Table.has(S.Session, skey, S.State.sessions(st)) == True{} : Bool}) -> {Lv.fine(st, Gsm.Gsm.repointed(st, skey, s, ok)) == True{} : Bool}:
+def Lw.refused_of(+st: S.State, +skey: U32, +s: S.Session, +m: Maybe<&2, S.Ue>, +em: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == m : Maybe<&2, S.Ue>}, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +ekd: {Lv.kept(st, skey) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.refused_of(st, skey, s, m)) == True{} : Bool}:
+  match m:
+    case None{}:
+      Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd)
+    case Some{+ue}:
+      Lw.refused_in(st, skey, s, ue, S.Ue.phase(ue), em, {==}, es, ekd)
+
+def Lw.refused(+st: S.State, +skey: U32, +s: S.Session, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +ekd: {Lv.kept(st, skey) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.refused(st, skey, s)) == True{} : Bool}:
+  Lw.refused_of(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), {==}, es, ekd)
+
+def Lw.repointed_as(+st: S.State, +skey: U32, +s: S.Session, +msg: Pf.Msg, +ok: Bool, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +ekd: {Lv.kept(st, skey) == True{} : Bool}, +kf: {Bool.or(S.Session.known(s), Bool.not(S.Sessions.known(S.State.sessions(st)))) == True{} : Bool}, +eh: {Tb.Table.has(S.Session, skey, S.State.sessions(st)) == True{} : Bool}) -> {Lv.fine(st, Gsm.Gsm.repointed_as(st, skey, s, msg, ok)) == True{} : Bool}:
   match ok:
     case True{}:
-      Lv.settled(st, skey, S.Session.up_seid(s), S.Session.seq(s), Gsm.Gsm.switch_of(st, skey, s, True{}, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st))), ekd, eh, kf, Lv.ok_of(st, Gsm.Gsm.switch_of(st, skey, s, True{}, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st))), Lw.switch_of(st, skey, s, True{}, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), {==})))
+      +b = Gsm.Gsm.switched_of(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
+      Lv.settled(st, skey, S.Session.up_seid(s), S.Session.seq(s), b, ekd, eh, kf, Lv.ok_of(st, b, Lw.switched_of(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), {==})))
     case False{}:
-      Lv.ok_fine(st, Gsm.Gsm.repointed(st, skey, s, False{}), Lv.ok_of(st, Gsm.Gsm.repointed(st, skey, s, False{}), Lw.repointed(st, skey, s, es, ekd)))
+      +o = Up.N4.refused(st, msg, Gsm.Gsm.refused(st, skey, s))
+      Lv.ok_fine(st, o, Lv.ok_of(st, o, Lw.n4_refused(st, msg, Gsm.Gsm.refused(st, skey, s), Lw.refused(st, skey, s, es, ekd))))
 
-def Lw.modified_as(+st: S.State, +skey: U32, +s: S.Session, +ok: Bool, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +kf: {Bool.or(S.Session.known(s), Bool.not(S.Sessions.known(S.State.sessions(st)))) == True{} : Bool}, +ekd: {Lv.kept(st, skey) == True{} : Bool}, +eh: {Tb.Table.has(S.Session, skey, S.State.sessions(st)) == True{} : Bool}) -> {Lv.fine(st, Gsm.Gsm.modified_as(st, skey, s, ok)) == True{} : Bool}:
+def Lw.modified_as(+st: S.State, +skey: U32, +s: S.Session, +msg: Pf.Msg, +ok: Bool, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +kf: {Bool.or(S.Session.known(s), Bool.not(S.Sessions.known(S.State.sessions(st)))) == True{} : Bool}, +ekd: {Lv.kept(st, skey) == True{} : Bool}, +eh: {Tb.Table.has(S.Session, skey, S.State.sessions(st)) == True{} : Bool}) -> {Lv.fine(st, Gsm.Gsm.modified_as(st, skey, s, msg, ok)) == True{} : Bool}:
   match ok:
     case True{}:
       +v : S.SVar = S.SVar{S.Session.up_seid(s), S.Session.seq(s), S.Active{}}
       +n : N.Act = N.Note{F.Info{}, "5GSM: PDU session active"}
       P.Bool.or_r(Lv.ok(st, (S.Aside{S.Revar{skey, v}}, [N.TimerCancel{skey}, n])), Lv.settles(st, S.Aside{S.Revar{skey, v}}, [N.TimerCancel{skey}, n]), P.Bool.and_intro(Lv.kept(st, skey), Bool.and(Tb.Table.has(S.Session, skey, S.State.sessions(st)), Lv.ok(st, (S.Aside{S.Revar{skey, v}}, [n]))), ekd, P.Bool.and_intro(Tb.Table.has(S.Session, skey, S.State.sessions(st)), Lv.ok(st, (S.Aside{S.Revar{skey, v}}, [n])), eh, kf)))
     case False{}:
-      Lv.ok_fine(st, Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)), Lv.ok_of(st, Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)), Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd)))
+      +o = Up.N4.refused(st, msg, Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)))
+      Lv.ok_fine(st, o, Lv.ok_of(st, o, Lw.n4_refused(st, msg, Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)), Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd))))
 
 def Lw.modified_phase(+st: S.State, +skey: U32, +s: S.Session, +msg: Pf.Msg, +p: S.SPhase, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +kf: {Bool.or(S.SPhase.knows(p, S.Session.known(s)), Bool.not(S.Sessions.known(S.State.sessions(st)))) == True{} : Bool}, +eki: {Lv.kept_if(st, skey, p) == True{} : Bool}, +eh: {Tb.Table.has(S.Session, skey, S.State.sessions(st)) == True{} : Bool}) -> {Lv.fine(st, Gsm.Gsm.modified_phase(st, skey, s, msg, p)) == True{} : Bool}:
   match p:
@@ -4492,10 +4622,10 @@ def Lw.modified_phase(+st: S.State, +skey: U32, +s: S.Session, +msg: Pf.Msg, +p:
       {==}
     case S.Modifying{+guard, +request}:
       +ekd = Lv.kept_at(st, skey, S.Modifying{guard, request}, eki, {==})
-      Lw.modified_as(st, skey, s, Up.N4.accepted(Up.N4.cause(msg)), es, kf, ekd, eh)
+      Lw.modified_as(st, skey, s, msg, Up.N4.accepted(Up.N4.cause(msg)), es, kf, ekd, eh)
     case S.Repointing{+guard, +request}:
       +ekd = Lv.kept_at(st, skey, S.Repointing{guard, request}, eki, {==})
-      Lw.repointed_f(st, skey, s, Up.N4.accepted(Up.N4.cause(msg)), es, kf, ekd, eh)
+      Lw.repointed_as(st, skey, s, msg, Up.N4.accepted(Up.N4.cause(msg)), es, ekd, kf, eh)
     case S.Deleting{guard, request}:
       {==}
     case S.Active{}:
@@ -4529,7 +4659,30 @@ def Lw.deleted_notes(+st: S.State, +ok: Bool) -> {Lv.actsw(st, Gsm.Gsm.deleted_n
     case False{}:
       {==}
 
-def Lw.deleted_phase(+st: S.State, +skey: U32, +msg: Pf.Msg, +p: S.SPhase) -> {Lv.okw(st, Gsm.Gsm.deleted_phase(skey, msg, p)) == True{} : Bool}:
+# The association asked for again beside the end of a deletion.
+def Lw.asked_w(+st: S.State, +tx: S.Tx, +acts: List<&2, N.Act>, +seq: U32, +n: U32, +cfg: Maybe<&2, S.Cfg>, +h: {Lv.okw(st, (tx, acts)) == True{} : Bool}) -> {Lv.okw(st, N.Out.also(N.Out.join((tx, acts), Up.N4.asked(st, seq, n, cfg)), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}])) == True{} : Bool}:
+  match cfg:
+    case None{}:
+      +ha = P.Bool.and_true_l(Lv.actsw(st, acts), Lv.homedw(st, tx, S.State.ues(st)), h)
+      +ht = P.Bool.and_true_r(Lv.actsw(st, acts), Lv.homedw(st, tx, S.State.ues(st)), h)
+      +xs = List.append(&2, N.Act, acts, [])
+      P.Bool.and_intro(Lv.actsw(st, List.append(&2, N.Act, xs, [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}])), Bool.and(Lv.homedw(st, tx, S.State.ues(st)), True{}), Lv.appendw(st, xs, [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}], Lv.appendw(st, acts, [], ha, {==}), {==}), P.Bool.and_intro(Lv.homedw(st, tx, S.State.ues(st)), True{}, ht, {==}))
+    case Some{+c}:
+      +ha = P.Bool.and_true_l(Lv.actsw(st, acts), Lv.homedw(st, tx, S.State.ues(st)), h)
+      +ht = P.Bool.and_true_r(Lv.actsw(st, acts), Lv.homedw(st, tx, S.State.ues(st)), h)
+      +request = Up.N4.assoc_setup(c, S.N4.recovery(S.State.n4(st)), seq)
+      +ys : List<&2, N.Act> = [N.Pfcp{None{}, request}, N.TimerStart{None{}, S.N4.timer(), Up.N4.t1_ms()}]
+      +xs = List.append(&2, N.Act, acts, ys)
+      P.Bool.and_intro(Lv.actsw(st, List.append(&2, N.Act, xs, [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}])), Bool.and(Lv.homedw(st, tx, S.State.ues(st)), True{}), Lv.appendw(st, xs, [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}], Lv.appendw(st, acts, ys, ha, {==}), {==}), P.Bool.and_intro(Lv.homedw(st, tx, S.State.ues(st)), True{}, ht, {==}))
+
+def Lw.again_w(+st: S.State, +o: N.GOut(), +gone: Bool, +h: {Lv.okw(st, o) == True{} : Bool}) -> {Lv.okw(st, Up.N4.again_if(st, o, gone)) == True{} : Bool}:
+  match o gone:
+    case (+tx, +acts) True{}:
+      Lw.asked_w(st, tx, acts, U32.add(S.State.pfcp_seq(st), 1), 2, S.State.config(st), h)
+    case (+tx, +acts) False{}:
+      h
+
+def Lw.deleted_phase(+st: S.State, +skey: U32, +msg: Pf.Msg, +p: S.SPhase) -> {Lv.okw(st, Gsm.Gsm.deleted_phase(st, skey, msg, p)) == True{} : Bool}:
   match p:
     case S.Creating{guard, pti, accept, request}:
       {==}
@@ -4540,11 +4693,12 @@ def Lw.deleted_phase(+st: S.State, +skey: U32, +msg: Pf.Msg, +p: S.SPhase) -> {L
     case S.Repointing{guard, request}:
       {==}
     case S.Deleting{guard, request}:
-      P.Bool.and_intro(Lv.actsw(st, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg)))), True{}, Lw.deleted_notes(st, Up.N4.accepted(Up.N4.cause(msg))), {==})
+      +notes = Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg)))
+      Lw.again_w(st, (S.Aside{S.DelSession{skey}}, notes), Bool.and(Up.N4.none_there(Up.N4.cause(msg)), Up.Link.set_up(S.N4.link(S.State.n4(st)))), P.Bool.and_intro(Lv.actsw(st, notes), True{}, Lw.deleted_notes(st, Up.N4.accepted(Up.N4.cause(msg))), {==}))
     case S.Active{}:
       {==}
 
-def Lw.deleted(+st: S.State, +msg: Pf.Msg, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> {Lv.okw(st, Gsm.Gsm.deleted(msg, m)) == True{} : Bool}:
+def Lw.deleted(+st: S.State, +msg: Pf.Msg, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> {Lv.okw(st, Gsm.Gsm.deleted(st, msg, m)) == True{} : Bool}:
   match m:
     case None{}:
       {==}
@@ -4764,7 +4918,7 @@ def Lw.gsm_expired(+st: S.State, +skey: U32, +s: S.Session, +p: S.SPhase, +es: {
       Lw.resend_if(st, skey, s, S.Modifying{S.Guard{U32.add(S.Guard.retries(guard), 1)}, request}, request, Gsm.Gsm.drop(st, skey, s, S.State.pfcp_seq(st)), U32.is_lt(S.Guard.retries(guard), Up.N4.n1()), {==}, es, ekd, kf, Lw.drop(st, skey, s, S.State.pfcp_seq(st), es, ekd))
     case S.Repointing{+guard, +request}:
       +ekd = Lv.kept_at(st, skey, S.Repointing{guard, request}, eki, {==})
-      Lw.resend_if(st, skey, s, S.Repointing{S.Guard{U32.add(S.Guard.retries(guard), 1)}, request}, request, Gsm.Gsm.repointed(st, skey, s, False{}), U32.is_lt(S.Guard.retries(guard), Up.N4.n1()), {==}, es, ekd, kf, Lw.repointed(st, skey, s, es, ekd))
+      Lw.resend_if(st, skey, s, S.Repointing{S.Guard{U32.add(S.Guard.retries(guard), 1)}, request}, request, Gsm.Gsm.refused(st, skey, s), U32.is_lt(S.Guard.retries(guard), Up.N4.n1()), {==}, es, ekd, kf, Lw.refused(st, skey, s, es, ekd))
     case S.Deleting{guard, request}:
       Empty.absurd({Lv.okf(st, Gsm.Gsm.expired(st, skey, s, S.Deleting{guard, request})) == True{} : Bool}, P.Refute.bool(ehd))
     case S.Active{}:
@@ -4773,15 +4927,8 @@ def Lw.gsm_expired(+st: S.State, +skey: U32, +s: S.Session, +p: S.SPhase, +es: {
 # Timers
 # ------
 
-def Lw.asked(+st: S.State, +cfg: Maybe<&2, S.Cfg>) -> {Lv.okf(st, Up.N4.asked(st, cfg)) == True{} : Bool}:
-  match cfg:
-    case None{}:
-      {==}
-    case Some{c}:
-      {==}
-
 def Lw.n4_start(+st: S.State) -> {Lv.okf(st, Up.N4.start(st)) == True{} : Bool}:
-  Lw.asked(st, S.State.config(st))
+  Lw.asked(st, S.State.pfcp_seq(st), 1, S.State.config(st))
 
 def Lw.gave_up(+st: S.State, +req: S.Req) -> {Lv.okf(st, Up.N4.gave_up(st, req)) == True{} : Bool}:
   match req:
@@ -4790,28 +4937,120 @@ def Lw.gave_up(+st: S.State, +req: S.Req) -> {Lv.okf(st, Up.N4.gave_up(st, req))
     case S.Heartbeat{stamp}:
       Lv.also(st, Up.N4.start(st), [N.Note{F.Warn{}, "PFCP: no Heartbeat Response; association with the UPF lost"}], Lw.n4_start(st), {==}, {==}, {==})
 
-def Lw.again(+st: S.State, +req: S.Req, +request: B.Bytes(), +seq: U32, +resent: U32, +more: Bool) -> {Lv.okf(st, Up.N4.again(st, req, request, seq, resent, more)) == True{} : Bool}:
+def Lw.wait_again(+st: S.State, +req: S.Req, +request: B.Bytes(), +seq: U32, +resent: U32, +r2: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{req, request, seq, resent} : S.Link}) -> {Lv.okf(st, Up.N4.wait(req, request, seq, r2)) == True{} : Bool}:
+  match req:
+    case S.Setup{}:
+      {==}
+    case S.Heartbeat{+stamp}:
+      Lv.linked_at(st, S.Waiting{S.Heartbeat{stamp}, request, seq, r2}, S.Waiting{S.Heartbeat{stamp}, request, seq, resent}, el, {==})
+
+def Lw.again(+st: S.State, +req: S.Req, +request: B.Bytes(), +seq: U32, +resent: U32, +more: Bool, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{req, request, seq, resent} : S.Link}) -> {Lv.okf(st, Up.N4.again(st, req, request, seq, resent, more)) == True{} : Bool}:
   match more:
     case True{}:
-      {==}
+      Lw.wait_again(st, req, request, seq, resent, U32.add(resent, 1), el)
     case False{}:
       Lw.gave_up(st, req)
 
-def Lw.n4_expired(+st: S.State, +link: S.Link) -> {Lv.okf(st, Up.N4.expired(st, link)) == True{} : Bool}:
+# The first session that belongs to a UE is a row of the table, and does.
+def Lv.living(+ss: Tb.Table(S.Session)) -> {Lv.found(S.Sessions.living(ss), ss) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+key, +t) <> +more:
+      Lv.pick(key, t, S.Sessions.living(more), S.SPhase.live(S.Session.phase(t)), more, Lv.living(more))
+
+def Lv.got_living(ss: Tb.Table(S.Session)) -> Lv.Got(S.Sessions.living(ss), ss):
+  match ss:
+    case Nil{}:
+      Unit{}
+    case (+k0, +t0) <> +more:
+      Lv.got_pick(k0, t0, more, S.Sessions.living(more), S.SPhase.live(S.Session.phase(t0)), Lv.got_living(more))
+
+def Lv.lives(m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{(k, s)}:
+      S.SPhase.live(S.Session.phase(s))
+
+def Lv.lives_pick(+k: U32, +t: S.Session, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, +b: Bool, +eb: {S.SPhase.live(S.Session.phase(t)) == b : Bool}, +h: {Lv.lives(m) == True{} : Bool}) -> {Lv.lives(S.Sessions.pick(k, t, m, b)) == True{} : Bool}:
+  match b:
+    case True{}:
+      eb
+    case False{}:
+      h
+
+def Lv.lives_living(ss: Tb.Table(S.Session)) -> {Lv.lives(S.Sessions.living(ss)) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k, +t) <> +more:
+      Lv.lives_pick(k, t, S.Sessions.living(more), S.SPhase.live(S.Session.phase(t)), {==}, Lv.lives_living(more))
+
+# With none, every session is being deleted.
+def Lv.dying_if(+k: U32, +t: S.Session, +more: Tb.Table(S.Session), +b: Bool, +eb: {S.SPhase.live(S.Session.phase(t)) == b : Bool}, +e: {S.Sessions.pick(k, t, S.Sessions.living(more), b) == None{} : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}, ih: {S.Sessions.living(more) == None{} : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>} -> {S.Sessions.dying(more) == True{} : Bool}) -> {S.Sessions.dying((k, t) <> more) == True{} : Bool}:
+  match b:
+    case True{}:
+      Empty.absurd({S.Sessions.dying((k, t) <> more) == True{} : Bool}, P.Refute.none_some(Sigma<&2, &2, U32, _ => S.Session>, (k, t), Equal.sym(Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, Some{(k, t)}, None{}, e)))
+    case False{}:
+      P.Bool.and_intro(Bool.not(S.SPhase.live(S.Session.phase(t))), S.Sessions.dying(more), P.Bool.not_false(S.SPhase.live(S.Session.phase(t)), eb), ih(e))
+
+def Lv.dying(ss: Tb.Table(S.Session), +e: {S.Sessions.living(ss) == None{} : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}) -> {S.Sessions.dying(ss) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k, +t) <> +more:
+      Lv.dying_if(k, t, more, S.SPhase.live(S.Session.phase(t)), {==}, e, +h => Lv.dying(more, h))
+
+def Lw.lost(+st: S.State, +skey: U32, +s: S.Session, +p: S.SPhase, +es: {Lv.tagged(S.Session.tag(s), S.State.sessions(st)) == True{} : Bool}, +eki: {Lv.kept_if(st, skey, p) == True{} : Bool}, +ehd: {S.SPhase.live(p) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.lost(st, skey, s, p)) == True{} : Bool}:
+  match p:
+    case S.Creating{+guard, +pti, +accept, +request}:
+      Lw.abort(st, skey, s, pti, 38, S.State.pfcp_seq(st), es, Lv.kept_at(st, skey, S.Creating{guard, pti, accept, request}, eki, {==}))
+    case S.Setting{+guard, +pti}:
+      Lw.refused(st, skey, s, es, Lv.kept_at(st, skey, S.Setting{guard, pti}, eki, {==}))
+    case S.Modifying{+guard, +request}:
+      Lw.refused(st, skey, s, es, Lv.kept_at(st, skey, S.Modifying{guard, request}, eki, {==}))
+    case S.Repointing{+guard, +request}:
+      Lw.refused(st, skey, s, es, Lv.kept_at(st, skey, S.Repointing{guard, request}, eki, {==}))
+    case S.Active{}:
+      Lw.refused(st, skey, s, es, Lv.kept_at(st, skey, S.Active{}, eki, {==}))
+    case S.Deleting{guard, request}:
+      Empty.absurd({Lv.okf(st, Gsm.Gsm.lost(st, skey, s, S.Deleting{guard, request})) == True{} : Bool}, P.Refute.bool(ehd))
+
+def Lw.cleared(+st: S.State, +stamp: S.Stamp, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, +em: {S.Sessions.living(S.State.sessions(st)) == m : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}) -> {Lv.okf(st, Up.N4.cleared(st, stamp, m)) == True{} : Bool}:
+  match m:
+    case None{}:
+      +seq = S.State.pfcp_seq(st)
+      Lv.linked_none(st, S.Waiting{S.Heartbeat{stamp}, Up.N4.heartbeat(Pf.Type.heartbeat_request(), S.N4.recovery(S.State.n4(st)), seq), seq, 0}, Lv.dying(S.State.sessions(st), em))
+    case Some{found}:
+      {==}
+
+def Lw.clear(+st: S.State, +stamp: S.Stamp, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, +em: {S.Sessions.living(S.State.sessions(st)) == m : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}, +hf: {Lv.found(m, S.State.sessions(st)) == True{} : Bool}, hg: Lv.Got(m, S.State.sessions(st)), +hl: {Lv.lives(m) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.clear(st, stamp, m)) == True{} : Bool}:
+  match m:
+    case None{}:
+      Lw.cleared(st, stamp, None{}, em)
+    case Some{(+skey, +s)}:
+      Lv.also(st, Gsm.Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn(), Lw.lost(st, skey, s, S.Session.phase(s), Lv.owns(skey, s, S.State.sessions(st), hf), Lv.kept_got(st, skey, s, hg), hl), {==}, {==}, {==})
+
+def Lw.node_fired(+st: S.State, +link: S.Link, +el: {S.N4.link(S.State.n4(st)) == link : S.Link}) -> {Lv.okf(st, Gsm.Gsm.node_fired(st, link)) == True{} : Bool}:
   match link:
     case S.Idle{}:
       {==}
     case S.Waiting{+req, +request, +seq, +resent}:
-      Lw.again(st, req, request, seq, resent, U32.is_lt(resent, Up.N4.n1()))
+      Lw.again(st, req, request, seq, resent, U32.is_lt(resent, Up.N4.n1()), el)
     case S.Paused{}:
       Lw.n4_start(st)
-    case S.Up{stamp}:
-      {==}
+    case S.Clearing{+stamp}:
+      +ss = S.State.sessions(st)
+      Lw.clear(st, stamp, S.Sessions.living(ss), {==}, Lv.living(ss), Lv.got_living(ss), Lv.lives_living(ss))
+    case S.Up{+stamp}:
+      +seq = S.State.pfcp_seq(st)
+      Lv.linked_at(st, S.Waiting{S.Heartbeat{S.Known{stamp}}, Up.N4.heartbeat(Pf.Type.heartbeat_request(), S.N4.recovery(S.State.n4(st)), seq), seq, 0}, S.Up{stamp}, el, {==})
 
 def Lw.node_timer(+st: S.State, +ok: Bool) -> {Lv.okf(st, K.Kernel.node_timer(st, ok)) == True{} : Bool}:
   match ok:
     case True{}:
-      Lw.n4_expired(st, S.N4.link(S.State.n4(st)))
+      Lw.node_fired(st, S.N4.link(S.State.n4(st)), {==})
     case False{}:
       {==}
 
@@ -5233,7 +5472,7 @@ def Dw.Resend(-ok: N.GOut() -> Type, +st: S.State, -ev: F.Evt) -> Type:
   @k:U32 -> @t:S.Session -> @g:S.Guard -> @r:B.Bytes() -> {ev == F.TimerFired{k} : F.Evt} -> {Tb.Table.get(S.Ue, k, S.State.ues(st)) == None{} : Maybe<&2, S.Ue>} -> {Tb.Table.get(S.Session, k, S.State.sessions(st)) == Some{t} : Maybe<&2, S.Session>} -> {S.Session.phase(t) == S.Deleting{g, r} : S.SPhase} -> ok(Gsm.Gsm.expired(st, k, t, S.Deleting{g, r}))
 
 def Dw.Answered(-ok: N.GOut() -> Type, +st: S.State, -ev: F.Evt) -> Type:
-  @len:U32 -> @bytes:B.Bytes() -> @msg:Pf.Msg -> @rest:B.Bytes() -> {ev == F.PfcpData{len, bytes} : F.Evt} -> {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)} -> {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))))
+  @len:U32 -> @bytes:B.Bytes() -> @msg:Pf.Msg -> @rest:B.Bytes() -> {ev == F.PfcpData{len, bytes} : F.Evt} -> {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)} -> {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))))
 
 def Dw.Settled(-ok: N.GOut() -> Type, +st: S.State) -> Type:
   @k:U32 -> @tx:S.Tx -> @more:List<&2, N.Act> -> {Lv.kept(st, k) == True{} : Bool} -> {Tb.Table.has(S.Session, k, S.State.sessions(st)) == True{} : Bool} -> {Lv.ok(st, (tx, more)) == True{} : Bool} -> ok((tx, N.TimerCancel{k} <> more))
@@ -5327,288 +5566,27 @@ def Dw.fired_ue(-ok: N.GOut() -> Type, +st: S.State, +timer: U32, +m: Maybe<&2, 
       +o = Gmm.Gmm.expired(st, timer, ue, S.Ue.phase(ue))
       lift(o, Lv.ok_of(st, o, Lw.expired(st, timer, ue, S.Ue.phase(ue), Lv.has_held(st, timer, Lv.get_has(S.State.ues(st), timer, ue, em)), em, {==})))
 
-# The sessions the UPF lost
-# -------------------------
-# What a UE is told of them keeps the tables of sessions and contexts but for
-# its own phase, which it renews no keys of, and goes to no other UE.
-def Lu.mine(+k: U32, tx: S.Tx) -> Bool:
-  match tx:
-    case S.Keep{}:
-      True{}
-    case S.Rephase{key, p, +sent}:
-      U32.is_eq(key, k)
-    case S.Owe{key, psi}:
-      U32.is_eq(key, k)
-    case S.Both{a, b}:
-      Bool.and(Lu.mine(k, a), Lu.mine(k, b))
-    case _:
-      False{}
-
-def Lu.only(+k: U32, tx: S.Tx, +e: {Lu.mine(k, tx) == True{} : Bool}) -> {PF.Fs.only(k, tx) == True{} : Bool}:
-  match tx:
-    case S.Keep{}:
-      {==}
-    case S.Rephase{key, p, +sent}:
-      e
-    case S.Owe{key, psi}:
-      {==}
-    case S.Both{+a, +b}:
-      P.Bool.and_intro(PF.Fs.only(k, a), PF.Fs.only(k, b), Lu.only(k, a, P.Bool.and_true_l(Lu.mine(k, a), Lu.mine(k, b), e)), Lu.only(k, b, P.Bool.and_true_r(Lu.mine(k, a), Lu.mine(k, b), e)))
-    case S.Put{key, ue}:
-      Empty.absurd({PF.Fs.only(k, S.Put{key, ue}) == True{} : Bool}, P.Refute.bool(e))
-    case S.Del{key}:
-      Empty.absurd({PF.Fs.only(k, S.Del{key}) == True{} : Bool}, P.Refute.bool(e))
-    case S.Aside{x}:
-      {==}
-
-def Lu.own(+k: U32, +o: N.GOut()) -> Bool:
-  Bool.and(Lv.quiet(N.Out.tx(o)), Bool.and(Lu.mine(k, N.Out.tx(o)), PF.Fs.to_key(k, N.Out.acts(o))))
-
-def Lu.own_mine(+k: U32, +o: N.GOut(), +h: {Lu.own(k, o) == True{} : Bool}) -> {Lu.mine(k, N.Out.tx(o)) == True{} : Bool}:
-  P.Bool.and_true_l(Lu.mine(k, N.Out.tx(o)), PF.Fs.to_key(k, N.Out.acts(o)), P.Bool.and_true_r(Lv.quiet(N.Out.tx(o)), Bool.and(Lu.mine(k, N.Out.tx(o)), PF.Fs.to_key(k, N.Out.acts(o))), h))
-
-def Lu.own_to(+k: U32, +o: N.GOut(), +h: {Lu.own(k, o) == True{} : Bool}) -> {PF.Fs.to_key(k, N.Out.acts(o)) == True{} : Bool}:
-  P.Bool.and_true_r(Lu.mine(k, N.Out.tx(o)), PF.Fs.to_key(k, N.Out.acts(o)), P.Bool.and_true_r(Lv.quiet(N.Out.tx(o)), Bool.and(Lu.mine(k, N.Out.tx(o)), PF.Fs.to_key(k, N.Out.acts(o))), h))
-
-def Lu.joined(+k: U32, +a: N.GOut(), +b: N.GOut(), +ha: {Lu.own(k, a) == True{} : Bool}, +hb: {Lu.own(k, b) == True{} : Bool}) -> {Lu.own(k, N.Out.join(a, b)) == True{} : Bool}:
-  match a:
-    case (+ta, +aa):
-      match b:
-        case (+tb, +ab):
-          +ra = Bool.and(Lu.mine(k, ta), PF.Fs.to_key(k, aa))
-          +rb = Bool.and(Lu.mine(k, tb), PF.Fs.to_key(k, ab))
-          +ka = P.Bool.and_true_r(Lv.quiet(ta), ra, ha)
-          +kb = P.Bool.and_true_r(Lv.quiet(tb), rb, hb)
-          +xs = List.append(&2, N.Act, aa, ab)
-          P.Bool.and_intro(Bool.and(Lv.quiet(ta), Lv.quiet(tb)), Bool.and(Bool.and(Lu.mine(k, ta), Lu.mine(k, tb)), PF.Fs.to_key(k, xs)), P.Bool.and_intro(Lv.quiet(ta), Lv.quiet(tb), P.Bool.and_true_l(Lv.quiet(ta), ra, ha), P.Bool.and_true_l(Lv.quiet(tb), rb, hb)), P.Bool.and_intro(Bool.and(Lu.mine(k, ta), Lu.mine(k, tb)), PF.Fs.to_key(k, xs), P.Bool.and_intro(Lu.mine(k, ta), Lu.mine(k, tb), P.Bool.and_true_l(Lu.mine(k, ta), PF.Fs.to_key(k, aa), ka), P.Bool.and_true_l(Lu.mine(k, tb), PF.Fs.to_key(k, ab), kb)), PF.Fs.to_key_app(k, aa, ab, P.Bool.and_true_r(Lu.mine(k, ta), PF.Fs.to_key(k, aa), ka), P.Bool.and_true_r(Lu.mine(k, tb), PF.Fs.to_key(k, ab), kb))))
-
-def Lu.join(+k: U32) -> PW.It.Join(o => {Lu.own(k, o) == True{} : Bool}):
-  +a => +b => ha => hb => Lu.joined(k, a, b, ha, hb)
-
-def Lu.sealed(+k: U32, +ctx: Sec.Nas.Ctx, +plain: B.Bytes(), mk: B.Bytes() -> N.Act, hl: @m:B.Bytes() -> {Sec.Nas.is_protected(m) == True{} : Bool} -> {N.Act.nas(mk(m)) == Some{(k, m)} : Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>}, +b: Bool) -> {Lu.own(k, (S.Keep{}, Gsm.Gsm.Told.acts(N.Out.seal_if(ctx, Sec.Ciphered{}, plain, mk, b)))) == True{} : Bool}:
-  match b:
-    case True{}:
-      +m = Sec.Nas.Protected.msg(Sec.Nas.protect(ctx, Sec.Ciphered{}, plain))
-      PF.Fs.one_to(k, mk(m), m, hl(m, PF.Fs.protected_any(ctx, Sec.Ciphered{}, plain)))
-    case False{}:
-      {==}
-
-def Lu.told(+k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +psi: U32, +t: Gsm.Tell) -> {Lu.own(k, (S.Keep{}, Gsm.Gsm.Told.acts(Gsm.Gsm.told(k, ue, ctx, psi, t)))) == True{} : Bool}:
-  match t:
-    case Gsm.Reply{+sm}:
-      Lu.sealed(k, ctx, Gsm.Gsm.dl_transport(psi, sm), m => N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), m}, +m => h => PF.Fs.dl_carries(S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), m, h), N.Out.room(ctx))
-    case Gsm.Release{}:
-      Lu.sealed(k, ctx, Gsm.Gsm.release_plain(psi), m => N.PduRelease{S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), psi, m}, +m => h => PF.Fs.release_carries(S.Ue.assoc(ue), S.Ue.stream(ue), k, S.Ue.ran_id(ue), psi, m, h), N.Out.room(ctx))
-
-def Lu.owed(+k: U32, +psi: U32, +t: Gsm.Tell) -> {Lu.own(k, Gsm.Gsm.owed(k, psi, t)) == True{} : Bool}:
-  match t:
-    case Gsm.Reply{sm}:
-      {==}
-    case Gsm.Release{}:
-      P.Bool.and_intro(U32.is_eq(k, k), True{}, P.U32.is_eq_refl(k), {==})
-
-def Lu.tells(+k: U32, +ue: S.Ue, rows: Tb.Table(S.Session), +c: Maybe<&2, Sec.Nas.Ctx>) -> {Lu.own(k, Gsm.Gsm.Item.out(Gsm.Gsm.lost_tells(k, ue, rows, c))) == True{} : Bool}:
-  match rows:
-    case Nil{}:
-      {==}
-    case (+skey, +s) <> +more:
-      +psi = S.Session.psi(s)
-      +t = Gsm.Gsm.lost_tell(psi, S.Session.phase(s))
-      PW.It.then(o => {Lu.own(k, o) == True{} : Bool}, Lu.join(k), Gsm.Gsm.tell(k, ue, psi, t, (S.Keep{}, []), c), c2 => Gsm.Gsm.lost_tells(k, ue, more, c2), PW.It.tell(o => {Lu.own(k, o) == True{} : Bool}, Lu.join(k), k, ue, psi, t, (S.Keep{}, []), c, +x => Lu.told(k, ue, x, psi, t), Lu.owed(k, psi, t), {==}), +c2 => Lu.tells(k, ue, more, c2))
-
-def Lu.left_to(+k: U32, +ue: S.Ue, +room: Bool) -> {PF.Fs.to_key(k, N.Out.left_acts(k, ue, room)) == True{} : Bool}:
-  match room:
-    case True{}:
-      {==}
-    case False{}:
-      {==}
-
-def Lu.left_plain(+x: Sec.Nas.Ctx, +room: Bool, +p: S.Phase, +e: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(p)) == True{} : Bool}) -> {Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(N.Out.left(S.Phase.with_ctx(p, x), room)))) == True{} : Bool}:
-  match room:
-    case False{}:
-      {==}
-    case True{}:
-      match p:
-        case S.Renewing{guard, ctx, nh, S.Rekey{old, owed}}:
-          Empty.absurd({False{} == True{} : Bool}, P.Refute.bool(e))
-        case S.Renewing{guard, ctx, nh, S.Challenge{av, rs}}:
-          {==}
-        case S.Created{}:
-          {==}
-        case S.Identifying{guard}:
-          {==}
-        case S.Authenticating{guard, av, resynced, supi}:
-          {==}
-        case S.SecurityMode{guard, ctx, k_amf}:
-          {==}
-        case S.ContextSetup{guard, ctx, nh, response, complete}:
-          {==}
-        case S.Registered{ctx, nh, released}:
-          {==}
-        case S.Switching{ctx, nh, released}:
-          {==}
-        case S.Handover{ctx, nh, source, leg, owed}:
-          {==}
-        case S.Releasing{guard}:
-          {==}
-
-def Lu.left(+k: U32, +ue: S.Ue, +x: Sec.Nas.Ctx, +p: S.Phase, +room: Bool, +e: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(p)) == True{} : Bool}) -> {Lu.own(k, (S.Rephase{k, N.Out.left(S.Phase.with_ctx(p, x), room), None{}}, N.Out.left_acts(k, ue, room))) == True{} : Bool}:
-  +q = N.Out.left(S.Phase.with_ctx(p, x), room)
-  P.Bool.and_intro(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(q))), Bool.and(U32.is_eq(k, k), PF.Fs.to_key(k, N.Out.left_acts(k, ue, room))), Lu.left_plain(x, room, p, e), P.Bool.and_intro(U32.is_eq(k, k), PF.Fs.to_key(k, N.Out.left_acts(k, ue, room)), P.U32.is_eq_refl(k), Lu.left_to(k, ue, room)))
-
-def Lu.written(+k: U32, +ue: S.Ue, +c: Maybe<&2, Sec.Nas.Ctx>, +e: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(ue))) == True{} : Bool}) -> {Lu.own(k, Gsm.Gsm.ctx_written(k, ue, c)) == True{} : Bool}:
-  match c:
-    case None{}:
-      {==}
-    case Some{+x}:
-      Lu.left(k, ue, x, S.Ue.phase(ue), N.Out.room(x), e)
-
-def Lu.under(+k: U32, +ue: S.Ue, +rows: Tb.Table(S.Session)) -> {Lu.own(k, Gsm.Gsm.under(k, ue, c => Gsm.Gsm.lost_tells(k, ue, rows, c))) == True{} : Bool}:
-  PW.It.under(o => {Lu.own(k, o) == True{} : Bool}, Lu.join(k), k, ue, c => Gsm.Gsm.lost_tells(k, ue, rows, c), +c => Lu.tells(k, ue, rows, c), +ec => +c => Lu.written(k, ue, c, ec))
-
-def Lw.lost_tells(+st: S.State, +k: U32, +ue: S.Ue, rows: Tb.Table(S.Session), +c: Maybe<&2, Sec.Nas.Ctx>, +ek: {Lv.held(st, k) == True{} : Bool}) -> {Lv.okf0(st, Gsm.Gsm.Item.out(Gsm.Gsm.lost_tells(k, ue, rows, c))) == True{} : Bool}:
-  match rows:
-    case Nil{}:
-      {==}
-    case (+skey, +s) <> +more:
-      +psi = S.Session.psi(s)
-      +t = Gsm.Gsm.lost_tell(psi, S.Session.phase(s))
-      PW.It.then(o => {Lv.okf0(st, o) == True{} : Bool}, Lw.join(st), Gsm.Gsm.tell(k, ue, psi, t, (S.Keep{}, []), c), c2 => Gsm.Gsm.lost_tells(k, ue, more, c2), PW.It.tell(o => {Lv.okf0(st, o) == True{} : Bool}, Lw.join(st), k, ue, psi, t, (S.Keep{}, []), c, +x => Lw.told(st, k, ue, x, psi, t, ek), Lw.owed(st, k, psi, t), {==}), +c2 => Lw.lost_tells(st, k, ue, more, c2, ek))
-
-def Lw.lost_under(+st: S.State, +k: U32, +ue: S.Ue, +rows: Tb.Table(S.Session), +ek: {Lv.held(st, k) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}) -> {Bool.and(Lv.okf(st, Gsm.Gsm.under(k, ue, c => Gsm.Gsm.lost_tells(k, ue, rows, c))), Lu.own(k, Gsm.Gsm.under(k, ue, c => Gsm.Gsm.lost_tells(k, ue, rows, c)))) == True{} : Bool}:
-  +o = Gsm.Gsm.under(k, ue, c => Gsm.Gsm.lost_tells(k, ue, rows, c))
-  P.Bool.and_intro(Lv.okf(st, o), Lu.own(k, o), Lv.okf_of(st, o, PW.It.under(x => {Lv.okf0(st, x) == True{} : Bool}, Lw.join(st), k, ue, c => Gsm.Gsm.lost_tells(k, ue, rows, c), +c => Lw.lost_tells(st, k, ue, rows, c, ek), +ec => +c => Lw.ctx_written(st, k, ue, c, eg, ec, ek)), PF.Fs.under_nas(st, k, ue, c => Gsm.Gsm.lost_tells(k, ue, rows, c), eg, +c => PF.Fs.lost_ii(k, ue, rows, c))), Lu.under(k, ue, rows))
-
-def Lw.lost_phase(+st: S.State, +k: U32, +ue: S.Ue, +rows: Tb.Table(S.Session), +p: S.Phase, +ek: {Lv.held(st, k) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}) -> {Bool.and(Lv.okf(st, Gsm.Gsm.lost_phase(k, ue, rows, p)), Lu.own(k, Gsm.Gsm.lost_phase(k, ue, rows, p))) == True{} : Bool}:
-  match p:
-    case S.Switching{ctx, nh, +released}:
-      +o = Gsm.Gsm.switch_failed(k, ue, List.append(&2, U32, released, Gsm.Gsm.psis(rows)))
-      P.Bool.and_intro(Lv.okf(st, o), Lu.own(k, o), Lw.switch_failed(st, k, ue, List.append(&2, U32, released, Gsm.Gsm.psis(rows)), ek, eg), P.Bool.and_intro(U32.is_eq(k, k), True{}, P.U32.is_eq_refl(k), {==}))
-    case S.Created{}:
-      Lw.lost_under(st, k, ue, rows, ek, eg)
-    case S.Identifying{guard}:
-      Lw.lost_under(st, k, ue, rows, ek, eg)
-    case S.Authenticating{guard, av, resynced, supi}:
-      Lw.lost_under(st, k, ue, rows, ek, eg)
-    case S.SecurityMode{guard, ctx, k_amf}:
-      Lw.lost_under(st, k, ue, rows, ek, eg)
-    case S.ContextSetup{guard, ctx, nh, response, complete}:
-      Lw.lost_under(st, k, ue, rows, ek, eg)
-    case S.Registered{ctx, nh, released}:
-      Lw.lost_under(st, k, ue, rows, ek, eg)
-    case S.Renewing{guard, ctx, nh, step}:
-      Lw.lost_under(st, k, ue, rows, ek, eg)
-    case S.Handover{ctx, nh, source, leg, owed}:
-      Lw.lost_under(st, k, ue, rows, ek, eg)
-    case S.Releasing{guard}:
-      Lw.lost_under(st, k, ue, rows, ek, eg)
-
-def Lw.lost_ue(+st: S.State, +k: U32, +rows: Tb.Table(S.Session), +m: Maybe<&2, S.Ue>, +em: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == m : Maybe<&2, S.Ue>}) -> {Bool.and(Lv.okf(st, Gsm.Gsm.lost_ue(k, rows, m)), Lu.own(k, Gsm.Gsm.lost_ue(k, rows, m))) == True{} : Bool}:
-  match rows m:
-    case Nil{} None{}:
-      {==}
-    case Nil{} Some{ue}:
-      {==}
-    case (r <> more) None{}:
-      {==}
-    case (+r <> +more) Some{+ue}:
-      Lw.lost_phase(st, k, ue, r <> more, S.Ue.phase(ue), Lv.has_held(st, k, Lv.get_has(S.State.ues(st), k, ue, em)), em)
-
-def Lu.off(+st: S.State, rows: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +hc: {S.Ues.clear(k, u, rows) == True{} : Bool}) -> {PF.Fs.writes(k, N.Out.tx(Gsm.Gsm.lost_ues(st, rows))) == False{} : Bool}:
-  match rows:
-    case Nil{}:
-      {==}
-    case (+k1, +u1) <> +more:
-      +a = Gsm.Gsm.lost_ue(k1, S.Sessions.of_ue(k1, S.State.sessions(st)), Tb.Table.get(S.Ue, k1, S.State.ues(st)))
-      +b = Gsm.Gsm.lost_ues(st, more)
-      +c = S.Row.conflicts(k, u, k1, u1)
-      +n1 = P.Bool.or_false_l(U32.is_eq(k1, k), S.Ue.conflicts(u, u1), P.Bool.not_true(c, P.Bool.and_true_l(Bool.not(c), S.Ues.clear(k, u, more), hc)))
-      +ho = Lu.only(k1, N.Out.tx(a), Lu.own_mine(k1, a, P.Bool.and_true_r(Lv.okf(st, a), Lu.own(k1, a), Lw.lost_ue(st, k1, S.Sessions.of_ue(k1, S.State.sessions(st)), Tb.Table.get(S.Ue, k1, S.State.ues(st)), {==}))))
-      +wb = Lu.off(st, more, k, u, P.Bool.and_true_r(Bool.not(c), S.Ues.clear(k, u, more), hc))
-      (%Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, b)), S.Both{N.Out.tx(a), N.Out.tx(b)}, PW.Out.tx_join(a, b)) : {PF.Fs.writes(k, _) == False{} : Bool}; (%Equal.sym(Bool, PF.Fs.writes(k, N.Out.tx(a)), False{}, PF.Fs.only_off(k1, k, N.Out.tx(a), ho, n1)) : {Bool.or(_, PF.Fs.writes(k, N.Out.tx(b))) == False{} : Bool}; wb))
-
-def Lw.lost_ues(+st: S.State, +rows: Tb.Table(S.Ue), +eu: {Bool.or(S.Ues.unique(rows), Bool.not(S.Ues.unique(S.State.ues(st)))) == True{} : Bool}) -> {Bool.and(Lv.okf(st, Gsm.Gsm.lost_ues(st, rows)), Lv.quiet(N.Out.tx(Gsm.Gsm.lost_ues(st, rows)))) == True{} : Bool}:
-  match rows:
-    case Nil{}:
-      {==}
-    case (+k, +u) <> +more:
-      +un = S.Ues.unique(S.State.ues(st))
-      +a = Gsm.Gsm.lost_ue(k, S.Sessions.of_ue(k, S.State.sessions(st)), Tb.Table.get(S.Ue, k, S.State.ues(st)))
-      +b = Gsm.Gsm.lost_ues(st, more)
-      +h = Lw.lost_ue(st, k, S.Sessions.of_ue(k, S.State.sessions(st)), Tb.Table.get(S.Ue, k, S.State.ues(st)), {==})
-      +own = P.Bool.and_true_r(Lv.okf(st, a), Lu.own(k, a), h)
-      +rest = Bool.and(Lu.mine(k, N.Out.tx(a)), PF.Fs.to_key(k, N.Out.acts(a)))
-      +hz = PF.Fs.or_map(S.Ues.unique((k, u) <> more), Bool.not(PF.Fs.writes(k, N.Out.tx(b))), un, e => P.Bool.not_false(PF.Fs.writes(k, N.Out.tx(b)), Lu.off(st, more, k, u, P.Bool.and_true_l(S.Ues.clear(k, u, more), S.Ues.unique(more), e))), eu)
-      +eu2 = PF.Fs.or_map(S.Ues.unique((k, u) <> more), S.Ues.unique(more), un, e => P.Bool.and_true_r(S.Ues.clear(k, u, more), S.Ues.unique(more), e), eu)
-      Lw.ho_down_join(st, a, b, k, P.Bool.and_intro(Lv.okf(st, a), Lv.quiet(N.Out.tx(a)), P.Bool.and_true_l(Lv.okf(st, a), Lu.own(k, a), h), P.Bool.and_true_l(Lv.quiet(N.Out.tx(a)), rest, own)), Lw.lost_ues(st, more, eu2), P.Bool.and_intro(PF.Fs.only(k, N.Out.tx(a)), PF.Fs.to_key(k, N.Out.acts(a)), Lu.only(k, N.Out.tx(a), Lu.own_mine(k, a, own)), Lu.own_to(k, a, own)), hz)
-
-def Lu.sieved(+ss: Tb.Table(S.Session)) -> {Lv.sieved(S.SLiving{}, ss) == True{} : Bool}:
-  match ss:
-    case Nil{}:
-      {==}
-    case (+k, +t) <> +more:
-      +l = S.SPhase.live(S.Session.phase(t))
-      P.Bool.and_intro(Bool.or(Bool.not(l), l), Lv.sieved(S.SLiving{}, more), Lv.sv_if(l, l, e => e), Lu.sieved(more))
-
-def Lw.forgotten(+st: S.State, +rows: Tb.Table(S.Session), +ek: {Lv.krows(rows, st) == True{} : Bool}) -> {Lv.okf(st, Gsm.Gsm.forgotten(rows)) == True{} : Bool}:
-  match rows:
-    case Nil{}:
-      {==}
-    case (+key, +t) <> +more:
-      Lv.join(st, (S.Aside{S.DelSession{key}}, []), Gsm.Gsm.forgotten(more), P.Bool.and_true_l(Lv.kept(st, key), Lv.krows(more, st), ek), Lw.forgotten(st, more, P.Bool.and_true_r(Lv.kept(st, key), Lv.krows(more, st), ek)), {==})
-
-def Lu.forgotten_mute(rows: Tb.Table(S.Session)) -> {PF.Fs.mute(N.Out.tx(Gsm.Gsm.forgotten(rows)), N.Out.acts(Gsm.Gsm.forgotten(rows))) == True{} : Bool}:
-  match rows:
-    case Nil{}:
-      {==}
-    case (+key, +t) <> +more:
-      PF.Fs.join_mute((S.Aside{S.DelSession{key}}, []), Gsm.Gsm.forgotten(more), {==}, Lu.forgotten_mute(more))
-
-def Lu.living(+st: S.State) -> {Lv.krows(Gsm.Gsm.living(st), st) == True{} : Bool}:
-  Lv.krows_sift(st, S.SLiving{}, Lu.sieved(S.State.sessions(st)))
-
-def Lu.gone(+st: S.State, +a: N.GOut(), +ha: {Lv.okf(st, a) == True{} : Bool}, +hm: {PF.Fs.mute(N.Out.tx(a), N.Out.acts(a)) == True{} : Bool}) -> {Lv.okf(st, N.Out.join(a, Gsm.Gsm.lost_ues(st, S.State.ues(st)))) == True{} : Bool}:
-  +b = Gsm.Gsm.lost_ues(st, S.State.ues(st))
-  Lv.join(st, a, b, ha, P.Bool.and_true_l(Lv.okf(st, b), Lv.quiet(N.Out.tx(b)), Lw.lost_ues(st, S.State.ues(st), P.Bool.excluded(S.Ues.unique(S.State.ues(st))))), P.Bool.or_l(PF.Fs.mute(N.Out.tx(a), N.Out.acts(a)), PF.Fs.mute(N.Out.tx(b), N.Out.acts(b)), hm))
-
-def Lw.lost(+st: S.State) -> {Lv.okf(st, Gsm.Gsm.lost(st)) == True{} : Bool}:
-  Lu.gone(st, Gsm.Gsm.forgotten(Gsm.Gsm.living(st)), Lw.forgotten(st, Gsm.Gsm.living(st), Lu.living(st)), Lu.forgotten_mute(Gsm.Gsm.living(st)))
-
-def Lw.outlived(+st: S.State) -> {Lv.okf(st, Gsm.Gsm.outlived(st)) == True{} : Bool}:
-  +seq = U32.add(S.State.pfcp_seq(st), 1)
-  Lu.gone(st, Up.N4.deletions(Gsm.Gsm.living(st), seq), Lv.dels(st, Gsm.Gsm.living(st), seq, Lv.srows_sift(S.SLiving{}, S.State.sessions(st)), Lu.living(st)), PF.Fs.deletions_mute(Gsm.Gsm.living(st), seq))
-
 # The PFCP association
 # --------------------
 
-def Lu.start_mute(+st: S.State, +cfg: Maybe<&2, S.Cfg>) -> {PF.Fs.mute(N.Out.tx(Up.N4.asked(st, cfg)), N.Out.acts(Up.N4.asked(st, cfg))) == True{} : Bool}:
-  match cfg:
-    case None{}:
-      {==}
-    case Some{c}:
-      {==}
+def Lw.restarted(+st: S.State) -> {Lv.okf(st, Up.N4.restarted(st)) == True{} : Bool}:
+  Lv.also(st, Up.N4.start(st), [N.Note{F.Warn{}, "PFCP: the UPF restarted; association asked for again"}], Lw.n4_start(st), {==}, {==}, {==})
 
-def Lu.after(+st: S.State, +l: N.GOut(), +o: N.GOut(), +hl: {Lv.okf(st, l) == True{} : Bool}, +h: {Lv.okf(st, o) == True{} : Bool}, +hm: {PF.Fs.mute(N.Out.tx(o), N.Out.acts(o)) == True{} : Bool}) -> {Lv.okf(st, N.Out.join(l, o)) == True{} : Bool}:
-  Lv.join(st, l, o, hl, h, P.Bool.or_r(PF.Fs.mute(N.Out.tx(l), N.Out.acts(l)), PF.Fs.mute(N.Out.tx(o), N.Out.acts(o)), hm))
-
-def Lw.restarted(+st: S.State) -> {Lv.okf(st, Up.N4.restarted(st, u => Gsm.Gsm.lost(st))) == True{} : Bool}:
-  Lv.also(st, N.Out.join(Gsm.Gsm.lost(st), Up.N4.start(st)), [N.Note{F.Warn{}, "PFCP: the UPF restarted; its sessions are given up"}], Lu.after(st, Gsm.Gsm.lost(st), Up.N4.start(st), Lw.lost(st), Lw.n4_start(st), Lu.start_mute(st, S.State.config(st))), {==}, {==}, {==})
-
-def Lw.assoc_answer(+st: S.State, +ok: Bool) -> {Lv.okf(st, Up.N4.assoc_answer(st, u => Gsm.Gsm.outlived(st), ok)) == True{} : Bool}:
+def Lw.assoc_answer(+st: S.State, +ok: Bool) -> {Lv.okf(st, Up.N4.assoc_answer(st, ok)) == True{} : Bool}:
   match ok:
     case True{}:
-      Lu.after(st, Gsm.Gsm.outlived(st), N.Out.also(Up.N4.beat(st, None{}), [N.Note{F.Info{}, "PFCP: association with the UPF up"}]), Lw.outlived(st), {==}, {==})
+      Lw.cleared(st, S.Unknown{}, S.Sessions.living(S.State.sessions(st)), {==})
     case False{}:
       {==}
 
-def Lw.assoc_seq(+st: S.State, +msg: Pf.Msg, +ok: Bool) -> {Lv.okf(st, Up.N4.assoc_seq(st, u => Gsm.Gsm.outlived(st), msg, ok)) == True{} : Bool}:
+def Lw.assoc_seq(+st: S.State, +msg: Pf.Msg, +ok: Bool) -> {Lv.okf(st, Up.N4.assoc_seq(st, msg, ok)) == True{} : Bool}:
   match ok:
     case True{}:
       Lw.assoc_answer(st, Up.N4.accepted(Up.N4.cause(msg)))
     case False{}:
       {==}
 
-def Lw.assoc_for(+st: S.State, +link: S.Link, +msg: Pf.Msg) -> {Lv.okf(st, Up.N4.assoc_for(st, u => Gsm.Gsm.outlived(st), link, msg)) == True{} : Bool}:
+def Lw.assoc_for(+st: S.State, +link: S.Link, +msg: Pf.Msg) -> {Lv.okf(st, Up.N4.assoc_for(st, link, msg)) == True{} : Bool}:
   match link:
     case S.Idle{}:
       {==}
@@ -5618,48 +5596,90 @@ def Lw.assoc_for(+st: S.State, +link: S.Link, +msg: Pf.Msg) -> {Lv.okf(st, Up.N4
       {==}
     case S.Paused{}:
       {==}
+    case S.Clearing{stamp}:
+      {==}
     case S.Up{stamp}:
       {==}
 
-def Lw.alive_as(+st: S.State, +stamp: Maybe<&2, U32>, +c: Cmp) -> {Lv.okf(st, Up.N4.alive_as(st, u => Gsm.Gsm.lost(st), stamp, c)) == True{} : Bool}:
+def Lw.alive_as(+st: S.State, +known: S.Stamp, +request: B.Bytes(), +q: U32, +resent: U32, +s: U32, +c: Cmp, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}) -> {Lv.okf(st, Up.N4.alive_as(st, s, c)) == True{} : Bool}:
   match c:
     case EQ{}:
-      {==}
+      Lv.linked_at(st, S.Up{s}, S.Waiting{S.Heartbeat{known}, request, q, resent}, el, {==})
     case GT{}:
       Lw.restarted(st)
     case LT{}:
       {==}
 
-def Lw.alive_seq(+st: S.State, +known: Maybe<&2, U32>, +stamp: Maybe<&2, U32>, +ok: Bool) -> {Lv.okf(st, Up.N4.alive_seq(st, u => Gsm.Gsm.lost(st), known, stamp, ok)) == True{} : Bool}:
+def Lw.alive_stamp(+st: S.State, +known: S.Stamp, +request: B.Bytes(), +q: U32, +resent: U32, +stamp: Maybe<&2, U32>, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}) -> {Lv.okf(st, Up.N4.alive_stamp(st, known, stamp)) == True{} : Bool}:
+  match stamp:
+    case None{}:
+      {==}
+    case Some{+s}:
+      Lw.alive_as(st, known, request, q, resent, s, Up.Stamp.against(known, s), el)
+
+def Lw.alive_seq(+st: S.State, +known: S.Stamp, +request: B.Bytes(), +q: U32, +resent: U32, +stamp: Maybe<&2, U32>, +ok: Bool, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}) -> {Lv.okf(st, Up.N4.alive_seq(st, known, stamp, ok)) == True{} : Bool}:
   match ok:
     case True{}:
-      Lw.alive_as(st, stamp, Up.N4.against(known, stamp))
+      Lw.alive_stamp(st, known, request, q, resent, stamp, el)
     case False{}:
       {==}
 
-def Lw.alive_for(+st: S.State, +link: S.Link, +msg: Pf.Msg) -> {Lv.okf(st, Up.N4.alive_for(st, u => Gsm.Gsm.lost(st), link, msg)) == True{} : Bool}:
+def Lw.alive_for(+st: S.State, +link: S.Link, +msg: Pf.Msg, +el: {S.N4.link(S.State.n4(st)) == link : S.Link}) -> {Lv.okf(st, Up.N4.alive_for(st, link, msg)) == True{} : Bool}:
   match link:
     case S.Idle{}:
       {==}
     case S.Waiting{S.Setup{}, request, s, resent}:
       {==}
-    case S.Waiting{S.Heartbeat{+stamp}, request, +s, resent}:
-      Lw.alive_seq(st, stamp, Up.N4.stamp(msg), U32.is_eq(s, Pf.Msg.seq(msg)))
+    case S.Waiting{S.Heartbeat{+known}, +request, +q, +resent}:
+      Lw.alive_seq(st, known, request, q, resent, Up.N4.stamp(msg), U32.is_eq(q, Pf.Msg.seq(msg)), el)
     case S.Paused{}:
+      {==}
+    case S.Clearing{stamp}:
       {==}
     case S.Up{stamp}:
       {==}
 
-def Lw.beaten(+st: S.State, +seq: U32, +c: Cmp) -> {Lv.okf(st, Up.N4.asked_as(st, u => Gsm.Gsm.lost(st), seq, c)) == True{} : Bool}:
+def Lw.asked_up(+st: S.State, +seq: U32, +known: U32, +c: Cmp, +el: {S.N4.link(S.State.n4(st)) == S.Up{known} : S.Link}) -> {Lv.okf(st, Up.N4.asked_up(st, seq, known, c)) == True{} : Bool}:
   match c:
     case EQ{}:
       {==}
     case GT{}:
-      Lv.join(st, Up.N4.answer(st, seq), Up.N4.restarted(st, u => Gsm.Gsm.lost(st)), {==}, Lw.restarted(st), {==})
+      +q = S.State.pfcp_seq(st)
+      Lv.linked_at(st, S.Waiting{S.Heartbeat{S.Known{known}}, Up.N4.heartbeat(Pf.Type.heartbeat_request(), S.N4.recovery(S.State.n4(st)), q), q, 0}, S.Up{known}, el, {==})
     case LT{}:
       {==}
 
-def Dw.k4(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, +eo: {U32.is_eq(Pf.Msg.kind(msg), Pf.Type.session_deletion_response()) == b : Bool}, lift: Dw.Lift(ok, st), answered: {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_k4(st, msg, Pf.Msg.kind(msg), b)):
+def Lw.asked_old(+st: S.State, +seq: U32, +l: S.Link, +old: Bool, +hl: {Lv.linked(st, l) == True{} : Bool}) -> {Lv.okf(st, Up.N4.asked_old(st, seq, l, old)) == True{} : Bool}:
+  match old:
+    case True{}:
+      {==}
+    case False{}:
+      hl
+
+def Lw.asked_at(+st: S.State, +seq: U32, +s: U32, +link: S.Link, +el: {S.N4.link(S.State.n4(st)) == link : S.Link}) -> {Lv.okf(st, Up.N4.asked_at(st, seq, s, link)) == True{} : Bool}:
+  match link:
+    case S.Idle{}:
+      {==}
+    case S.Waiting{S.Setup{}, request, q, resent}:
+      {==}
+    case S.Waiting{S.Heartbeat{+known}, +request, +q, +resent}:
+      +l : S.Link = S.Waiting{S.Heartbeat{Up.Stamp.hear(known, s)}, request, q, resent}
+      Lw.asked_old(st, seq, l, Up.Stamp.old(known, s), Lv.linked_at(st, l, S.Waiting{S.Heartbeat{known}, request, q, resent}, el, {==}))
+    case S.Paused{}:
+      {==}
+    case S.Clearing{+known}:
+      Lw.asked_old(st, seq, S.Clearing{Up.Stamp.hear(known, s)}, Up.Stamp.old(known, s), {==})
+    case S.Up{+known}:
+      Lw.asked_up(st, seq, known, U32.cmp(s, known), el)
+
+def Lw.asked_by(+st: S.State, +seq: U32, +stamp: Maybe<&2, U32>) -> {Lv.okf(st, Up.N4.asked_by(st, seq, stamp)) == True{} : Bool}:
+  match stamp:
+    case None{}:
+      {==}
+    case Some{+s}:
+      Lw.asked_at(st, seq, s, S.N4.link(S.State.n4(st)), {==})
+
+def Dw.k4(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, +eo: {U32.is_eq(Pf.Msg.kind(msg), Pf.Type.session_deletion_response()) == b : Bool}, lift: Dw.Lift(ok, st), answered: {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_k4(st, msg, Pf.Msg.kind(msg), b)):
   match b:
     case True{}:
       answered(P.U32.eq_of_is_eq(Pf.Msg.kind(msg), Pf.Type.session_deletion_response(), eo))
@@ -5667,33 +5687,33 @@ def Dw.k4(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, +eo: {U32
       +kind = Pf.Msg.kind(msg)
       Dw.fine(ok, st, Gsm.Gsm.pfcp_k5(st, msg, kind, U32.is_eq(kind, Pf.Type.session_establishment_response())), Lw.pfcp_k5(st, msg, kind, U32.is_eq(kind, Pf.Type.session_establishment_response())), lift, settled)
 
-def Dw.k3(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, lift: Dw.Lift(ok, st), answered: {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_k3(st, msg, Pf.Msg.kind(msg), b)):
+def Dw.k3(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, lift: Dw.Lift(ok, st), answered: {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_k3(st, msg, Pf.Msg.kind(msg), b)):
   match b:
     case True{}:
       +link = S.N4.link(S.State.n4(st))
-      +o = Up.N4.assoc_for(st, u => Gsm.Gsm.outlived(st), link, msg)
+      +o = Up.N4.assoc_for(st, link, msg)
       lift(o, Lv.ok_of(st, o, Lw.assoc_for(st, link, msg)))
     case False{}:
       Dw.k4(ok, st, msg, U32.is_eq(Pf.Msg.kind(msg), Pf.Type.session_deletion_response()), {==}, lift, answered, settled)
 
-def Dw.k2(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, lift: Dw.Lift(ok, st), answered: {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_k2(st, msg, Pf.Msg.kind(msg), b)):
+def Dw.k2(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, lift: Dw.Lift(ok, st), answered: {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_k2(st, msg, Pf.Msg.kind(msg), b)):
   match b:
     case True{}:
       +link = S.N4.link(S.State.n4(st))
-      +o = Up.N4.alive_for(st, u => Gsm.Gsm.lost(st), link, msg)
-      lift(o, Lv.ok_of(st, o, Lw.alive_for(st, link, msg)))
+      +o = Up.N4.alive_for(st, link, msg)
+      lift(o, Lv.ok_of(st, o, Lw.alive_for(st, link, msg, {==})))
     case False{}:
       Dw.k3(ok, st, msg, U32.is_eq(Pf.Msg.kind(msg), Pf.Type.association_setup_response()), lift, answered, settled)
 
-def Dw.k1(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, lift: Dw.Lift(ok, st), answered: {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), b)):
+def Dw.k1(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, lift: Dw.Lift(ok, st), answered: {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), b)):
   match b:
     case True{}:
-      +o = Up.N4.heartbeat_answer(st, u => Gsm.Gsm.lost(st), msg)
-      lift(o, Lv.ok_of(st, o, Lw.beaten(st, Pf.Msg.seq(msg), Up.N4.against(Up.Link.stamp(S.N4.link(S.State.n4(st))), Up.N4.stamp(msg)))))
+      +o = Up.N4.heartbeat_answer(st, msg)
+      lift(o, Lv.ok_of(st, o, Lw.asked_by(st, Pf.Msg.seq(msg), Up.N4.stamp(msg))))
     case False{}:
       Dw.k2(ok, st, msg, U32.is_eq(Pf.Msg.kind(msg), Pf.Type.heartbeat_response()), lift, answered, settled)
 
-def Dw.pfcp_msg(-ok: N.GOut() -> Type, +st: S.State, +bytes: B.Bytes(), +r: B.Read(Pf.Msg), +er: {Pf.Msg.read(bytes) == r : B.Read(Pf.Msg)}, lift: Dw.Lift(ok, st), answered: @msg:Pf.Msg -> @rest:B.Bytes() -> {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)} -> {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_msg(st, r)):
+def Dw.pfcp_msg(-ok: N.GOut() -> Type, +st: S.State, +bytes: B.Bytes(), +r: B.Read(Pf.Msg), +er: {Pf.Msg.read(bytes) == r : B.Read(Pf.Msg)}, lift: Dw.Lift(ok, st), answered: @msg:Pf.Msg -> @rest:B.Bytes() -> {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)} -> {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_msg(st, r)):
   match r:
     case Fail{e}:
       lift(Gsm.Gsm.pfcp_msg(st, Fail{e}), {==})
@@ -5902,7 +5922,7 @@ def Ow.tx_owe(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +
 def Ow.tx_del(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Ow.inv(st0, ues, ss) == True{} : Bool}) -> {Ow.inv(st0, S.Ues.del(key, ues), S.Sessions.drop_ue(key, ss)) == True{} : Bool}:
   Lv.owned_del(ss, key, ues, e)
 
-def Ow.tx_put_session(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Ow.inv(st0, ues, ss) == True{} : Bool}, +h: {Lv.homedw(st0, S.Aside{S.PutSession{key, s}}, ues) == True{} : Bool}) -> {Ow.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
+def Ow.tx_put_session(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Ow.inv(st0, ues, ss) == True{} : Bool}, +up: {Up.N4.up(st0) == True{} : Bool}, +h: {Lv.puts(key, s, ues) == True{} : Bool}) -> {Ow.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
   +hs = P.Bool.and_true_r(S.Ids.seid(key), Bool.and(Tb.Table.has(S.Ue, S.Session.ue(s), ues), Bool.and(Gsm.Gsm.phase_bounded(S.Session.phase(s)), S.SPhase.knows(S.Session.phase(s), S.Session.known(s)))), h)
   P.Bool.and_intro(S.Session.owned(s, ues), S.Sessions.owned(S.Sessions.sift(S.SClear{key, s}, ss), ues), P.Bool.or_r(Bool.not(Tb.Table.present(U32, S.Session.tag(s))), Tb.Table.has(S.Ue, S.Session.ue(s), ues), P.Bool.and_true_l(Tb.Table.has(S.Ue, S.Session.ue(s), ues), Bool.and(Gsm.Gsm.phase_bounded(S.Session.phase(s)), S.SPhase.knows(S.Session.phase(s), S.Session.known(s))), hs)), Lv.owned_sift(S.SClear{key, s}, ss, ues, e))
 
@@ -6066,7 +6086,7 @@ def Inv.Del(-inv: @+st0:S.State -> @+ues:Tb.Table(S.Ue) -> @+ss:Tb.Table(S.Sessi
   @+st0:S.State -> @+ep:{pre(st0) == True{} : Bool} -> @+key:U32 -> @+ues:Tb.Table(S.Ue) -> @+ss:Tb.Table(S.Session) -> @+e:{inv(st0, ues, ss) == True{} : Bool} -> {inv(st0, S.Ues.del(key, ues), S.Sessions.drop_ue(key, ss)) == True{} : Bool}
 
 def Inv.PutSession(-inv: @+st0:S.State -> @+ues:Tb.Table(S.Ue) -> @+ss:Tb.Table(S.Session) -> Bool, -pre: @+st0:S.State -> Bool) -> Type:
-  @+st0:S.State -> @+ep:{pre(st0) == True{} : Bool} -> @+key:U32 -> @+s:S.Session -> @+ues:Tb.Table(S.Ue) -> @+ss:Tb.Table(S.Session) -> @+e:{inv(st0, ues, ss) == True{} : Bool} -> @+h:{Lv.homedw(st0, S.Aside{S.PutSession{key, s}}, ues) == True{} : Bool} -> {inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}
+  @+st0:S.State -> @+ep:{pre(st0) == True{} : Bool} -> @+key:U32 -> @+s:S.Session -> @+ues:Tb.Table(S.Ue) -> @+ss:Tb.Table(S.Session) -> @+e:{inv(st0, ues, ss) == True{} : Bool} -> @+up:{Up.N4.up(st0) == True{} : Bool} -> @+h:{Lv.puts(key, s, ues) == True{} : Bool} -> {inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}
 
 def Inv.Revar(-inv: @+st0:S.State -> @+ues:Tb.Table(S.Ue) -> @+ss:Tb.Table(S.Session) -> Bool, -pre: @+st0:S.State -> Bool) -> Type:
   @+st0:S.State -> @+ep:{pre(st0) == True{} : Bool} -> @+key:U32 -> @+v:S.SVar -> @+ues:Tb.Table(S.Ue) -> @+ss:Tb.Table(S.Session) -> @+e:{inv(st0, ues, ss) == True{} : Bool} -> @+h:{Lv.revar_ok(st0, v) == True{} : Bool} -> {inv(st0, ues, S.Sessions.revar(key, v, ss)) == True{} : Bool}
@@ -6100,7 +6120,7 @@ def Inv.tx(~inv: @+st0:S.State -> @+ues:Tb.Table(S.Ue) -> @+ss:Tb.Table(S.Sessio
     case S.Aside{S.PutSession{+key, +s}}:
       match st:
         case S.State{config, subs, assocs, +ues, +sessions, pfcp_seq, next_ue, n4}:
-          put_session(st0, ep, key, s, ues, sessions, e, h)
+          put_session(st0, ep, key, s, ues, sessions, e, P.Bool.and_true_l(Up.N4.up(st0), Lv.puts(key, s, ues), h), P.Bool.and_true_r(Up.N4.up(st0), Lv.puts(key, s, ues), h))
     case S.Aside{S.Revar{+key, +v}}:
       match st:
         case S.State{config, subs, assocs, +ues, +sessions, pfcp_seq, next_ue, n4}:
@@ -6169,7 +6189,7 @@ def Un.tx_owe(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +
 def Un.tx_del(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Un.inv(st0, ues, ss) == True{} : Bool}) -> {Un.inv(st0, S.Ues.del(key, ues), S.Sessions.drop_ue(key, ss)) == True{} : Bool}:
   PK.Unique.sift(S.Except{key}, ues, e)
 
-def Un.tx_put_session(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Un.inv(st0, ues, ss) == True{} : Bool}, +h: {Lv.homedw(st0, S.Aside{S.PutSession{key, s}}, ues) == True{} : Bool}) -> {Un.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
+def Un.tx_put_session(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Un.inv(st0, ues, ss) == True{} : Bool}, +up: {Up.N4.up(st0) == True{} : Bool}, +h: {Lv.puts(key, s, ues) == True{} : Bool}) -> {Un.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
   e
 
 def Un.tx_revar(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +v: S.SVar, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Un.inv(st0, ues, ss) == True{} : Bool}, +h: {Lv.revar_ok(st0, v) == True{} : Bool}) -> {Un.inv(st0, ues, S.Sessions.revar(key, v, ss)) == True{} : Bool}:
@@ -6233,7 +6253,7 @@ def Hm.tx_owe(+st0: S.State, +ep: {Hm.pre(st0) == True{} : Bool}, +key: U32, +ps
 def Hm.tx_del(+st0: S.State, +ep: {Hm.pre(st0) == True{} : Bool}, +key: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Hm.inv(st0, ues, ss) == True{} : Bool}) -> {Hm.inv(st0, S.Ues.del(key, ues), S.Sessions.drop_ue(key, ss)) == True{} : Bool}:
   Hm.sift(S.Except{key}, ues, S.State.assocs(st0), e)
 
-def Hm.tx_put_session(+st0: S.State, +ep: {Hm.pre(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Hm.inv(st0, ues, ss) == True{} : Bool}, +h: {Lv.homedw(st0, S.Aside{S.PutSession{key, s}}, ues) == True{} : Bool}) -> {Hm.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
+def Hm.tx_put_session(+st0: S.State, +ep: {Hm.pre(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Hm.inv(st0, ues, ss) == True{} : Bool}, +up: {Up.N4.up(st0) == True{} : Bool}, +h: {Lv.puts(key, s, ues) == True{} : Bool}) -> {Hm.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
   e
 
 def Hm.tx_revar(+st0: S.State, +ep: {Hm.pre(st0) == True{} : Bool}, +key: U32, +v: S.SVar, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Hm.inv(st0, ues, ss) == True{} : Bool}, +h: {Lv.revar_ok(st0, v) == True{} : Bool}) -> {Hm.inv(st0, ues, S.Sessions.revar(key, v, ss)) == True{} : Bool}:
@@ -6394,7 +6414,7 @@ def Gd.tx_owe(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +
 def Gd.tx_del(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Gd.inv(st0, ues, ss) == True{} : Bool}) -> {Gd.inv(st0, S.Ues.del(key, ues), S.Sessions.drop_ue(key, ss)) == True{} : Bool}:
   Gd.sift(S.Except{key}, ues, e)
 
-def Gd.tx_put_session(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Gd.inv(st0, ues, ss) == True{} : Bool}, +h: {Lv.homedw(st0, S.Aside{S.PutSession{key, s}}, ues) == True{} : Bool}) -> {Gd.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
+def Gd.tx_put_session(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Gd.inv(st0, ues, ss) == True{} : Bool}, +up: {Up.N4.up(st0) == True{} : Bool}, +h: {Lv.puts(key, s, ues) == True{} : Bool}) -> {Gd.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
   e
 
 def Gd.tx_revar(+st0: S.State, +ep: {Inv.none(st0) == True{} : Bool}, +key: U32, +v: S.SVar, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Gd.inv(st0, ues, ss) == True{} : Bool}, +h: {Lv.revar_ok(st0, v) == True{} : Bool}) -> {Gd.inv(st0, ues, S.Sessions.revar(key, v, ss)) == True{} : Bool}:
@@ -6508,7 +6528,7 @@ def Id.tx_owe(+st0: S.State, +ep: {Id.pre(st0) == True{} : Bool}, +key: U32, +ps
 def Id.tx_del(+st0: S.State, +ep: {Id.pre(st0) == True{} : Bool}, +key: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Id.inv(st0, ues, ss) == True{} : Bool}) -> {Id.inv(st0, S.Ues.del(key, ues), S.Sessions.drop_ue(key, ss)) == True{} : Bool}:
   P.Bool.and_intro(S.Ues.keyed(S.Ues.del(key, ues)), S.Sessions.keyed(S.Sessions.drop_ue(key, ss)), Id.sift(S.Except{key}, ues, P.Bool.and_true_l(S.Ues.keyed(ues), S.Sessions.keyed(ss), e)), Id.ssift(S.SOthers{key}, ss, P.Bool.and_true_r(S.Ues.keyed(ues), S.Sessions.keyed(ss), e)))
 
-def Id.tx_put_session(+st0: S.State, +ep: {Id.pre(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Id.inv(st0, ues, ss) == True{} : Bool}, +h: {Lv.homedw(st0, S.Aside{S.PutSession{key, s}}, ues) == True{} : Bool}) -> {Id.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
+def Id.tx_put_session(+st0: S.State, +ep: {Id.pre(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Id.inv(st0, ues, ss) == True{} : Bool}, +up: {Up.N4.up(st0) == True{} : Bool}, +h: {Lv.puts(key, s, ues) == True{} : Bool}) -> {Id.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
   +old = Bool.and(Tb.Table.has(S.Ue, S.Session.ue(s), ues), Bool.and(Gsm.Gsm.phase_bounded(S.Session.phase(s)), S.SPhase.knows(S.Session.phase(s), S.Session.known(s))))
   P.Bool.and_intro(S.Ues.keyed(ues), S.Sessions.keyed(S.Sessions.put(key, s, ss)), P.Bool.and_true_l(S.Ues.keyed(ues), S.Sessions.keyed(ss), e), P.Bool.and_intro(S.Ids.seid(key), S.Sessions.keyed(S.Sessions.sift(S.SClear{key, s}, ss)), P.Bool.and_true_l(S.Ids.seid(key), old, h), Id.ssift(S.SClear{key, s}, ss, P.Bool.and_true_r(S.Ues.keyed(ues), S.Sessions.keyed(ss), e))))
 
@@ -6655,7 +6675,7 @@ def Pv.tx_owe(+st0: S.State, +ep: {Inv.owned(st0) == True{} : Bool}, +key: U32, 
 def Pv.tx_del(+st0: S.State, +ep: {Inv.owned(st0) == True{} : Bool}, +key: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Pv.inv(st0, ues, ss) == True{} : Bool}) -> {Pv.inv(st0, S.Ues.del(key, ues), S.Sessions.drop_ue(key, ss)) == True{} : Bool}:
   Pv.sift(st0, S.Except{key}, ues, e)
 
-def Pv.tx_put_session(+st0: S.State, +ep: {Inv.owned(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Pv.inv(st0, ues, ss) == True{} : Bool}, +h: {Lv.homedw(st0, S.Aside{S.PutSession{key, s}}, ues) == True{} : Bool}) -> {Pv.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
+def Pv.tx_put_session(+st0: S.State, +ep: {Inv.owned(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Pv.inv(st0, ues, ss) == True{} : Bool}, +up: {Up.N4.up(st0) == True{} : Bool}, +h: {Lv.puts(key, s, ues) == True{} : Bool}) -> {Pv.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
   e
 
 def Pv.tx_revar(+st0: S.State, +ep: {Inv.owned(st0) == True{} : Bool}, +key: U32, +v: S.SVar, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {Pv.inv(st0, ues, ss) == True{} : Bool}, +h: {Lv.revar_ok(st0, v) == True{} : Bool}) -> {Pv.inv(st0, ues, S.Sessions.revar(key, v, ss)) == True{} : Bool}:

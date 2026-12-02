@@ -501,6 +501,13 @@ def Phase.released(p: Phase, +a: U32, +r: B.Bytes()) -> Bool:
     case _:
       False{}
 
+def Phase.refused(p: Phase) -> List<&2, U32>:
+  match p:
+    case Switching{ctx, nh, released}:
+      released
+    case _:
+      []
+
 def Phase.idle(p: Phase) -> Bool:
   Bool.not(Tb.Table.present(U32, Phase.pending(p)))
 
@@ -701,6 +708,14 @@ def Ue.owed(m: Maybe<&2, Ue>) -> List<&2, U32>:
 def Ue.owes(m: Maybe<&2, Ue>, +psi: U32) -> Bool:
   Owed.has(psi, Ue.owed(m))
 
+# The sessions refused so far in the Path Switch the context is in.
+def Ue.refused(m: Maybe<&2, Ue>) -> List<&2, U32>:
+  match m:
+    case None{}:
+      []
+    case Some{u}:
+      Phase.refused(Ue.phase(u))
+
 def Ue.owed_once(m: Maybe<&2, Ue>) -> Bool:
   Owed.distinct(Ue.owed(m))
 
@@ -895,22 +910,30 @@ def Session.tag(+s: Session) -> Maybe<&2, U32>:
 def Session.owned(+s: Session, +ues: Tb.Table(Ue)) -> Bool:
   Bool.or(Bool.not(Tb.Table.present(U32, Session.tag(s))), Tb.Table.has(Ue, Session.ue(s), ues))
 
+# The UPF's Recovery Time Stamp, as far as the association knows it: none yet,
+# one a Heartbeat Request gave, which no sequence number ties to a request of
+# ours, or the one its answer to a Heartbeat Request of ours gave.
+type Stamp is Data:
+  Unknown{}
+  Heard{v: U32}
+  Known{v: U32}
+
 # The PFCP request the SMF waits on the answer to: an Association Setup
-# Request, or a Heartbeat Request while the association is up. An association
-# that is up knows the UPF's Recovery Time Stamp from the first answer to a
-# Heartbeat Request on it.
+# Request, or a Heartbeat Request while the association is up.
 type Req is Data:
   Setup{}
-  Heartbeat{stamp: Maybe<&2, U32>}
+  Heartbeat{stamp: Stamp}
 
 # The PFCP association with the UPF, which the SMF starts: waiting on the
 # answer to a request (its bytes, its sequence number and how often it was
-# sent again), paused after too many tries, or up.
+# sent again), paused after too many tries, set up with sessions of the last
+# one still to be given up, or up.
 type Link is Data:
   Idle{}
   Waiting{req: Req, request: B.Bytes(), seq: U32, resent: U32}
   Paused{}
-  Up{stamp: Maybe<&2, U32>}
+  Clearing{stamp: Stamp}
+  Up{stamp: U32}
 
 # N4: the PFCP recovery stamp chosen at Config, and the association.
 type N4 is Data:
@@ -1294,6 +1317,22 @@ def Sessions.dying(sessions: Tb.Table(Session)) -> Bool:
     case (k, s) <> more:
       Bool.and(Bool.not(SPhase.live(Session.phase(s))), Sessions.dying(more))
 
+# Some session under the key belongs to a UE; and every session of one table
+# that does is of the other under its key.
+def Sessions.lives(+key: U32, sessions: Tb.Table(Session)) -> Bool:
+  match sessions:
+    case Nil{}:
+      False{}
+    case (+k, s) <> more:
+      Bool.or(Bool.and(U32.is_eq(k, key), SPhase.live(Session.phase(s))), Sessions.lives(key, more))
+
+def Sessions.within(sessions: Tb.Table(Session), +before: Tb.Table(Session)) -> Bool:
+  match sessions:
+    case Nil{}:
+      True{}
+    case (k, s) <> more:
+      Bool.and(Bool.or(Bool.not(SPhase.live(Session.phase(s))), Sessions.lives(k, before)), Sessions.within(more, before))
+
 # The Accept went out, or the session is being deleted.
 def SPhase.created(p: SPhase) -> Bool:
   match p:
@@ -1336,7 +1375,6 @@ type SSieve is Data:
   SVictims{key: U32, s: Session}
   SExcept{key: U32}
   SRepointing{ue: U32}
-  SLiving{}
 
 def SSieve.keeps(s: SSieve, k: U32, +t: Session) -> Bool:
   match s:
@@ -1356,8 +1394,6 @@ def SSieve.keeps(s: SSieve, k: U32, +t: Session) -> Bool:
       Bool.not(U32.is_eq(k, key))
     case SRepointing{ue}:
       Bool.and(Maybe.same_u32(Session.tag(t), Some{ue}), SPhase.repointing(Session.phase(t)))
-    case SLiving{}:
-      SPhase.live(Session.phase(t))
 
 def Sessions.sift(+s: SSieve, sessions: Tb.Table(Session)) -> Tb.Table(Session):
   match sessions:
@@ -1433,6 +1469,14 @@ def Sessions.by_seq(+seq: U32, sessions: Tb.Table(Session)) -> Maybe<&2, Sigma<&
       None{}
     case (key, +s) <> more:
       Sessions.pick(key, s, Sessions.by_seq(seq, more), U32.is_eq(Session.seq(s), seq))
+
+# The first session that belongs to a UE.
+def Sessions.living(sessions: Tb.Table(Session)) -> Maybe<&2, Sigma<&2, &2, U32, _ => Session>>:
+  match sessions:
+    case Nil{}:
+      None{}
+    case (key, +s) <> more:
+      Sessions.pick(key, s, Sessions.living(more), SPhase.live(Session.phase(s)))
 
 def Sessions.by_psi(+ue: U32, +psi: U32, sessions: Tb.Table(Session)) -> Maybe<&2, Sigma<&2, &2, U32, _ => Session>>:
   match sessions:

@@ -1218,15 +1218,6 @@ def Fs.under_ctx_nas(+st: S.State, +key: U32, +ue: S.Ue, f: Maybe<&2, Sec.Nas.Ct
     case Some{+x}:
       Fs.settled_nas(st, key, ue, x, f(Some{x}), eg, e0, hf(Some{x}))
 
-def Fs.lost_ii(+key: U32, +ue: S.Ue, rows: Tb.Table(S.Session), +c: Maybe<&2, Sec.Nas.Ctx>) -> Fs.Ii(key, c, Gsm.Gsm.lost_tells(key, ue, rows, c)):
-  match rows:
-    case Nil{}:
-      Fs.ii_mute(key, c, (S.Keep{}, []), {==})
-    case (+skey, +s) <> +more:
-      +psi = S.Session.psi(s)
-      +t = Gsm.Gsm.lost_tell(psi, S.Session.phase(s))
-      Fs.ii_then(key, c, Gsm.Gsm.tell(key, ue, psi, t, (S.Keep{}, []), c), c2 => Gsm.Gsm.lost_tells(key, ue, more, c2), Fs.tell_ii(key, ue, psi, t, (S.Keep{}, []), c, {==}), +c2 => Fs.lost_ii(key, ue, more, c2))
-
 # What f does under the UE's NAS context, the context it leaves written once:
 # nas_sec.downlink_fresh's part of the outcome.
 def Fs.under_nas(+st: S.State, +key: U32, +ue: S.Ue, f: Maybe<&2, Sec.Nas.Ctx> -> Gsm.Gsm.Item(), +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, hf: @c:Maybe<&2, Sec.Nas.Ctx> -> Fs.Ii(key, c, f(c))) -> {Fs.nas(st, N.Out.tx(Gsm.Gsm.under(key, ue, f)), N.Out.acts(Gsm.Gsm.under(key, ue, f))) == True{} : Bool}:

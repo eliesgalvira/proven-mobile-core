@@ -41,7 +41,7 @@ def Kernel.config(complete: Bool, st: S.State, +tlvs: List<&2, T.Tlv>, +entropy:
 def Kernel.node_timer(+st: S.State, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      Up.N4.fired(st)
+      Gsm.Gsm.node_fired(st, S.N4.link(S.State.n4(st)))
     case False{}:
       (S.Keep{}, [])
 

@@ -22,6 +22,7 @@ import ./fresh.bend as PF
 import ./write.bend as PWr
 import ./kernel.bend as PK
 import ./handover.bend as PH
+import ./smf.bend as PSm
 import ./owed.bend as POw
 
 # The row a step leaves under a key
@@ -947,10 +948,12 @@ def Ro.resend_mute(+k1: U32, +t: S.Session, +p: S.SPhase, +request: B.Bytes(), +
     case False{}:
       {==}
 
-def Ro.dphase_mute(+skey: U32, +msg: Pf.Msg, +p: S.SPhase) -> {PF.Fs.amute(N.Out.acts(Gsm.Gsm.deleted_phase(skey, msg, p))) == True{} : Bool}:
+def Ro.dphase_mute(+st: S.State, +skey: U32, +msg: Pf.Msg, +p: S.SPhase) -> {PF.Fs.amute(N.Out.acts(Gsm.Gsm.deleted_phase(st, skey, msg, p))) == True{} : Bool}:
   match p:
     case S.Deleting{guard, request}:
-      Ro.notes_mute(Up.N4.accepted(Up.N4.cause(msg)))
+      +o : N.GOut() = (S.Aside{S.DelSession{skey}}, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg))))
+      +more = PSm.Ex.more(st, PSm.Ex.gone(st, msg))
+      (%Equal.sym(List<&2, N.Act>, N.Out.acts(Up.N4.refused(st, msg, o)), List.append(&2, N.Act, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg))), more), PSm.Ex.acts_of(o, Up.N4.refused(st, msg, o), PSm.Ex.beside(st, PSm.Ex.gone(st, msg)), more, PSm.Ex.refused(st, msg, o))) : {PF.Fs.amute(_) == True{} : Bool}; PF.Fs.amute_app(Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg))), more, Ro.notes_mute(Up.N4.accepted(Up.N4.cause(msg))), PSm.Ex.mute(st, PSm.Ex.gone(st, msg))))
     case S.Creating{guard, pti, accept, request}:
       {==}
     case S.Setting{guard, pti}:
@@ -962,12 +965,12 @@ def Ro.dphase_mute(+skey: U32, +msg: Pf.Msg, +p: S.SPhase) -> {PF.Fs.amute(N.Out
     case S.Active{}:
       {==}
 
-def Ro.deleted_mute(+msg: Pf.Msg, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> {PF.Fs.amute(N.Out.acts(Gsm.Gsm.deleted(msg, m))) == True{} : Bool}:
+def Ro.deleted_mute(+st: S.State, +msg: Pf.Msg, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> {PF.Fs.amute(N.Out.acts(Gsm.Gsm.deleted(st, msg, m))) == True{} : Bool}:
   match m:
     case None{}:
       {==}
     case Some{(+skey, +s)}:
-      Ro.dphase_mute(skey, msg, S.Session.phase(s))
+      Ro.dphase_mute(st, skey, msg, S.Session.phase(s))
 
 # Actions no NAS message to key goes in: none under key at all.
 def Ro.keep_if(+k: U32, +key: U32, +nas: B.Bytes(), +p: Bool, +xs: List<&2, B.Bytes()>, +ne: {U32.is_eq(key, k) == False{} : Bool}) -> {N.Acts.nas_to(k, N.Act.nas_if(key, nas, p), xs) == xs : List<&2, B.Bytes()>}:
@@ -1139,7 +1142,7 @@ def Ro.config(+complete: Bool, +st: S.State, +tlvs: List<&2, T.Tlv>, +entropy: B
 
 # Every step leaves k the row judged, or none.
 def Ro.step(+st: S.State, +ev: F.Evt, +entropy: B.Bytes(), +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}) -> Ro.At(st, k, K.Kernel.step(st, ev, entropy)):
-  PL.Dw.walk(o => Ro.At(st, k, o), o => Ro.At(st, k, N.Step.of(st, o)), st, ev, entropy, +acts => sp => tc => nr => Ro.keep(st, k, acts, sp(k)), +assoc => ns => +id => +ok => +acts => sp => tc => nr => Ro.ready(st, k, eu, assoc, id, ok, acts, sp(k)), +tlvs => Ro.config(S.Cfg.complete(tlvs), st, tlvs, entropy, k), +assoc => Ro.reset(st, k, eu, assoc), o => h => h, +o => +h => Ro.out_at(st, k, eu, o, h), +k1 => +t => +g => +r => ek => eu2 => em => ep => Ro.sx(st, k, Gsm.Gsm.expired(st, k1, t, S.Deleting{g, r}), PH.Nc.resend_sx(k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1())), Ro.resend_mute(k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1()))), +len => +bytes => +msg => +rest => ev2 => er => ek => Ro.sx(st, k, Gsm.Gsm.deleted(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), PH.Nc.deleted_sx(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), Ro.deleted_mute(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), +k1 => +tx => +more => ekd => eh => h => Ro.settled(st, k, eu, k1, tx, more, h))
+  PL.Dw.walk(o => Ro.At(st, k, o), o => Ro.At(st, k, N.Step.of(st, o)), st, ev, entropy, +acts => sp => tc => nr => Ro.keep(st, k, acts, sp(k)), +assoc => ns => +id => +ok => +acts => sp => tc => nr => Ro.ready(st, k, eu, assoc, id, ok, acts, sp(k)), +tlvs => Ro.config(S.Cfg.complete(tlvs), st, tlvs, entropy, k), +assoc => Ro.reset(st, k, eu, assoc), o => h => h, +o => +h => Ro.out_at(st, k, eu, o, h), +k1 => +t => +g => +r => ek => eu2 => em => ep => Ro.sx(st, k, Gsm.Gsm.expired(st, k1, t, S.Deleting{g, r}), PH.Nc.resend_sx(k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1())), Ro.resend_mute(k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1()))), +len => +bytes => +msg => +rest => ev2 => er => ek => Ro.sx(st, k, Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), PH.Nc.deleted_sx(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), Ro.deleted_mute(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), +k1 => +tx => +more => ekd => eh => h => Ro.settled(st, k, eu, k1, tx, more, h))
 
 # What each law reads off the row left
 # ------------------------------------

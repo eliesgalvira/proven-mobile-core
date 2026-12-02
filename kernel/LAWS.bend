@@ -2530,54 +2530,130 @@ law smf.sessions.known:
   {St.Sessions.known(St.State.sessions(St.State.initial())) == True{} : Bool}
   & {St.Sessions.known(St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy)))) == True{} : Bool}
 
-# TS 23.007 §19A, TS 23.527 §4.2-4.3: a UPF whose Recovery Time Stamp in a
-# Heartbeat Request or Response is larger than the one known has restarted and
-# lost its PFCP sessions, as has one that accepts a PFCP association set up
-# anew (TS 29.244 §6.2.6.2.2): Up.N4.ends. The sessions are given up then, all
-# in that step, and the UEs stay registered (restoring the sessions at the UPF
-# instead is an option of TS 23.527 §4.3.2):
-# - no session belongs to a UE any more, only those being deleted are left;
-# - where keys name one context each (amf.indexes.unique), a UE with a NAS
-#   context in force is told of each of its sessions past their Accept, the PDU
-#   Session Release Command inside the Command to its gNB (Gs.Gsm.told_gnb), and
-#   one that holds a NAS context but none in force is owed the release;
-# - a Path Switch that waits for the UPF fails: Path Switch Request Failure
-#   naming every session, then the UE's release (TS 38.413 §8.4.4.3);
-# - after a restart, the association is asked for again; after a set-up, the
-#   UPF gets a Session Deletion Request for each session it knows, in case it
-#   kept it, and the session holds its address until that is settled
-#   (smf.deletion.held).
-law smf.upf.sessions_lost:
+# The N4 association (TS 23.007 §19A, TS 23.527 §4.2-4.3, TS 29.244 §6.2.2, §6.2.6)
+# ---------------------------------------------------------------------------------
+# A UPF that restarted, or that takes an association set up anew, holds none of
+# the sessions of the one before. The association is asked for again in the first
+# case; once the UPF takes one, every session of the last is given up, one at
+# each expiry of timer 0, and the association is up after the last.
+
+# No Heartbeat Request or Response and no Association Setup Response, whoever
+# sent it and whatever it holds, changes a session or a context: what ends
+# sessions is their turn (smf.upf.sessions_lost).
+law smf.upf.node_keeps:
   for +st: St.State
   for +entropy: B.Bytes()
   for +len: U32
   for +bytes: B.Bytes()
   for +msg: Pf.Msg
   for +rest: B.Bytes()
-  for +k: U32
-  for +ue: St.Ue
-  for +ctx: N.Nas.Ctx
-  for +nh: St.Nh
-  for +released: List<&2, U32>
-  for +skey: U32
-  for +s: St.Session
+  for +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}
+  for +ek: {Bool.or(U32.is_eq(Pf.Msg.kind(msg), 1), Bool.or(U32.is_eq(Pf.Msg.kind(msg), 2), U32.is_eq(Pf.Msg.kind(msg), 6))) == True{} : Bool}
+  {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)} & {St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == St.State.ues(st) : Tb.Table(St.Ue)}
+
+# §19A: a Heartbeat Request is answered at any time, but one with no Recovery
+# Time Stamp or with one smaller than the one known is discarded. It proves
+# nothing of who sent it, as no request of ours is tied to it: one with a larger
+# stamp than the association is up with has the SMF ask the UPF itself, the
+# association staying up, and while the answer is awaited nothing more; and where
+# none is known, the first is kept.
+law smf.upf.heartbeat_heard:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +msg: Pf.Msg
+  for +rest: B.Bytes()
+  for +t: T.Tlv
+  for +v: U32
+  for +h: U32
+  for +request: B.Bytes()
+  for +q: U32
+  for +resent: U32
+  for +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}
+  for +ek: {Pf.Msg.kind(msg) == 1 : U32}
+  ({T.Tlvs.find(96, Pf.Msg.ies(msg)) == None{} : Maybe<&2, T.Tlv>} -> {Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == (st, [Ng.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : Ng.Step()})
+  & ({T.Tlvs.find(96, Pf.Msg.ies(msg)) == Some{t} : Maybe<&2, T.Tlv>} -> {Pf.Word.read(T.Tlv.body(t)) == Done{v} : Result<&2, &2, B.Err, U32>} ->
+    ({St.N4.link(St.State.n4(st)) == St.Up{h} : St.Link} -> {U32.cmp(v, h) == EQ{} : Cmp} -> {Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == (st, [Ng.Pfcp{None{}, Up.N4.heartbeat(2, St.N4.recovery(St.State.n4(st)), Pf.Msg.seq(msg))}]) : Ng.Step()})
+    & (({St.N4.link(St.State.n4(st)) == St.Up{h} : St.Link} -> {U32.cmp(v, h) == LT{} : Cmp} -> {Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == (st, [Ng.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : Ng.Step()})
+    & (({St.N4.link(St.State.n4(st)) == St.Up{h} : St.Link} -> {U32.cmp(v, h) == GT{} : Cmp} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Waiting{St.Heartbeat{St.Known{h}}, Up.N4.heartbeat(1, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st)), St.State.pfcp_seq(st), 0} : St.Link} & {Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)) == [Ng.Pfcp{None{}, Up.N4.heartbeat(2, St.N4.recovery(St.State.n4(st)), Pf.Msg.seq(msg))}, Ng.Pfcp{None{}, Up.N4.heartbeat(1, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st))}, Ng.TimerStart{None{}, 0, Up.N4.t1_ms()}, Ng.Note{F.Warn{}, "PFCP: Heartbeat Request with a later Recovery Time Stamp; asking the UPF for its own"}] : List<&2, Ng.Act>})
+    & (({St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{St.Unknown{}}, request, q, resent} : St.Link} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Waiting{St.Heartbeat{St.Heard{v}}, request, q, resent} : St.Link} & {Ng.Acts.sends(Up.N4.heartbeat(2, St.N4.recovery(St.State.n4(st)), Pf.Msg.seq(msg)), Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool})
+    & (({St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{St.Heard{h}}, request, q, resent} : St.Link} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Waiting{St.Heartbeat{St.Heard{h}}, request, q, resent} : St.Link})
+    & ({St.N4.link(St.State.n4(st)) == St.Clearing{St.Unknown{}} : St.Link} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Clearing{St.Heard{v}} : St.Link})
+    & (({St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{St.Known{h}}, request, q, resent} : St.Link} -> {U32.is_lt(v, h) == True{} : Bool} -> {Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == (st, [Ng.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : Ng.Step()})
+    & ({St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{St.Known{h}}, request, q, resent} : St.Link} -> {U32.is_lt(v, h) == False{} : Bool} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Waiting{St.Heartbeat{St.Known{h}}, request, q, resent} : St.Link} & {Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)) == [Ng.Pfcp{None{}, Up.N4.heartbeat(2, St.N4.recovery(St.State.n4(st)), Pf.Msg.seq(msg))}] : List<&2, Ng.Act>})))))))
+
+# §19A: only the answer to the Heartbeat Request outstanding, by its sequence
+# number, says what the UPF's stamp is: the one known, the association is up; a
+# larger one, the UPF restarted and the association is asked for again; a
+# smaller one is discarded. A stamp only heard so far counts where the answer's
+# is larger, as a restart since it was heard; otherwise the answer's takes its
+# place, so one that was forged locks nothing out. Any other Heartbeat Response
+# does nothing at all.
+law smf.upf.heartbeat_answered:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +msg: Pf.Msg
+  for +rest: B.Bytes()
+  for +known: St.Stamp
+  for +t: T.Tlv
+  for +v: U32
+  for +h: U32
+  for +request: B.Bytes()
+  for +q: U32
+  for +resent: U32
   for +cfg: St.Cfg
   for +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}
-  for +el: {Up.N4.ends(St.N4.link(St.State.n4(st)), msg) == True{} : Bool}
-  {St.Sessions.dying(St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == True{} : Bool}
-  & (({St.Ues.unique(St.State.ues(st)) == True{} : Bool} -> {Tb.Table.get(St.Ue, k, St.State.ues(st)) == Some{ue} : Maybe<&2, St.Ue>} -> {Tb.Table.get(St.Session, skey, St.State.sessions(st)) == Some{s} : Maybe<&2, St.Session>} -> {St.Maybe.same_u32(St.Session.tag(s), Some{k}) == True{} : Bool} -> {St.SPhase.created(St.Session.phase(s)) == True{} : Bool}
-    -> ({St.Phase.ctx(St.Ue.phase(ue)) == Some{ctx} : Maybe<&2, N.Nas.Ctx>} -> {Gs.Gsm.settles(St.Ue.phase(ue)) == True{} : Bool} -> Gs.Gsm.told_gnb(ue, k, ctx, s, Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))))
-    & ({St.Phase.ctx(St.Ue.phase(ue)) == None{} : Maybe<&2, N.Nas.Ctx>} -> {St.Phase.nas(St.Ue.phase(ue)) == Some{ctx} : Maybe<&2, N.Nas.Ctx>} -> {St.Ue.owes(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))), St.Session.psi(s)) == True{} : Bool})
-    & ({St.Ue.phase(ue) == St.Switching{ctx, nh, released} : St.Phase} -> {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == Some{St.Ue.with_phase(ue, St.Releasing{St.Guard{0}})} : Maybe<&2, St.Ue>} & Sigma<&2, &2, List<&2, Ng.Act>, pre => Sigma<&2, &2, List<&2, Ng.Act>, post => {Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)) == List.append(&2, Ng.Act, pre, Ng.SwitchFail{St.Ue.assoc(ue), St.Ue.stream(ue), Some{k}, Ng.Ngap.big(k), St.Ue.ran_id(ue), List.append(&2, U32, released, Gs.Gsm.psis(St.Sessions.of_ue(k, St.State.sessions(st)))), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())} <> Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())} <> post) : List<&2, Ng.Act>}>>))
-  & ({St.State.config(st) == Some{cfg} : Maybe<&2, St.Cfg>} -> {U32.is_eq(Pf.Msg.kind(msg), 6) == False{} : Bool} -> {Ng.Acts.sends(Up.N4.assoc_setup(cfg, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st)), Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool})
-  & ({Pf.Msg.kind(msg) == 6 : U32} -> {Tb.Table.get(St.Session, skey, St.State.sessions(st)) == Some{s} : Maybe<&2, St.Session>} -> {St.SPhase.live(St.Session.phase(s)) == True{} : Bool} -> {St.Session.known(s) == True{} : Bool} -> Up.N4.deleted(skey, s, Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))))
+  for +ek: {Pf.Msg.kind(msg) == 2 : U32}
+  ({St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{known}, request, q, resent} : St.Link} -> {U32.is_eq(q, Pf.Msg.seq(msg)) == False{} : Bool} -> {Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == (st, []) : Ng.Step()})
+  & (({St.N4.link(St.State.n4(st)) == St.Up{h} : St.Link} -> {Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == (st, []) : Ng.Step()})
+  & (({St.N4.link(St.State.n4(st)) == St.Clearing{known} : St.Link} -> {Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == (st, []) : Ng.Step()})
+  & (({St.N4.link(St.State.n4(st)) == St.Waiting{St.Setup{}, request, q, resent} : St.Link} -> {Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == (st, []) : Ng.Step()})
+  & ({T.Tlvs.find(96, Pf.Msg.ies(msg)) == Some{t} : Maybe<&2, T.Tlv>} -> {Pf.Word.read(T.Tlv.body(t)) == Done{v} : Result<&2, &2, B.Err, U32>} ->
+    ({St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{St.Unknown{}}, request, Pf.Msg.seq(msg), resent} : St.Link} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Up{v} : St.Link} & {Ng.Acts.runs(0, Up.N4.heartbeat_ms(), Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool})
+    & (({St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{St.Heard{h}}, request, Pf.Msg.seq(msg), resent} : St.Link} -> {U32.is_gt(v, h) == False{} : Bool} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Up{v} : St.Link} & {Ng.Acts.runs(0, Up.N4.heartbeat_ms(), Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool})
+    & (({St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{St.Heard{h}}, request, Pf.Msg.seq(msg), resent} : St.Link} -> {U32.is_gt(v, h) == True{} : Bool} -> {St.State.config(st) == Some{cfg} : Maybe<&2, St.Cfg>} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Waiting{St.Setup{}, Up.N4.assoc_setup(cfg, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st)), St.State.pfcp_seq(st), 0} : St.Link} & {Ng.Acts.sends(Up.N4.assoc_setup(cfg, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st)), Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool})
+    & (({St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{St.Known{h}}, request, Pf.Msg.seq(msg), resent} : St.Link} -> {U32.cmp(v, h) == EQ{} : Cmp} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Up{v} : St.Link} & {Ng.Acts.runs(0, Up.N4.heartbeat_ms(), Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool})
+    & (({St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{St.Known{h}}, request, Pf.Msg.seq(msg), resent} : St.Link} -> {U32.cmp(v, h) == LT{} : Cmp} -> {Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == (st, [Ng.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : Ng.Step()})
+    & ({St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{St.Known{h}}, request, Pf.Msg.seq(msg), resent} : St.Link} -> {U32.cmp(v, h) == GT{} : Cmp} -> {St.State.config(st) == Some{cfg} : Maybe<&2, St.Cfg>} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Waiting{St.Setup{}, Up.N4.assoc_setup(cfg, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st)), St.State.pfcp_seq(st), 0} : St.Link} & {Ng.Acts.sends(Up.N4.assoc_setup(cfg, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st)), Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool})))))))))
 
-# Any other message of the PFCP node (Heartbeat Request 1, Heartbeat Response 2,
-# Association Setup Response 6), one with a smaller or no Recovery Time Stamp
-# among them, changes no session and no context. The stamp known is that of
-# the first answer to a Heartbeat Request on the association, whose set-up
-# sends one at once and whose own stamp is ignored (TS 23.527 §4.2).
-law smf.upf.heartbeat_keeps:
+# TS 29.244 §8.2.1, Table 8.2.1-1: cause 72, No established PFCP Association, in
+# the answer to a session request outstanding says that the UPF restarted
+# unnoticed: the association is asked for again, whatever else the refusal does.
+# No session holds key 0, the timer's (state.ids.free).
+law smf.upf.unassociated:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +msg: Pf.Msg
+  for +rest: B.Bytes()
+  for +skey: U32
+  for +s: St.Session
+  for +guard: St.Guard
+  for +pti: U32
+  for +accept: Sm.Sm
+  for +request: B.Bytes()
+  for +cfg: St.Cfg
+  for +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}
+  for +ec: {Up.N4.cause(msg) == Some{72} : Maybe<&2, U32>}
+  for +eu: {Up.Link.set_up(St.N4.link(St.State.n4(st))) == True{} : Bool}
+  for +eg: {St.State.config(st) == Some{cfg} : Maybe<&2, St.Cfg>}
+  for +ez: {Tb.Table.get(St.Session, 0, St.State.sessions(st)) == None{} : Maybe<&2, St.Session>}
+  for +es: {St.Sessions.by_seq(Pf.Msg.seq(msg), St.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => St.Session>>}
+  for +ep: Either<&2, &2, Sigma<&2, &2, {Pf.Msg.kind(msg) == 51 : U32}, _ => {St.Session.phase(s) == St.Creating{guard, pti, accept, request} : St.SPhase}>, Either<&2, &2, Sigma<&2, &2, {Pf.Msg.kind(msg) == 55 : U32}, _ => {St.Session.phase(s) == St.Deleting{guard, request} : St.SPhase}>, Sigma<&2, &2, {Pf.Msg.kind(msg) == 53 : U32}, _ => Either<&2, &2, {St.Session.phase(s) == St.Modifying{guard, request} : St.SPhase}, {St.Session.phase(s) == St.Repointing{guard, request} : St.SPhase}>>>>
+  {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Waiting{St.Setup{}, Up.N4.assoc_setup(cfg, St.N4.recovery(St.State.n4(st)), U32.add(St.State.pfcp_seq(st), 1)), U32.add(St.State.pfcp_seq(st), 1), 0} : St.Link}
+  & {Ng.Acts.sends(Up.N4.assoc_setup(cfg, St.N4.recovery(St.State.n4(st)), U32.add(St.State.pfcp_seq(st), 1)), Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool}
+  & {Ng.Acts.runs(0, Up.N4.t1_ms(), Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool}
+  & {Up.Link.set_up(St.Clearing{St.Unknown{}}) == True{} : Bool}
+  & {Up.Link.set_up(St.Up{pti}) == True{} : Bool}
+
+# TS 29.244 §6.2.6.2.2: an association the UPF takes while no session belongs to
+# a UE is up, and its first Heartbeat Request goes. With one, nothing is sent to
+# anyone and the first has its turn in 2 ms.
+law smf.upf.association_taken:
   for +st: St.State
   for +entropy: B.Bytes()
   for +len: U32
@@ -2586,13 +2662,81 @@ law smf.upf.heartbeat_keeps:
   for +rest: B.Bytes()
   for +request: B.Bytes()
   for +resent: U32
-  for +v: U32
-  for +t: T.Tlv
+  for +found: Sigma<&2, &2, U32, _ => St.Session>
   for +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}
-  ({Bool.or(U32.is_eq(Pf.Msg.kind(msg), 1), Bool.or(U32.is_eq(Pf.Msg.kind(msg), 2), U32.is_eq(Pf.Msg.kind(msg), 6))) == True{} : Bool} -> {Up.N4.ends(St.N4.link(St.State.n4(st)), msg) == False{} : Bool} -> {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)} & {St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == St.State.ues(st) : Tb.Table(St.Ue)})
-  & ({Pf.Msg.kind(msg) == 2 : U32} -> {St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{None{}}, request, Pf.Msg.seq(msg), resent} : St.Link} -> {Up.N4.stamp(msg) == Some{v} : Maybe<&2, U32>} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Up{Some{v}} : St.Link})
-  & ({Pf.Msg.kind(msg) == 6 : U32} -> {Up.N4.ends(St.N4.link(St.State.n4(st)), msg) == True{} : Bool} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Waiting{St.Heartbeat{None{}}, Up.N4.heartbeat(1, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st)), St.State.pfcp_seq(st), 0} : St.Link})
-  & ({T.Tlvs.find(96, Pf.Msg.ies(msg)) == Some{t} : Maybe<&2, T.Tlv>} -> {Pf.Word.read(T.Tlv.body(t)) == Done{v} : Result<&2, &2, B.Err, U32>} -> {Up.N4.stamp(msg) == Some{v} : Maybe<&2, U32>})
+  for +ek: {Pf.Msg.kind(msg) == 6 : U32}
+  for +ec: {Up.N4.accepted(Up.N4.cause(msg)) == True{} : Bool}
+  for +el: {St.N4.link(St.State.n4(st)) == St.Waiting{St.Setup{}, request, Pf.Msg.seq(msg), resent} : St.Link}
+  ({St.Sessions.living(St.State.sessions(st)) == None{} : Maybe<&2, Sigma<&2, &2, U32, _ => St.Session>>} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Waiting{St.Heartbeat{St.Unknown{}}, Up.N4.heartbeat(1, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st)), St.State.pfcp_seq(st), 0} : St.Link} & {Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)) == [Ng.Pfcp{None{}, Up.N4.heartbeat(1, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st))}, Ng.TimerStart{None{}, 0, Up.N4.t1_ms()}, Ng.Note{F.Info{}, "PFCP: association with the UPF up"}] : List<&2, Ng.Act>})
+  & ({St.Sessions.living(St.State.sessions(st)) == Some{found} : Maybe<&2, Sigma<&2, &2, U32, _ => St.Session>>} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Clearing{St.Unknown{}} : St.Link} & {Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)) == [Ng.TimerStart{None{}, 0, 2}] : List<&2, Ng.Act>})
+
+# TS 29.244 §6.2.6.2.2, TS 23.527 §4.3: timer 0 firing while the sessions of the
+# last association are given up gives up the first session that belongs to a UE,
+# and no other: the session is being deleted, its Session Deletion Request sent,
+# or gone if the UPF never knew it, and every other session is as it was.
+# - Its UE, registered or wherever it was, is told: PDU Session Release Command
+#   through its gNB if the Accept went out, Establishment Reject #38 if not; it is
+#   owed the release where no NAS message can go to it yet; and in a Path Switch
+#   the session is refused, which with none left to wait for and none switched is
+#   Path Switch Request Failure and the UE's release (TS 38.413 §8.4.4.3).
+# - The step's actions are at most ten, and one more for each session that Path
+#   Switch had refused already, however many sessions there are.
+# - The next turn comes in 2 ms; after the last, the association is up and its
+#   first Heartbeat Request goes.
+# No context and no session holds key 0, the timer's (state.ids.free), and no two
+# sessions share a key (smf.ip_pool.unique).
+law smf.upf.sessions_lost:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +stamp: St.Stamp
+  for +skey: U32
+  for +s: St.Session
+  for +j: U32
+  for +ue: St.Ue
+  for +ctx: N.Nas.Ctx
+  for +keys: N.Nas.Keys
+  for +dl: N.Nas.Count
+  for +ul: Maybe<&2, N.Nas.Count>
+  for +nh: St.Nh
+  for +released: List<&2, U32>
+  for +guard: St.Guard
+  for +pti: U32
+  for +accept: Sm.Sm
+  for +request: B.Bytes()
+  for +et: {Tb.Table.get(St.Ue, 0, St.State.ues(st)) == None{} : Maybe<&2, St.Ue>}
+  for +ez: {Tb.Table.get(St.Session, 0, St.State.sessions(st)) == None{} : Maybe<&2, St.Session>}
+  for +el: {St.N4.link(St.State.n4(st)) == St.Clearing{stamp} : St.Link}
+  ({St.Sessions.living(St.State.sessions(st)) == None{} : Maybe<&2, Sigma<&2, &2, U32, _ => St.Session>>} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.TimerFired{0}, entropy)))) == St.Waiting{St.Heartbeat{stamp}, Up.N4.heartbeat(1, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st)), St.State.pfcp_seq(st), 0} : St.Link} & {Ke.Kernel.actions(Ke.Kernel.step(st, F.TimerFired{0}, entropy)) == [Ng.Pfcp{None{}, Up.N4.heartbeat(1, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st))}, Ng.TimerStart{None{}, 0, Up.N4.t1_ms()}, Ng.Note{F.Info{}, "PFCP: association with the UPF up"}] : List<&2, Ng.Act>})
+  & ({St.Sessions.living(St.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => St.Session>>} ->
+    {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.TimerFired{0}, entropy)))) == St.Clearing{stamp} : St.Link}
+    & {Ng.Acts.runs(0, 2, Ke.Kernel.actions(Ke.Kernel.step(st, F.TimerFired{0}, entropy))) == True{} : Bool}
+    & {St.Sessions.each(skey, St.SFresh{}, St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.TimerFired{0}, entropy)))) == True{} : Bool}
+    & ({U32.is_eq(skey, j) == False{} : Bool} -> {Tb.Table.get(St.Session, j, St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.TimerFired{0}, entropy)))) == Tb.Table.get(St.Session, j, St.State.sessions(st)) : Maybe<&2, St.Session>})
+    & ({St.Session.known(s) == False{} : Bool} -> {Tb.Table.get(St.Session, skey, St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.TimerFired{0}, entropy)))) == None{} : Maybe<&2, St.Session>})
+    & ({St.Session.known(s) == True{} : Bool} -> Up.N4.deleted(skey, s, Ke.Kernel.actions(Ke.Kernel.step(st, F.TimerFired{0}, entropy))))
+    & ({St.Sessions.unique(St.State.sessions(st)) == True{} : Bool} -> {Nat.is_le(List.length(&2, Ng.Act, Ke.Kernel.actions(Ke.Kernel.step(st, F.TimerFired{0}, entropy))), Nat.add(10n, List.length(&2, U32, St.Ue.refused(Tb.Table.get(St.Ue, St.Session.ue(s), St.State.ues(st)))))) == True{} : Bool})
+    & ({Tb.Table.get(St.Ue, St.Session.ue(s), St.State.ues(st)) == Some{ue} : Maybe<&2, St.Ue>} ->
+      ({St.SPhase.created(St.Session.phase(s)) == True{} : Bool} -> {St.Phase.ctx(St.Ue.phase(ue)) == Some{ctx} : Maybe<&2, N.Nas.Ctx>} -> {Gs.Gsm.settles(St.Ue.phase(ue)) == True{} : Bool} -> Gs.Gsm.tells_gnb(ue, ctx, s, Ke.Kernel.actions(Ke.Kernel.step(st, F.TimerFired{0}, entropy))))
+      & ({St.SPhase.created(St.Session.phase(s)) == True{} : Bool} -> {St.Phase.ctx(St.Ue.phase(ue)) == None{} : Maybe<&2, N.Nas.Ctx>} -> {St.Phase.nas(St.Ue.phase(ue)) == Some{ctx} : Maybe<&2, N.Nas.Ctx>} -> {St.Ue.owes(Tb.Table.get(St.Ue, St.Session.ue(s), St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.TimerFired{0}, entropy)))), St.Session.psi(s)) == True{} : Bool})
+      & ({St.Session.phase(s) == St.Creating{guard, pti, accept, request} : St.SPhase} -> {St.Phase.ctx(St.Ue.phase(ue)) == Some{N.Ctx{keys, dl, ul}} : Maybe<&2, N.Nas.Ctx>} -> {N.Nas.Count.room(dl) == True{} : Bool} -> Sigma<&2, &2, List<&2, Ng.Act>, pre => Sigma<&2, &2, List<&2, Ng.Act>, post => {Ke.Kernel.actions(Ke.Kernel.step(st, F.TimerFired{0}, entropy)) == List.append(&2, Ng.Act, pre, Ng.DlNas{St.Ue.assoc(ue), St.Ue.stream(ue), St.Session.ue(s), St.Ue.ran_id(ue), N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), dl, Gs.Gsm.dl_transport(St.Session.psi(s), Gs.Gsm.reject(St.Session.psi(s), pti, 38)))} <> post) : List<&2, Ng.Act>}>>)
+      & ({St.SPhase.created(St.Session.phase(s)) == True{} : Bool} -> {St.Ue.phase(ue) == St.Switching{ctx, nh, released} : St.Phase} ->
+        ({Gs.Gsm.waits(St.Session.ue(s), skey, St.State.sessions(st)) == True{} : Bool} -> {Tb.Table.get(St.Ue, St.Session.ue(s), St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.TimerFired{0}, entropy)))) == Some{St.Ue.with_phase(ue, St.Switching{ctx, nh, St.Session.psi(s) <> released})} : Maybe<&2, St.Ue>})
+        & ({Gs.Gsm.waits(St.Session.ue(s), skey, St.State.sessions(st)) == False{} : Bool} -> {Gs.Gsm.active_psis(St.Session.ue(s), St.State.sessions(st)) == [] : List<&2, U32>} -> {Tb.Table.get(St.Ue, St.Session.ue(s), St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.TimerFired{0}, entropy)))) == Some{St.Ue.with_phase(ue, St.Releasing{St.Guard{0}})} : Maybe<&2, St.Ue>} & Sigma<&2, &2, List<&2, Ng.Act>, pre => Sigma<&2, &2, List<&2, Ng.Act>, post => {Ke.Kernel.actions(Ke.Kernel.step(st, F.TimerFired{0}, entropy)) == List.append(&2, Ng.Act, pre, List.append(&2, Ng.Act, [Ng.SwitchFail{St.Ue.assoc(ue), St.Ue.stream(ue), Some{St.Session.ue(s)}, Ng.Ngap.big(St.Session.ue(s)), St.Ue.ran_id(ue), List.append(&2, U32, St.Session.psi(s) <> released, []), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), St.Session.ue(s), St.Ue.ran_id(ue), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}], post)) : List<&2, Ng.Act>}>>))))
+
+# A lost session stays lost until its turn: while no association is up, as none
+# is from its loss on, no step makes a session belong to a UE that did not
+# before, and no step takes an association into use that leaves one belonging to
+# a UE. So none is skipped and none is given up twice, whatever the UPF does in
+# between, and none is switched or handed over (Gs.Gsm.usable).
+law smf.upf.lost_until_turn:
+  for +st: St.State
+  for +ev: F.Evt
+  for +entropy: B.Bytes()
+  for +k: U32
+  for +eu: {Up.N4.up(st) == False{} : Bool}
+  {St.Sessions.within(St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))), St.State.sessions(st)) == True{} : Bool}
+  & {Bool.or(Bool.not(Up.N4.up(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy)))), St.Sessions.dying(St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))))) == True{} : Bool}
+  & {Gs.Gsm.usable(st, k) == [] : Tb.Table(St.Session)}
 
 # GHSA-x8ww-5xvf-qxg6: a PDU Session Modification Request gets Modification
 # Reject #31; the sessions and the PFCP sequence are as they were. Under a

@@ -387,7 +387,7 @@ def So.tx_owe(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32
 def So.tx_del(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {So.inv(st0, ues, ss) == True{} : Bool}) -> {So.inv(st0, S.Ues.del(key, ues), S.Sessions.drop_ue(key, ss)) == True{} : Bool}:
   P.Bool.and_intro(S.Ues.unique(S.Ues.del(key, ues)), S.Ues.single(S.Ues.del(key, ues)), PL.Un.tx_del(st0, ep, key, ues, ss, So.parts(ues, e)), So.sift(S.Except{key}, ues, So.part2(ues, e)))
 
-def So.tx_put_session(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {So.inv(st0, ues, ss) == True{} : Bool}, +h: {PL.Lv.homedw(st0, S.Aside{S.PutSession{key, s}}, ues) == True{} : Bool}) -> {So.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
+def So.tx_put_session(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {So.inv(st0, ues, ss) == True{} : Bool}, +up: {Up.N4.up(st0) == True{} : Bool}, +h: {PL.Lv.puts(key, s, ues) == True{} : Bool}) -> {So.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
   e
 
 def So.tx_revar(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32, +v: S.SVar, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {So.inv(st0, ues, ss) == True{} : Bool}, +h: {PL.Lv.revar_ok(st0, v) == True{} : Bool}) -> {So.inv(st0, ues, S.Sessions.revar(key, v, ss)) == True{} : Bool}:
@@ -1105,10 +1105,19 @@ def Hs.resend_quiet(+k: U32, +k1: U32, +t: S.Session, +p: S.SPhase, +request: B.
     case False{}:
       {==}
 
-def Hs.dphase_quiet(+k: U32, +skey: U32, +msg: Pf.Msg, +p: S.SPhase) -> {N.Acts.stops(k, N.Out.acts(Gsm.Gsm.deleted_phase(skey, msg, p))) == False{} : Bool}:
+def Hs.neither(+k: U32, +xs: List<&2, N.Act>, +ys: List<&2, N.Act>, +hx: {N.Acts.stops(k, xs) == False{} : Bool}, +hy: {N.Acts.stops(k, ys) == False{} : Bool}) -> {N.Acts.stops(k, List.append(&2, N.Act, xs, ys)) == False{} : Bool}:
+  match xs:
+    case Nil{}:
+      hy
+    case +a <> +more:
+      P.Bool.or_false(N.Act.stops(k, a), N.Acts.stops(k, List.append(&2, N.Act, more, ys)), P.Bool.or_false_l(N.Act.stops(k, a), N.Acts.stops(k, more), hx), Hs.neither(k, more, ys, P.Bool.or_false_r(N.Act.stops(k, a), N.Acts.stops(k, more), hx), hy))
+
+def Hs.dphase_quiet(+k: U32, +st: S.State, +skey: U32, +msg: Pf.Msg, +p: S.SPhase) -> {N.Acts.stops(k, N.Out.acts(Gsm.Gsm.deleted_phase(st, skey, msg, p))) == False{} : Bool}:
   match p:
     case S.Deleting{guard, request}:
-      Hs.untouched(k, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg))), PSm.Run.notes(k, Up.N4.accepted(Up.N4.cause(msg))))
+      +o : N.GOut() = (S.Aside{S.DelSession{skey}}, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg))))
+      +more = PSm.Ex.more(st, PSm.Ex.gone(st, msg))
+      (%Equal.sym(List<&2, N.Act>, N.Out.acts(Up.N4.refused(st, msg, o)), List.append(&2, N.Act, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg))), more), PSm.Ex.acts_of(o, Up.N4.refused(st, msg, o), PSm.Ex.beside(st, PSm.Ex.gone(st, msg)), more, PSm.Ex.refused(st, msg, o))) : {N.Acts.stops(k, _) == False{} : Bool}; Hs.neither(k, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg))), more, Hs.untouched(k, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg))), PSm.Run.notes(k, Up.N4.accepted(Up.N4.cause(msg)))), PSm.Ex.stops(k, st, PSm.Ex.gone(st, msg))))
     case S.Creating{guard, pti, accept, request}:
       {==}
     case S.Setting{guard, pti}:
@@ -1120,12 +1129,12 @@ def Hs.dphase_quiet(+k: U32, +skey: U32, +msg: Pf.Msg, +p: S.SPhase) -> {N.Acts.
     case S.Active{}:
       {==}
 
-def Hs.deleted_quiet(+k: U32, +msg: Pf.Msg, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> {N.Acts.stops(k, N.Out.acts(Gsm.Gsm.deleted(msg, m))) == False{} : Bool}:
+def Hs.deleted_quiet(+k: U32, +st: S.State, +msg: Pf.Msg, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> {N.Acts.stops(k, N.Out.acts(Gsm.Gsm.deleted(st, msg, m))) == False{} : Bool}:
   match m:
     case None{}:
       {==}
     case Some{(+skey, +s)}:
-      Hs.dphase_quiet(k, skey, msg, S.Session.phase(s))
+      Hs.dphase_quiet(k, st, skey, msg, S.Session.phase(s))
 
 # A session the UPF settles has the guard of a row of the session table
 # stopped, so not k.
@@ -1140,7 +1149,7 @@ def Hs.settled_if(+st: S.State, +k: U32, +es: {Tb.Table.get(S.Session, k, S.Stat
       e => Hs.out(st, k, es, (tx, more), h)(e)
 
 def Hs.ends(+st: S.State, +ev: F.Evt, +entropy: B.Bytes(), +k: U32, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}) -> Hs.Q(k, K.Kernel.step(st, ev, entropy)):
-  PL.Dw.walk(o => Hs.Q(k, o), o => Hs.Q(k, N.Step.of(st, o)), st, ev, entropy, +acts => sp => tc => nr => e => P.Bool.contra({Hs.rows(k, Idle{}, S.State.ues(st)) == True{} : Bool}, N.Acts.stops(k, acts), e, Hs.untouched(k, acts, tc(k))), +assoc => ns => +id => +ok => +acts => sp => tc => nr => Hs.ready(st, assoc, id, ok, acts, k, es, tc(k)), +tlvs => Hs.config(S.Cfg.complete(tlvs), st, tlvs, entropy, k, es), +assoc => Hs.reset(st, assoc, k, es), o => h => h, +o => +h => Hs.out(st, k, es, o, h), +k1 => +t => +g => +r => ek => eu => em => ep => Hs.quiet_out(st, k, es, Gsm.Gsm.expired(st, k1, t, S.Deleting{g, r}), Hs.resend_quiet(k, k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1()))), +len => +bytes => +msg => +rest => ev2 => er => ek => Hs.quiet_out(st, k, es, Gsm.Gsm.deleted(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), Hs.deleted_quiet(k, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), +k1 => +tx => +more => ekd => eh => h => Hs.settled_if(st, k, es, k1, tx, more, U32.is_eq(k1, k), {==}, eh, h))
+  PL.Dw.walk(o => Hs.Q(k, o), o => Hs.Q(k, N.Step.of(st, o)), st, ev, entropy, +acts => sp => tc => nr => e => P.Bool.contra({Hs.rows(k, Idle{}, S.State.ues(st)) == True{} : Bool}, N.Acts.stops(k, acts), e, Hs.untouched(k, acts, tc(k))), +assoc => ns => +id => +ok => +acts => sp => tc => nr => Hs.ready(st, assoc, id, ok, acts, k, es, tc(k)), +tlvs => Hs.config(S.Cfg.complete(tlvs), st, tlvs, entropy, k, es), +assoc => Hs.reset(st, assoc, k, es), o => h => h, +o => +h => Hs.out(st, k, es, o, h), +k1 => +t => +g => +r => ek => eu => em => ep => Hs.quiet_out(st, k, es, Gsm.Gsm.expired(st, k1, t, S.Deleting{g, r}), Hs.resend_quiet(k, k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1()))), +len => +bytes => +msg => +rest => ev2 => er => ek => Hs.quiet_out(st, k, es, Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), Hs.deleted_quiet(k, st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), +k1 => +tx => +more => ekd => eh => h => Hs.settled_if(st, k, es, k1, tx, more, U32.is_eq(k1, k), {==}, eh, h))
 
 # nas_sec.spent_guarded
 # ---------------------
@@ -1252,7 +1261,7 @@ def Sg.none(+x: Bool, no: {x == True{} : Bool} -> Empty) -> {x == False{} : Bool
       {==}
 
 def L.nas_sec.spent_guarded(st, ev, entropy, k, eu, es, ew):
-  Sg.none(N.Acts.stops(k, K.Kernel.actions(K.Kernel.step(st, ev, entropy))), PL.Dw.walk(o => Sg.Q(k, o), o => Sg.Q(k, N.Step.of(st, o)), st, ev, entropy, +acts => sp => tc => nr => e => P.Bool.contra(Empty, N.Acts.stops(k, acts), e, Hs.untouched(k, acts, tc(k))), +assoc => ns => +id => +ok => +acts => sp => tc => nr => e => Hs.app(Empty, k, N.Step.acts(R.Route.reset(st, assoc)), acts, e, Sg.reset(st, assoc, k, es, eu, ew), r => P.Bool.contra(Empty, N.Acts.stops(k, acts), r, Hs.untouched(k, acts, tc(k)))), +tlvs => Sg.config(S.Cfg.complete(tlvs), st, tlvs, entropy, k), +assoc => Sg.reset(st, assoc, k, es, eu, ew), o => h => h, +o => +h => Sg.out(st, k, es, eu, ew, o, h), +k1 => +t => +g => +r => ek => e2 => em => ep => Sg.quiet(st, k, es, Gsm.Gsm.expired(st, k1, t, S.Deleting{g, r}), Hs.resend_quiet(k, k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1()))), +len => +bytes => +msg => +rest => ev2 => er => ek => Sg.quiet(st, k, es, Gsm.Gsm.deleted(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), Hs.deleted_quiet(k, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), +k1 => +tx => +more => ekd => eh => h => Sg.settled(st, k, es, eu, ew, k1, tx, more, U32.is_eq(k1, k), {==}, eh, h)))
+  Sg.none(N.Acts.stops(k, K.Kernel.actions(K.Kernel.step(st, ev, entropy))), PL.Dw.walk(o => Sg.Q(k, o), o => Sg.Q(k, N.Step.of(st, o)), st, ev, entropy, +acts => sp => tc => nr => e => P.Bool.contra(Empty, N.Acts.stops(k, acts), e, Hs.untouched(k, acts, tc(k))), +assoc => ns => +id => +ok => +acts => sp => tc => nr => e => Hs.app(Empty, k, N.Step.acts(R.Route.reset(st, assoc)), acts, e, Sg.reset(st, assoc, k, es, eu, ew), r => P.Bool.contra(Empty, N.Acts.stops(k, acts), r, Hs.untouched(k, acts, tc(k)))), +tlvs => Sg.config(S.Cfg.complete(tlvs), st, tlvs, entropy, k), +assoc => Sg.reset(st, assoc, k, es, eu, ew), o => h => h, +o => +h => Sg.out(st, k, es, eu, ew, o, h), +k1 => +t => +g => +r => ek => e2 => em => ep => Sg.quiet(st, k, es, Gsm.Gsm.expired(st, k1, t, S.Deleting{g, r}), Hs.resend_quiet(k, k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1()))), +len => +bytes => +msg => +rest => ev2 => er => ek => Sg.quiet(st, k, es, Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), Hs.deleted_quiet(k, st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), +k1 => +tx => +more => ekd => eh => h => Sg.settled(st, k, es, eu, ew, k1, tx, more, U32.is_eq(k1, k), {==}, eh, h)))
 
 # amf.ncc.step
 # ------------
@@ -1381,10 +1390,30 @@ def Nc.resend_sx(+k1: U32, +t: S.Session, +p: S.SPhase, +request: B.Bytes(), +mo
     case False{}:
       {==}
 
-def Nc.dphase_sx(+skey: U32, +msg: Pf.Msg, +p: S.SPhase) -> {PW.Sx.only(N.Out.tx(Gsm.Gsm.deleted_phase(skey, msg, p))) == True{} : Bool}:
+def Nc.asked_sx(+st: S.State, +seq: U32, +n: U32, +cfg: Maybe<&2, S.Cfg>) -> {PW.Sx.only(N.Out.tx(Up.N4.asked(st, seq, n, cfg))) == True{} : Bool}:
+  match cfg:
+    case None{}:
+      {==}
+    case Some{c}:
+      {==}
+
+def Nc.joined_sx(+skey: U32, +notes: List<&2, N.Act>, +b: N.GOut(), +n: List<&2, N.Act>, +h: {PW.Sx.only(N.Out.tx(b)) == True{} : Bool}) -> {PW.Sx.only(N.Out.tx(N.Out.also(N.Out.join((S.Aside{S.DelSession{skey}}, notes), b), n))) == True{} : Bool}:
+  match b:
+    case (+tb, +ab):
+      h
+
+def Nc.again_sx(+st: S.State, +skey: U32, +notes: List<&2, N.Act>, +gone: Bool) -> {PW.Sx.only(N.Out.tx(Up.N4.again_if(st, (S.Aside{S.DelSession{skey}}, notes), gone))) == True{} : Bool}:
+  match gone:
+    case True{}:
+      +seq = U32.add(S.State.pfcp_seq(st), 1)
+      Nc.joined_sx(skey, notes, Up.N4.asked(st, seq, 2, S.State.config(st)), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}], Nc.asked_sx(st, seq, 2, S.State.config(st)))
+    case False{}:
+      {==}
+
+def Nc.dphase_sx(+st: S.State, +skey: U32, +msg: Pf.Msg, +p: S.SPhase) -> {PW.Sx.only(N.Out.tx(Gsm.Gsm.deleted_phase(st, skey, msg, p))) == True{} : Bool}:
   match p:
     case S.Deleting{guard, request}:
-      {==}
+      Nc.again_sx(st, skey, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg))), PSm.Ex.gone(st, msg))
     case S.Creating{guard, pti, accept, request}:
       {==}
     case S.Setting{guard, pti}:
@@ -1396,12 +1425,12 @@ def Nc.dphase_sx(+skey: U32, +msg: Pf.Msg, +p: S.SPhase) -> {PW.Sx.only(N.Out.tx
     case S.Active{}:
       {==}
 
-def Nc.deleted_sx(+msg: Pf.Msg, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> {PW.Sx.only(N.Out.tx(Gsm.Gsm.deleted(msg, m))) == True{} : Bool}:
+def Nc.deleted_sx(+st: S.State, +msg: Pf.Msg, +m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> {PW.Sx.only(N.Out.tx(Gsm.Gsm.deleted(st, msg, m))) == True{} : Bool}:
   match m:
     case None{}:
       {==}
     case Some{(+skey, +s)}:
-      Nc.dphase_sx(skey, msg, S.Session.phase(s))
+      Nc.dphase_sx(st, skey, msg, S.Session.phase(s))
 
 def Nc.down_seeds(+st: S.State, +o: N.GOut(), +more: List<&2, N.Act>, +h: {PL.Lv.ok(st, o) == True{} : Bool}) -> {PL.Lv.seeds(st, N.Out.tx(o), List.append(&2, N.Act, K.Kernel.actions(N.Step.of(st, o)), more)) == True{} : Bool}:
   match o:
@@ -1434,7 +1463,7 @@ def Nc.ready(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{
   PW.Walk.assocs(ues => ss => Hs.rows(k, From{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, xs}, ues), x, S.Assocs.set(assoc, id, S.State.assocs(x), ok), [], Nc.reset(st, k, eu, assoc, xs, hw))
 
 def Nc.step(+st: S.State, +ev: F.Evt, +entropy: B.Bytes(), +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}) -> Nc.Q(st, k, K.Kernel.step(st, ev, entropy)):
-  PL.Dw.walk(o => Nc.Q(st, k, o), o => Nc.Q(st, k, N.Step.of(st, o)), st, ev, entropy, +acts => sp => tc => nr => Nc.base(k, S.State.ues(st), acts, eu), +assoc => ns => +id => +ok => +acts => sp => tc => nr => Nc.ready(st, k, eu, assoc, id, ok, acts), +tlvs => PW.Walk.config(ues => ss => Hs.rows(k, From{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, K.Kernel.actions(K.Kernel.config(S.Cfg.complete(tlvs), st, tlvs, entropy))}, ues), S.Cfg.complete(tlvs), st, tlvs, entropy, Nc.base(k, S.State.ues(st), K.Kernel.actions(K.Kernel.config(S.Cfg.complete(tlvs), st, tlvs, entropy)), eu)), +assoc => Nc.down(st, k, eu, assoc), o => h => h, +o => +h => Nc.out(st, k, eu, o, h), +k1 => +t => +g => +r => ek => eu2 => em => ep => Nc.sx(st, k, eu, Gsm.Gsm.expired(st, k1, t, S.Deleting{g, r}), Nc.resend_sx(k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1()))), +len => +bytes => +msg => +rest => ev2 => er => ek => Nc.sx(st, k, eu, Gsm.Gsm.deleted(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), Nc.deleted_sx(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), +k1 => +tx => +more => ekd => eh => h => Nc.settled(st, k, eu, k1, tx, more, h))
+  PL.Dw.walk(o => Nc.Q(st, k, o), o => Nc.Q(st, k, N.Step.of(st, o)), st, ev, entropy, +acts => sp => tc => nr => Nc.base(k, S.State.ues(st), acts, eu), +assoc => ns => +id => +ok => +acts => sp => tc => nr => Nc.ready(st, k, eu, assoc, id, ok, acts), +tlvs => PW.Walk.config(ues => ss => Hs.rows(k, From{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, K.Kernel.actions(K.Kernel.config(S.Cfg.complete(tlvs), st, tlvs, entropy))}, ues), S.Cfg.complete(tlvs), st, tlvs, entropy, Nc.base(k, S.State.ues(st), K.Kernel.actions(K.Kernel.config(S.Cfg.complete(tlvs), st, tlvs, entropy)), eu)), +assoc => Nc.down(st, k, eu, assoc), o => h => h, +o => +h => Nc.out(st, k, eu, o, h), +k1 => +t => +g => +r => ek => eu2 => em => ep => Nc.sx(st, k, eu, Gsm.Gsm.expired(st, k1, t, S.Deleting{g, r}), Nc.resend_sx(k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1()))), +len => +bytes => +msg => +rest => ev2 => er => ek => Nc.sx(st, k, eu, Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), Nc.deleted_sx(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), +k1 => +tx => +more => ekd => eh => h => Nc.settled(st, k, eu, k1, tx, more, h))
 
 # The row the key names after the step holds what its rows hold.
 def Nc.found_row(+k: U32, +r: Rw, +u0: S.Ue, +more: Tb.Table(S.Ue), +b: Bool, +e: {Bool.and(Bool.or(Bool.not(b), Hs.holds(r, S.Ue.phase(u0))), Hs.rows(k, r, more)) == True{} : Bool}, +v: S.Ue, +eg: {Tb.Table.hit(S.Ue, u0, Tb.Table.get(S.Ue, k, more), b) == Some{v} : Maybe<&2, S.Ue>}, ih: {Hs.rows(k, r, more) == True{} : Bool} -> {Tb.Table.get(S.Ue, k, more) == Some{v} : Maybe<&2, S.Ue>} -> {Hs.holds(r, S.Ue.phase(v)) == True{} : Bool}) -> {Hs.holds(r, S.Ue.phase(v)) == True{} : Bool}:
