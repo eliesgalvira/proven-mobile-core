@@ -4190,10 +4190,10 @@ def Lw.release_complete_of_view(+st: S.State, +assoc: U32, +r: Result<&2, &2, B.
 def Lw.ho_expiry(+st: S.State, +key: U32, +ue: S.Ue, +leg: S.Leg, +ek: {Lv.held(st, key) == True{} : Bool}) -> {Lv.acts(st, Ho.Ho.expiry(key, ue, leg)) == True{} : Bool}:
   match leg:
     case S.Asked{+t}:
-      +c = Ho.Ho.radio(G.CauseRadioNetwork.tngrelocprep_expiry())
+      +c = Ho.Ho.failed()
       Lv.cons(st, Ho.Ho.preparation_failure(key, ue, c), Ho.Ho.drop(key, S.Asked{t}, c), Lv.held_live(st, key, ek), Lw.ho_drop(st, key, S.Asked{t}, c, ek))
     case S.Acked{+t, +r, +s, +ts}:
-      Lw.ho_drop(st, key, S.Acked{t, r, s, ts}, Ho.Ho.radio(G.CauseRadioNetwork.tngrelocoverall_expiry()), ek)
+      Lw.ho_drop(st, key, S.Acked{t, r, s, ts}, Ho.Ho.failed(), ek)
 
 # Another NAS context in a phase leaves what Lv.free reads of it as it was.
 def Lv.free_with_ctx(+st: S.State, +key: U32, +q: S.Phase, +c: Sec.Nas.Ctx, +ef: {Lv.free(st, S.Rephase{key, q}) == True{} : Bool}) -> {Lv.free(st, S.Rephase{key, S.Phase.with_ctx(q, c)}) == True{} : Bool}:
@@ -5128,7 +5128,7 @@ def Lv.quiet_sessions(+tx: S.Tx, +st: S.State, +e: {Lv.quiet(tx) == True{} : Boo
 def Lw.ho_lost(+st: S.State, +k: U32, +u: S.Ue, +leg: S.Leg, +ek: {Lv.live(st, k) == True{} : Bool}) -> {Lv.acts(st, Ho.Ho.lost(k, u, leg)) == True{} : Bool}:
   match leg:
     case S.Asked{t}:
-      Lv.cons(st, Ho.Ho.preparation_failure(k, u, Ho.Ho.radio(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system())), [], ek, {==})
+      Lv.cons(st, Ho.Ho.preparation_failure(k, u, Ho.Ho.failed()), [], ek, {==})
     case S.Acked{t, r, s, ts}:
       {==}
 

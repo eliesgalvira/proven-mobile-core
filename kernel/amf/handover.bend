@@ -27,6 +27,12 @@ def Ho.stream() -> U32:
 def Ho.radio(index: U32) -> G.Cause:
   N.Ngap.radio_cause(index)
 
+# A handover the AMF ends because the target side failed it: the target never
+# answered, never completed, or went away (TS 38.413 §9.3.1.2). The timers the
+# source runs, TNGRELOCprep and TNGRELOCoverall, are the source's own causes.
+def Ho.failed() -> G.Cause:
+  Ho.radio(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system())
+
 # Messages
 # --------
 
@@ -300,9 +306,9 @@ def Ho.status_phase(+key: U32, container: G.RANStatusTransfer_TransparentContain
 def Ho.expiry(+key: U32, +ue: S.Ue, leg: S.Leg) -> List<&2, N.Act>:
   match leg:
     case S.Asked{t}:
-      Ho.preparation_failure(key, ue, Ho.radio(G.CauseRadioNetwork.tngrelocprep_expiry())) <> Ho.drop(key, S.Asked{t}, Ho.radio(G.CauseRadioNetwork.tngrelocprep_expiry()))
+      Ho.preparation_failure(key, ue, Ho.failed()) <> Ho.drop(key, S.Asked{t}, Ho.failed())
     case S.Acked{t, r, s, ts}:
-      Ho.drop(key, S.Acked{t, r, s, ts}, Ho.radio(G.CauseRadioNetwork.tngrelocoverall_expiry()))
+      Ho.drop(key, S.Acked{t, r, s, ts}, Ho.failed())
 
 def Ho.expired(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +leg: S.Leg, owed: List<&2, U32>) -> N.GOut():
   Ho.back(key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, Ho.expiry(key, ue, leg), [N.Note{F.Warn{}, "NGAP: N2 handover guard expired; the UE stays with its owner"}])
@@ -319,7 +325,7 @@ def Ho.expired(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +leg: S.Leg, ow
 def Ho.lost(+k: U32, +u: S.Ue, leg: S.Leg) -> List<&2, N.Act>:
   match leg:
     case S.Asked{t}:
-      [Ho.preparation_failure(k, u, Ho.radio(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system()))]
+      [Ho.preparation_failure(k, u, Ho.failed())]
     case S.Acked{t, r, s, ts}:
       []
 

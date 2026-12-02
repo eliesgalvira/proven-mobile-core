@@ -2784,6 +2784,23 @@ law smf.handover.release_obligation:
   & {Ho.Ho.lost(k, u, St.Asked{assoc}) == [Ho.Ho.preparation_failure(k, u, Ho.Ho.radio(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system()))] : List<&2, Ng.Act>}
   & {Ho.Ho.lost(k, u, St.Acked{assoc, ran, stream, ts}) == [] : List<&2, Ng.Act>}
 
+# TS 38.413 §8.4.1.3, §9.3.1.2: the AMF's own guard over an N2 handover
+# (its step, smf.handover.release_obligation) reports the handover failed on
+# the target side: Handover Preparation Failure to the source and the
+# target's release before the acknowledgement, the target's release after
+# it, all with cause ho-failure-in-target-5GC-ngran-node-or-target-system;
+# TNGRELOCprep and TNGRELOCoverall are the source's timers, and Handover
+# Cancel keeps the cause the source gave.
+law amf.handover.guard_cause:
+  for +k: U32
+  for +u: St.Ue
+  for +t: U32
+  for +r: B.Bytes()
+  for +s: U32
+  for +ts: List<&2, St.Tunnel>
+  {Ho.Ho.expiry(k, u, St.Asked{t}) == Ho.Ho.preparation_failure(k, u, Ng.Ngap.radio_cause(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system())) <> Ho.Ho.drop(k, St.Asked{t}, Ng.Ngap.radio_cause(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system())) : List<&2, Ng.Act>}
+  & {Ho.Ho.expiry(k, u, St.Acked{t, r, s, ts}) == Ho.Ho.drop(k, St.Acked{t, r, s, ts}, Ng.Ngap.radio_cause(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system())) : List<&2, Ng.Act>}
+
 # TS 23.502 §4.9.1.3.1 lets the AMF hold back procedures unrelated to an N2
 # handover while it runs, and a UE in N2 handover keeps its NAS security
 # context, though no NAS message goes to it (St.Phase.secured): the releases

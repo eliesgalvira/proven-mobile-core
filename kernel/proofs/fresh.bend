@@ -1451,9 +1451,9 @@ def Fs.gone_mute(+keeps: Bool, +before: Tb.Table(S.Session), +after: Tb.Table(S.
 def Fs.expiry_mute(+key: U32, +ue: S.Ue, +leg: S.Leg) -> {Fs.amute(Ho.Ho.expiry(key, ue, leg)) == True{} : Bool}:
   match leg:
     case S.Asked{+t}:
-      Fs.drop_mute(key, S.Asked{t}, Ho.Ho.radio(G.CauseRadioNetwork.tngrelocprep_expiry()))
+      Fs.drop_mute(key, S.Asked{t}, Ho.Ho.failed())
     case S.Acked{+t, +r, +s, +ts}:
-      Fs.drop_mute(key, S.Acked{t, r, s, ts}, Ho.Ho.radio(G.CauseRadioNetwork.tngrelocoverall_expiry()))
+      Fs.drop_mute(key, S.Acked{t, r, s, ts}, Ho.Ho.failed())
 
 # A phase that keeps the context the key held, beside actions carrying no
 # protected NAS message.
