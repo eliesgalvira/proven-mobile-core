@@ -11,6 +11,7 @@ One entry per blocker: ticket, what was tried, smallest reproduction, what would
   |---|---|---|---|---|
   | the gNB of registered UEs goes down, or sends NG Setup again | 30 per session | 30 per session | 8736th session | 8736th session |
   | the source of N2 handovers does, not yet acknowledged | 30 per UE and 30 per session | the same | 4299th UE, with one session each | the same |
+  | the same, acknowledged | 63 per UE with one session | the same | 4162nd UE, with one session each | the same |
   | the target of N2 handovers does, not yet acknowledged | 118 per UE | 43 per UE | 2225th UE | 6104th UE |
   | the same, each UE owed the release of 14 sessions dropped meanwhile | 118 per UE, the releases never sent | 47 per UE, the releases sent in a step of each UE's own 2 ms later, 1021 octets | 2225th UE | 5585th UE |
 

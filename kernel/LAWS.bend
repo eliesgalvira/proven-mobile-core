@@ -660,12 +660,11 @@ law nas_sec.renewal_quiet:
 
 # A context whose downlink COUNT has no room seals nothing more, so the UE is
 # released by the step that leaves it so; where that step came from another
-# association (Handover Notify, Handover Failure, the target's NG Setup or its
-# association going down), the UE stays registered with its guard running
-# (Ho.Ho.settle), which nothing stops (nas_sec.spent_guarded), and is released
-# when the guard fires, which is all that step does (Ng.Step.turns). A
-# registered UE whose context has room waits for nothing: its key's guard
-# firing does nothing.
+# association (Handover Notify, Handover Failure), the UE stays registered with
+# its guard running (Ho.Ho.settle), which nothing stops (nas_sec.spent_guarded),
+# and is released when the guard fires, which is all that step does
+# (Ng.Step.turns). A registered UE whose context has room waits for nothing: its
+# key's guard firing does nothing.
 law nas_sec.spent_released:
   for +st: St.State
   for +entropy: B.Bytes()
