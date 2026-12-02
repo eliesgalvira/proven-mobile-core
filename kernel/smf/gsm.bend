@@ -877,21 +877,40 @@ def Gsm.named(+psi: U32, items: G.PDUSessionResourceSetupListSURes()) -> Bool:
     case G.PDUSessionResourceSetupItemSURes{p, transfer, x} <> more:
       Bool.or(U32.is_eq(p, psi), Gsm.named(psi, more))
 
-# Only a session's last naming in the list counts, so no item undoes what an
-# earlier one did to the same session.
-def Gsm.set_up_last(+key: U32, +ue: S.Ue, transfer: B.Bytes(), +seq: U32, m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, again: Bool, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
+# The failed list names the PDU session.
+def Gsm.named_failed(+psi: U32, items: G.PDUSessionResourceFailedToSetupListSURes()) -> Bool:
+  match items:
+    case Nil{}:
+      False{}
+    case G.PDUSessionResourceFailedToSetupItemSURes{p, transfer, x} <> more:
+      Bool.or(U32.is_eq(p, psi), Gsm.named_failed(psi, more))
+
+# A session acts at its last naming in the response, the setup list read
+# before the failed list; its earlier namings are ignored. A session the
+# response names more than once is a logical error in it (TS 38.413 §10.4),
+# its outcome unknown: at its last naming it is given up as one set up with
+# no tunnel that reads (an empty transfer), deleted at the UPF and released
+# through the gNB, never confirmed.
+def Gsm.kept(transfer: B.Bytes(), before: Bool) -> B.Bytes():
+  match before:
+    case True{}:
+      []
+    case False{}:
+      transfer
+
+def Gsm.set_up_last(+key: U32, +ue: S.Ue, transfer: B.Bytes(), +seq: U32, m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, again: Bool, before: Bool, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
   match again:
     case True{}:
-      (c, N.Out.warn("NGAP: PDU session named again later in the setup list; this naming ignored"))
+      (c, N.Out.warn("NGAP: PDU session named again later in the setup response; this naming ignored"))
     case False{}:
-      Gsm.set_up(key, ue, transfer, seq, m, c)
+      Gsm.set_up(key, ue, Gsm.kept(transfer, before), seq, m, c)
 
-def Gsm.set_ups(+st: S.State, +key: U32, +ue: S.Ue, items: G.PDUSessionResourceSetupListSURes(), +seq: U32, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
+def Gsm.set_ups(+st: S.State, +key: U32, +ue: S.Ue, items: G.PDUSessionResourceSetupListSURes(), +fails: G.PDUSessionResourceFailedToSetupListSURes(), +seen: List<&2, U32>, +seq: U32, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
   match items:
     case Nil{}:
       (c, (S.Keep{}, []))
     case G.PDUSessionResourceSetupItemSURes{+psi, transfer, x} <> +more:
-      Gsm.then(Gsm.after((S.BumpSeq{1}, []), Gsm.set_up_last(key, ue, transfer, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Gsm.named(psi, more), c)), c2 => Gsm.set_ups(st, key, ue, more, U32.add(seq, 1), c2))
+      Gsm.then(Gsm.after((S.BumpSeq{1}, []), Gsm.set_up_last(key, ue, transfer, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Bool.or(Gsm.named(psi, more), Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c)), c2 => Gsm.set_ups(st, key, ue, more, fails, psi <> seen, U32.add(seq, 1), c2))
 
 def Gsm.failed_phase(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, p: S.SPhase, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
   match p:
@@ -907,12 +926,34 @@ def Gsm.failed(+key: U32, +ue: S.Ue, +seq: U32, m: Maybe<&2, Sigma<&2, &2, U32, 
     case Some{(skey, +s)}:
       Gsm.failed_phase(key, ue, skey, s, seq, S.Session.phase(s), c)
 
-def Gsm.faileds(+st: S.State, +key: U32, +ue: S.Ue, items: G.PDUSessionResourceFailedToSetupListSURes(), +seq: U32, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
+def Gsm.failed_as(+key: U32, +ue: S.Ue, +seq: U32, m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, before: Bool, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
+  match before:
+    case True{}:
+      Gsm.set_up(key, ue, [], seq, m, c)
+    case False{}:
+      Gsm.failed(key, ue, seq, m, c)
+
+def Gsm.failed_last(+key: U32, +ue: S.Ue, +seq: U32, m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>, again: Bool, before: Bool, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
+  match again:
+    case True{}:
+      (c, N.Out.warn("NGAP: PDU session named again later in the setup response; this naming ignored"))
+    case False{}:
+      Gsm.failed_as(key, ue, seq, m, before, c)
+
+def Gsm.faileds(+st: S.State, +key: U32, +ue: S.Ue, items: G.PDUSessionResourceFailedToSetupListSURes(), +seen: List<&2, U32>, +seq: U32, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
   match items:
     case Nil{}:
       (c, (S.Keep{}, []))
-    case G.PDUSessionResourceFailedToSetupItemSURes{psi, transfer, x} <> more:
-      Gsm.then(Gsm.after((S.BumpSeq{1}, []), Gsm.failed(key, ue, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), c)), c2 => Gsm.faileds(st, key, ue, more, U32.add(seq, 1), c2))
+    case G.PDUSessionResourceFailedToSetupItemSURes{+psi, transfer, x} <> +more:
+      Gsm.then(Gsm.after((S.BumpSeq{1}, []), Gsm.failed_last(key, ue, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)), c2 => Gsm.faileds(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2))
+
+# The PDU session identities the setup list names.
+def Gsm.ok_psis(items: G.PDUSessionResourceSetupListSURes()) -> List<&2, U32>:
+  match items:
+    case Nil{}:
+      []
+    case G.PDUSessionResourceSetupItemSURes{psi, transfer, x} <> more:
+      psi <> Gsm.ok_psis(more)
 
 def Gsm.list_or(-A: Data, m: Maybe<&2, List<&2, A>>) -> List<&2, A>:
   match m:
@@ -921,11 +962,12 @@ def Gsm.list_or(-A: Data, m: Maybe<&2, List<&2, A>>) -> List<&2, A>:
     case Some{xs}:
       xs
 
-# Each session the response names: set up at the gNB, or failed there; one
-# PFCP sequence number is spent per session named. The UE's NAS context runs
-# through the items in turn and is written once, after the last.
-def Gsm.results(+st: S.State, +key: U32, +ue: S.Ue, +oks: G.PDUSessionResourceSetupListSURes(), fails: G.PDUSessionResourceFailedToSetupListSURes()) -> N.GOut():
-  Gsm.under(key, ue, c => Gsm.then(Gsm.set_ups(st, key, ue, oks, S.State.pfcp_seq(st), c), c2 => Gsm.faileds(st, key, ue, fails, U32.add(S.State.pfcp_seq(st), U32.from_nat(List.length(&2, G.PDUSessionResourceSetupItemSURes, oks))), c2)))
+# Each session the response names: set up at the gNB, or failed there, or
+# given up where named twice (Gsm.set_up_last); one PFCP sequence number is
+# spent per item. The UE's NAS context runs through the items in turn and is
+# written once, after the last.
+def Gsm.results(+st: S.State, +key: U32, +ue: S.Ue, +oks: G.PDUSessionResourceSetupListSURes(), +fails: G.PDUSessionResourceFailedToSetupListSURes()) -> N.GOut():
+  Gsm.under(key, ue, c => Gsm.then(Gsm.set_ups(st, key, ue, oks, fails, [], S.State.pfcp_seq(st), c), c2 => Gsm.faileds(st, key, ue, fails, Gsm.ok_psis(oks), U32.add(S.State.pfcp_seq(st), U32.from_nat(List.length(&2, G.PDUSessionResourceSetupItemSURes, oks))), c2)))
 
 def Gsm.setup_response_ue(st: S.State, assoc: U32, key: U32, oks: G.PDUSessionResourceSetupListSURes(), fails: G.PDUSessionResourceFailedToSetupListSURes(), m: Maybe<&2, S.Ue>) -> N.GOut():
   match m:

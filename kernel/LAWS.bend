@@ -1985,6 +1985,57 @@ law smf.establish.failure_releases:
   & ({St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool} -> {Fr.Pdu.read(bytes) == Done{Fr.Pdu{1, 29, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)} -> {GV.PDUSessionResourceSetupResponse.view(ies) == Done{GV.PDUSessionResourceSetupResponse.View{amf, ran, Some{List.append(&2, G.PDUSessionResourceSetupItemSURes, opre, G.PDUSessionResourceSetupItemSURes{psi, transfer, x} <> opost)}, fl, diag, uli}} : Result<&2, &2, B.Err, GV.PDUSessionResourceSetupResponse.View>} -> {Ng.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>} -> {Ng.Owner.of(Tb.Table.get(St.Ue, k, St.State.ues(st)), assoc, ran) == Some{ue} : Maybe<&2, St.Ue>} -> {Gs.Gsm.named(psi, opost) == False{} : Bool} -> {Gs.Gsm.tunnel_of(G.PDUSessionResourceSetupResponseTransfer.read(Ap.Cur{0n, Ap.unpack(transfer)})) == None{} : Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>} -> {St.Sessions.by_psi(k, psi, St.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => St.Session>>} -> {St.Session.phase(s) == St.Setting{guard, pti} : St.SPhase} -> {St.Phase.ctx(St.Ue.phase(ue)) == None{} : Maybe<&2, N.Nas.Ctx>} -> {St.Phase.nas(St.Ue.phase(ue)) == Some{ctx} : Maybe<&2, N.Nas.Ctx>}
     -> {St.Ue.owes(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)))), St.Session.psi(s)) == True{} : Bool})
 
+# TS 38.413 §10.4: a PDU Session Resource Setup Response naming a session
+# more than once is a logical error, its outcome unknown, so the session is
+# never confirmed: wherever else the response names it, its last naming
+# gives it up, the PDU Session Release Command going to the UE's gNB
+# (Gs.Gsm.told_gnb) and its Session Deletion Request to the UPF, as when its
+# tunnel does not read (smf.establish.failure_releases, which also covers a
+# session the failed list names, whatever the setup list says). Here the
+# setup list names it twice, its tunnel readable or not.
+law smf.establish.named_twice:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +amf: B.Bytes()
+  for +k: U32
+  for +ran: B.Bytes()
+  for +opre: G.PDUSessionResourceSetupListSURes()
+  for +psi: U32
+  for +t1: B.Bytes()
+  for +x1: Maybe<&2, List<&2, Fr.Ie>>
+  for +omid: G.PDUSessionResourceSetupListSURes()
+  for +t2: B.Bytes()
+  for +x2: Maybe<&2, List<&2, Fr.Ie>>
+  for +opost: G.PDUSessionResourceSetupListSURes()
+  for +fl: Maybe<&2, G.PDUSessionResourceFailedToSetupListSURes()>
+  for +diag: Maybe<&2, G.CriticalityDiagnostics>
+  for +uli: Maybe<&2, G.UserLocationInformation>
+  for +ue: St.Ue
+  for +ctx: N.Nas.Ctx
+  for +skey: U32
+  for +s: St.Session
+  for +guard: St.Guard
+  for +pti: U32
+  for +ek: {St.Sessions.known(St.State.sessions(st)) == True{} : Bool}
+  for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{1, 29, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +ev: {GV.PDUSessionResourceSetupResponse.view(ies) == Done{GV.PDUSessionResourceSetupResponse.View{amf, ran, Some{List.append(&2, G.PDUSessionResourceSetupItemSURes, opre, G.PDUSessionResourceSetupItemSURes{psi, t1, x1} <> List.append(&2, G.PDUSessionResourceSetupItemSURes, omid, G.PDUSessionResourceSetupItemSURes{psi, t2, x2} <> opost))}, fl, diag, uli}} : Result<&2, &2, B.Err, GV.PDUSessionResourceSetupResponse.View>}
+  for +eid: {Ng.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}
+  for +eo: {Ng.Owner.of(Tb.Table.get(St.Ue, k, St.State.ues(st)), assoc, ran) == Some{ue} : Maybe<&2, St.Ue>}
+  for +en: {Gs.Gsm.named(psi, opost) == False{} : Bool}
+  for +es: {St.Sessions.by_psi(k, psi, St.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => St.Session>>}
+  for +eh: {St.Session.phase(s) == St.Setting{guard, pti} : St.SPhase}
+  Up.N4.deleted(skey, s, Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) & ({St.Phase.ctx(St.Ue.phase(ue)) == Some{ctx} : Maybe<&2, N.Nas.Ctx>} -> Gs.Gsm.told_gnb(ue, k, ctx, s, Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))))
+
 # What the release messages are, so that the laws naming them
 # (smf.establish.failure_releases, amf.path_switch.stored_capabilities,
 # amf.handover.notify_releases) keep their meaning: the PDU Session Resource

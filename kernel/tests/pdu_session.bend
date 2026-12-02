@@ -101,6 +101,14 @@ def setup_twice(ran: B.Bytes(), oks: G.PDUSessionResourceSetupListSURes()) -> B.
     case _:
       []
 
+# One naming the session set up with the captured transfer and failed too.
+def setup_and_failed(ran: B.Bytes(), oks: G.PDUSessionResourceSetupListSURes()) -> B.Bytes():
+  match oks:
+    case G.PDUSessionResourceSetupItemSURes{+psi, transfer, x} <> more:
+      N.Ngap.pdu(Fr.Pdu.successful(), 29, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), N.Ngap.ie(75, Fr.Criticality.ignore(), G.PDUSessionResourceSetupListSURes.write([G.PDUSessionResourceSetupItemSURes{psi, transfer, None{}}], 0n, [])), failed_ie(psi)])
+    case _:
+      []
+
 def bytes_if(bs: B.Bytes(), ok: Bool) -> B.Bytes():
   match ok:
     case True{}:
@@ -259,6 +267,12 @@ def count_rules() -> IO(Unit):
     C.Check.report("nas_sec.downlink_fresh refuses those keys starting again at 0", Bool.not(N.Fresh.holds(b, Some{Sec.Ctx{k33, Sec.Nas.Count.next(Sec.Nas.Count.zero()), None{}}}, [m0])))
     C.Check.report("nas_sec.downlink_fresh takes the message at the context's COUNT", N.Fresh.holds(b, Some{Sec.Ctx{k, Sec.Nas.Count.next(c5), None{}}}, [Sec.Nas.seal(k, Sec.Ciphered{}, Sec.Nas.downlink(), c5, plain)]))
 
+# The session given up as a contradiction: its Session Deletion Request alone
+# at the UPF, PDU Session Resource Release Command with PDU Session Release
+# Command #26 inside, the session being deleted.
+def given_up(+ran: B.Bytes(), +rel_cmd: B.Bytes(), +o: N.Step()) -> Bool:
+  Bool.and(Pc.sphase_is(K.Kernel.state(o), "deleting"), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o))), 1n), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o))), 54), B.bytes_eq(inner(release_nas(ran, A.first_bytes(A.sends(K.Kernel.frames(o))))), rel_cmd))))
+
 def main() -> IO(Unit):
   do IO<Unit>:
     count_rules()
@@ -324,7 +338,9 @@ def main() -> IO(Unit):
     +o_mod_late : N.Step() = expire(3n, st3)
     C.Check.report("no Session Modification Response after the third retransmission: PDU Session Resource Release Command, PDU Session Release Command #26 inside, Session Deletion, the session being deleted", Bool.and(Pc.sphase_is(K.Kernel.state(o_mod_late), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_mod_late))), 54), B.bytes_eq(inner(release_nas(ran, A.first_bytes(A.sends(K.Kernel.frames(o_mod_late))))), rel_cmd))))
     +o_twice : N.Step() = step(st2, A.data(1, setup_twice(ran, oks_of(W.PDUSessionResourceSetupResponse.view(A.ies_of(Fr.Pdu.read(A.hex_of(A.entry(40n, msgs), "hex"))))))))
-    C.Check.report("the gNB names the session set up twice, first with a transfer that does not decode: only the last naming counts, one Session Modification, one warning", Bool.and(Pc.sphase_is(K.Kernel.state(o_twice), "modifying"), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_twice))), 1n), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_twice))), 52), Nat.is_eq(warns(K.Kernel.frames(o_twice)), 1n)))))
+    C.Check.report("the gNB names the session set up twice, first with a transfer that does not decode: a logical error (TS 38.413 §10.4), the session given up, never confirmed: no Session Modification, its Session Deletion Request, PDU Session Resource Release Command with the PDU Session Release Command inside", given_up(ran, rel_cmd, o_twice))
+    +o_contra : N.Step() = step(st2, A.data(1, setup_and_failed(ran, oks_of(W.PDUSessionResourceSetupResponse.view(A.ies_of(Fr.Pdu.read(A.hex_of(A.entry(40n, msgs), "hex"))))))))
+    C.Check.report("the gNB names the session both set up, with the captured transfer, and failed: given up the same way, never confirmed", given_up(ran, rel_cmd, o_contra))
     +o_bad : N.Step() = step(st2, A.data(1, A.setup_unreadable(ran, [1])))
     C.Check.report("the gNB sets the session up with a transfer that does not decode: PDU Session Resource Release Command, PDU Session Release Command #26 inside, Session Deletion, the session being deleted", Bool.and(Pc.sphase_is(K.Kernel.state(o_bad), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_bad))), 54), B.bytes_eq(inner(release_nas(ran, A.first_bytes(A.sends(K.Kernel.frames(o_bad))))), rel_cmd))))
     +o_open2 : N.Step() = step(st2, A.data(1, A.uplink(ran, uli, A.ue_protect(3, ul_transport([46, 2, 3, 193, 255, 255], [])))))
