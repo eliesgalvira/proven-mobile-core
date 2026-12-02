@@ -191,9 +191,6 @@ def Us.stamp_known(+l: S.Link, +h: U32, +request: B.Bytes(), +q: U32, +resent: U
     case Inr{+el}:
       Us.stamp_at(l, S.Waiting{S.Heartbeat{Some{h}}, request, q, resent}, el)
 
-def Us.sends_self(+bs: B.Bytes()) -> {Bool.or(B.bytes_eq(bs, bs), False{}) == True{} : Bool}:
-  P.Bool.or_l(B.bytes_eq(bs, bs), False{}, P.Bytes.eq_refl(bs))
-
 def Us.unread(+msg: Pf.Msg, +t: T.Tlv, +bad: B.Err, +et: {T.Tlvs.find(96, Pf.Msg.ies(msg)) == Some{t} : Maybe<&2, T.Tlv>}, +er: {Pf.Word.read(T.Tlv.body(t)) == Fail{bad} : Result<&2, &2, B.Err, U32>}) -> {Up.N4.stamp(msg) == None{} : Maybe<&2, U32>}:
   (%Equal.sym(Maybe<&2, T.Tlv>, T.Tlvs.find(96, Pf.Msg.ies(msg)), Some{t}, et) : {Up.N4.word_of(_) == None{} : Maybe<&2, U32>}; (%Equal.sym(Result<&2, &2, B.Err, U32>, Pf.Word.read(T.Tlv.body(t)), Fail{bad}, er) : {Up.N4.value_of(_) == None{} : Maybe<&2, U32>}; {==}))
 
