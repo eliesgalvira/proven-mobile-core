@@ -930,6 +930,27 @@ def Gsm.set_ups(+st: S.State, +key: U32, +ue: S.Ue, items: G.PDUSessionResourceS
     case G.PDUSessionResourceSetupItemSURes{+psi, transfer, x} <> +more:
       Gsm.then(Gsm.after((S.Aside{S.BumpSeq{1}}, []), Gsm.set_up_last(key, ue, transfer, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Bool.or(Gsm.named(psi, more), Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c)), c2 => Gsm.set_ups(st, key, ue, more, fails, psi <> seen, U32.add(seq, 1), c2))
 
+# The setup list names the PDU session, and the response names it again after
+# that, in the same list or in the failed one.
+def Gsm.renamed(+psi: U32, items: G.PDUSessionResourceSetupListSURes(), +fails: G.PDUSessionResourceFailedToSetupListSURes()) -> Bool:
+  match items:
+    case Nil{}:
+      False{}
+    case G.PDUSessionResourceSetupItemSURes{p, transfer, x} <> +more:
+      Bool.or(Bool.and(U32.is_eq(p, psi), Bool.or(Gsm.named(psi, more), Gsm.named_failed(psi, fails))), Gsm.renamed(psi, more, fails))
+
+# The UPF knows every other session of the UE by an identifier of its own, of
+# eight octets, not by up_seid.
+def Gsm.seid_apart(+key: U32, +psi: U32, +up_seid: B.Bytes(), +s: S.Session) -> Bool:
+  Bool.or(Bool.not(S.Maybe.same_u32(S.Session.tag(s), Some{key})), Bool.or(U32.is_eq(S.Session.psi(s), psi), Bool.and(Nat.is_eq(List.length(&2, U32, S.Session.up_seid(s)), 8n), Bool.not(B.bytes_eq(S.Session.up_seid(s), up_seid)))))
+
+def Gsm.seids_apart(+key: U32, +psi: U32, +up_seid: B.Bytes(), ss: Tb.Table(S.Session)) -> Bool:
+  match ss:
+    case Nil{}:
+      True{}
+    case (k, +s) <> more:
+      Bool.and(Gsm.seid_apart(key, psi, up_seid, s), Gsm.seids_apart(key, psi, up_seid, more))
+
 def Gsm.failed_phase(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, p: S.SPhase, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
   match p:
     case S.Setting{guard, pti}:

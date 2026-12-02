@@ -90,6 +90,29 @@ def N4.delete(up_seid: B.Bytes(), seq: U32) -> B.Bytes():
 def N4.deleted(+key: U32, +s: S.Session, +acts: List<&2, N.Act>) -> Data:
   Sigma<&2, &2, U32, seq => Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {acts == List.append(&2, N.Act, pre, N.Pfcp{Some{S.Session.ue(s)}, N4.delete(S.Session.up_seid(s), seq)} <> N.TimerStart{None{}, key, N4.t1_ms()} <> post) : List<&2, N.Act>}>>>
 
+# A Session Modification Request, message type 52, for the session the UPF
+# knows as up_seid, among the actions.
+def N4.modifies(+up_seid: B.Bytes(), msg: B.Bytes()) -> Bool:
+  match msg:
+    case flags <> kind <> l0 <> l1 <> rest:
+      Bool.and(U32.is_eq(kind, 52), B.bytes_eq(List.take(&2, U32, rest, 8n), up_seid))
+    case _:
+      False{}
+
+def N4.modifies_in(+up_seid: B.Bytes(), a: N.Act) -> Bool:
+  match a:
+    case N.Pfcp{ue, bytes}:
+      N4.modifies(up_seid, bytes)
+    case _:
+      False{}
+
+def N4.modified(+up_seid: B.Bytes(), acts: List<&2, N.Act>) -> Bool:
+  match acts:
+    case Nil{}:
+      False{}
+    case a <> more:
+      Bool.or(N4.modifies_in(up_seid, a), N4.modified(up_seid, more))
+
 # A Session Deletion Request for each session row the UPF knows, numbered
 # from seq: the row waits, being deleted, under its guard, until the UPF
 # answers or the retries run out (TS 29.244 §6.4); a row the UPF does not know
