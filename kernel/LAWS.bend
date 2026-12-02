@@ -2435,6 +2435,24 @@ law amf.path_switch.listed_twice:
   for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
   {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ng.SwitchFail{assoc, stream, None{}, amf, ran, St.Owed.add_all(Ps.Ps.psis(items), []), Ng.Ngap.radio_cause(G.CauseRadioNetwork.multiple_PDU_session_ID_instances())}, Ng.Note{F.Warn{}, "NGAP: Path Switch Request refused"}]) : Ng.Step()}
 
+# TS 38.413 §9.2.3.10: what a Path Switch Request Failure, named by the two
+# laws around it, says on the wire: the IDs it gives, each echoed, and every
+# PDU session listed, released with the cause.
+law amf.path_switch.failure_sent:
+  for +assoc: U32
+  for +stream: U32
+  for +ue: Maybe<&2, U32>
+  for +amf: B.Bytes()
+  for +ran: B.Bytes()
+  for +p: U32
+  for +more: List<&2, U32>
+  for +cause: G.Cause
+  for +i: U32
+  {Ng.Act.render(Ng.SwitchFail{assoc, stream, ue, amf, ran, p <> more, cause}) == F.Action.send_make(assoc, stream, Fr.Pdu.write(Fr.Pdu{2, 25, 0, Ap.pack(Ap.Bit.write(False{}, 0n, Fr.Ies.write([Fr.Ie{10, 1, Ap.pack(G.AMF_UE_NGAP_ID.write(amf, 0n, []))}, Fr.Ie{85, 1, Ap.pack(G.RAN_UE_NGAP_ID.write(ran, 0n, []))}, Fr.Ie{69, 1, Ap.pack(G.PDUSessionResourceReleasedListPSFail.write(Ng.Ngap.released_fail(p <> more, cause), 0n, []))}], 7n, [])))})) : F.Action}
+  & {Ng.Ngap.released_fail(p <> more, cause) == G.PDUSessionResourceReleasedItemPSFail{p, Ap.pack(G.PathSwitchRequestUnsuccessfulTransfer.write(G.PathSwitchRequestUnsuccessfulTransfer{cause, None{}}, 0n, [])), None{}} <> Ng.Ngap.released_fail(more, cause) : G.PDUSessionResourceReleasedListPSFail()}
+  & {Ng.Ngap.released_fail([], cause) == [] : G.PDUSessionResourceReleasedListPSFail()}
+  & {Ng.Ngap.radio_cause(i) == G.Cause_radioNetwork{Ap.Root{i}} : G.Cause}
+
 # After a Path Switch Request, the context it names is as it was, or owned by
 # the requesting association under the RAN-UE-NGAP-ID the request gives. It
 # is one row, so no other association owns the UE, and the switch completes
@@ -2922,13 +2940,14 @@ law smf.handover.release_obligation:
   & {Ho.Ho.lost(k, u, St.Asked{assoc}) == [Ho.Ho.preparation_failure(k, u, Ho.Ho.radio(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system()))] : List<&2, Ng.Act>}
   & {Ho.Ho.lost(k, u, St.Acked{assoc, ran, stream, ts}) == [] : List<&2, Ng.Act>}
 
-# TS 38.413 §8.4.1.3, §9.3.1.2: the AMF's own guard over an N2 handover
-# (its step, smf.handover.release_obligation) reports the handover failed on
-# the target side: Handover Preparation Failure to the source and the
-# target's release before the acknowledgement, the target's release after
-# it, all with cause ho-failure-in-target-5GC-ngran-node-or-target-system;
-# TNGRELOCprep and TNGRELOCoverall are the source's timers, and Handover
-# Cancel keeps the cause the source gave.
+# TS 38.413 §8.4.1.3, §9.3.1.2: the AMF's own guard over an N2 handover (its
+# step, smf.handover.release_obligation) reports the handover failed on the
+# target side: Handover Preparation Failure to the source and the target's
+# release before the acknowledgement, the target's release after it, each
+# stated as the octets that go out, all with cause
+# ho-failure-in-target-5GC-ngran-node-or-target-system; TNGRELOCprep and
+# TNGRELOCoverall are the source's timers, and Handover Cancel keeps the cause
+# the source gave.
 law amf.handover.guard_cause:
   for +k: U32
   for +u: St.Ue
@@ -2936,8 +2955,8 @@ law amf.handover.guard_cause:
   for +r: B.Bytes()
   for +s: U32
   for +ts: List<&2, St.Tunnel>
-  {Ho.Ho.expiry(k, u, St.Asked{t}) == Ho.Ho.preparation_failure(k, u, Ng.Ngap.radio_cause(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system())) <> Ho.Ho.drop(k, St.Asked{t}, Ng.Ngap.radio_cause(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system())) : List<&2, Ng.Act>}
-  & {Ho.Ho.expiry(k, u, St.Acked{t, r, s, ts}) == Ho.Ho.drop(k, St.Acked{t, r, s, ts}, Ng.Ngap.radio_cause(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system())) : List<&2, Ng.Act>}
+  {Ng.Acts.render(Ho.Ho.expiry(k, u, St.Asked{t})) == [F.Action.send_make(St.Ue.assoc(u), St.Ue.stream(u), Fr.Pdu.write(Fr.Pdu{2, 12, 0, Ap.pack(Ap.Bit.write(False{}, 0n, Fr.Ies.write([Fr.Ie{10, 1, Ap.pack(G.AMF_UE_NGAP_ID.write(Ng.Ngap.big(k), 0n, []))}, Fr.Ie{85, 1, Ap.pack(G.RAN_UE_NGAP_ID.write(St.Ue.ran_id(u), 0n, []))}, Fr.Ie{15, 1, Ap.pack(G.Cause.write(G.Cause_radioNetwork{Ap.Root{G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system()}}, 0n, []))}], 7n, [])))})), F.Action.send_make(t, 1, Fr.Pdu.write(Fr.Pdu{0, 41, 0, Ap.pack(Ap.Bit.write(False{}, 0n, Fr.Ies.write([Fr.Ie{114, 0, Ap.pack(G.UE_NGAP_IDs.write(G.UE_NGAP_IDs_aMF_UE_NGAP_ID{Ng.Ngap.big(k)}, 0n, []))}, Fr.Ie{15, 1, Ap.pack(G.Cause.write(G.Cause_radioNetwork{Ap.Root{G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system()}}, 0n, []))}], 7n, [])))}))] : List<&2, F.Action>}
+  & {Ng.Acts.render(Ho.Ho.expiry(k, u, St.Acked{t, r, s, ts})) == [F.Action.send_make(t, s, Fr.Pdu.write(Fr.Pdu{0, 41, 0, Ap.pack(Ap.Bit.write(False{}, 0n, Fr.Ies.write([Fr.Ie{114, 0, Ap.pack(G.UE_NGAP_IDs.write(G.UE_NGAP_IDs_uE_NGAP_ID_pair{G.UE_NGAP_ID_pair{Ng.Ngap.big(k), r, None{}}}, 0n, []))}, Fr.Ie{15, 1, Ap.pack(G.Cause.write(G.Cause_radioNetwork{Ap.Root{G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system()}}, 0n, []))}], 7n, [])))}))] : List<&2, F.Action>}
 
 # TS 23.502 §4.9.1.3.1 lets the AMF hold back procedures unrelated to an N2
 # handover while it runs, and a UE in N2 handover keeps its NAS security

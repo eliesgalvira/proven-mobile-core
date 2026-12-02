@@ -226,6 +226,9 @@ def L.amf.path_switch.listed_twice(st, entropy, assoc, stream, len, bytes, crit,
   sd = Equal.sym(Bool, S.Owed.distinct(Ps.Ps.psis(items)), False{}, d)
   (%sd : {N.Step.of(st, Ps.Ps.listed(st, assoc, stream, amf, ran, caps, items, _)) == want : N.Step()}; {==})
 
+def L.amf.path_switch.failure_sent(assoc, stream, ue, amf, ran, p, more, cause, i):
+  ({==}, ({==}, ({==}, {==})))
+
 # The context moves to the requester
 # ----------------------------------
 
