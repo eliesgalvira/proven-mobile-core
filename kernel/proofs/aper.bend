@@ -999,17 +999,6 @@ def Ls.app_len(-A: Data, xs: List<&2, A>, +ys: List<&2, A>) -> {List.length(&2, 
     case h <> +t:
       Equal.cong(Nat, Nat, n => 1n+n, List.length(&2, A, List.append(&2, A, t, ys)), Nat.add(List.length(&2, A, t), List.length(&2, A, ys)), Ls.app_len(A, t, ys))
 
-def Nt.sub_lt(n: Nat, k: Nat, +r: Nat, e1: {Nat.is_lt(n, k) == False{} : Bool}, e2: {Nat.is_lt(n, Nat.add(k, r)) == True{} : Bool}) -> {Nat.is_lt(Nat.sub(n, k), r) == True{} : Bool}:
-  match n k:
-    case 0n 0n:
-      e2
-    case 1n+p 0n:
-      e2
-    case 0n 1n+q:
-      Empty.absurd({Nat.is_lt(0n, r) == True{} : Bool}, P.Refute.true_false(e1))
-    case 1n+p 1n+q:
-      Nt.sub_lt(p, q, r, e1, e2)
-
 def Nt.add_sub(k: Nat, +y: Nat) -> {Nat.sub(Nat.add(k, y), k) == y : Nat}:
   match k:
     case 0n:
@@ -1017,39 +1006,16 @@ def Nt.add_sub(k: Nat, +y: Nat) -> {Nat.sub(Nat.add(k, y), k) == y : Nat}:
     case 1n+p:
       Nt.add_sub(p, y)
 
-def Nt.add_lt(k: Nat, +y: Nat, +r: Nat, +e: {Nat.is_lt(y, r) == True{} : Bool}) -> {Nat.is_lt(Nat.add(k, y), Nat.add(k, r)) == True{} : Bool}:
-  match k:
-    case 0n:
-      e
-    case 1n+p:
-      Nt.add_lt(p, y, r, e)
-
-def Nt.zero(a: Nat) -> {a == Nat.add(a, 0n) : Nat}:
-  match a:
-    case 0n:
-      {==}
-    case 1n++p:
-      Equal.cong(Nat, Nat, n => 1n+n, p, Nat.add(p, 0n), Nt.zero(p))
-
-def Nt.comm(a: Nat, +b: Nat) -> {Nat.add(a, b) == Nat.add(b, a) : Nat}:
-  match a:
-    case 0n:
-      Nt.zero(b)
-    case 1n++p:
-      Equal.trans(Nat, 1n+Nat.add(p, b), 1n+Nat.add(b, p), Nat.add(b, 1n+p), Equal.cong(Nat, Nat, n => 1n+n, Nat.add(p, b), Nat.add(b, p), Nt.comm(p, b)), Nat.add_succ(b, p))
-
-def Nt.upto(+k: Nat, +y: Nat, +m: Nat, +em: {Nat.add(16384n, k) == m : Nat}, +hm: {Nat.is_le(m, 65536n) == True{} : Bool}, +h: {Nat.is_lt(y, 16384n) == True{} : Bool}) -> {Nat.is_lt(Nat.add(k, y), 65536n) == True{} : Bool}:
-  Nat.lt_le_trans(Nat.add(k, y), m, 65536n, (%em : {Nat.is_lt(Nat.add(k, y), _) == True{} : Bool}; (%Nt.comm(k, 16384n) : {Nat.is_lt(Nat.add(k, y), _) == True{} : Bool}; Nt.add_lt(k, y, 16384n, h))), hm)
-
-def Nt.below(+n: Nat, +h: {Nat.is_lt(n, 16384n) == True{} : Bool}) -> {Nat.is_lt(n, 65536n) == True{} : Bool}:
-  Nat.lt_le_trans(n, 16384n, 65536n, h, {==})
-
 def Rm.add(a: Nat, +b: Nat, +r: Nat) -> {Ap.Rem.add(Nat.add(a, b), r) == Ap.Rem.add(b, Ap.Rem.add(a, r)) : Nat}:
   match a:
     case 0n:
       {==}
     case 1n+p:
       Rm.add(p, b, Ap.Rem.next(r))
+
+# 16K items, of either kind, end at an octet boundary.
+def Rm.unit() -> {Ap.Rem.add(16384n, 0n) == 0n : Nat}:
+  {==}
 
 def El.take_bytes(xs: B.Bytes(), k: Nat, +e: {B.all_bytes(xs) == True{} : Bool}) -> {B.all_bytes(List.take(&2, U32, xs, k)) == True{} : Bool}:
   match xs k:
@@ -1143,7 +1109,7 @@ def Fr.last_rt(+e: Ap.Elem, +xs: Ap.Elem.list(e), +rest: Ap.Bits(), +h: {Ap.Elem
   %Equal.sym(Ap.Rd(Nat), Ap.Len.first(Ap.Len.body(n, Nat.is_lt(n, 128n), w)), Done{(n, Ap.Cur{0n, w})}, Len.rt.body(n, Nat.is_lt(n, 128n), {==}, w, v)) : Fr.Back(e, xs, rest, Ap.Frag.items(e, _))
   El.rt(e, xs, rest, h)
 
-def Fr.then_rt(+e: Ap.Elem, +k: Nat, +xs: Ap.Elem.list(e), +rest: Ap.Bits(), more: Ap.Bits() -> Ap.Rd(Ap.Elem.list(e)), +w: Ap.Bits(), +h: {Ap.Elem.valid(e, xs) == True{} : Bool}, +hl: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), k) == False{} : Bool}, +hk: {Ap.Rem.add(k, 0n) == 0n : Nat}, hr: Fr.Back(e, List.drop(&2, Ap.Elem.of(e), xs, k), rest, more(w))) -> Fr.Back(e, xs, rest, Ap.Frag.then(e, more, Ap.Elem.read(e, k, Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, k), w)))):
+def Fr.then_rt(+e: Ap.Elem, +k: Nat, +xs: Ap.Elem.list(e), +rest: Ap.Bits(), -more: Ap.Bits() -> Ap.Rd(Ap.Elem.list(e)), +w: Ap.Bits(), +h: {Ap.Elem.valid(e, xs) == True{} : Bool}, +hl: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), k) == False{} : Bool}, +hk: {Ap.Rem.add(k, 0n) == 0n : Nat}, hr: Fr.Back(e, List.drop(&2, Ap.Elem.of(e), xs, k), rest, more(w))) -> Fr.Back(e, xs, rest, Ap.Frag.then(e, more, Ap.Elem.read(e, k, Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, k), w)))):
   +a = List.take(&2, Ap.Elem.of(e), xs, k)
   +b = List.drop(&2, Ap.Elem.of(e), xs, k)
   +ea = Ls.take_len(Ap.Elem.of(e), xs, k, hl)
@@ -1162,50 +1128,135 @@ def Fr.short(+e: Ap.Elem, more: Ap.Bits() -> Ap.Rd(Ap.Elem.list(e)), +n: Nat, sh
     case False{}:
       {==}
 
-# What is left after a fragment of k is below 16K when the value is below k + 16K.
-def Fr.rest(+e: Ap.Elem, +xs: Ap.Elem.list(e), +k: Nat, +e1: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), k) == False{} : Bool}, +e2: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), Nat.add(16384n, k)) == True{} : Bool}) -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), List.drop(&2, Ap.Elem.of(e), xs, k)), 16384n) == True{} : Bool}:
-  +n = List.length(&2, Ap.Elem.of(e), xs)
-  %Equal.sym(Nat, List.length(&2, Ap.Elem.of(e), List.drop(&2, Ap.Elem.of(e), xs, k)), Nat.sub(n, k), Ls.drop_len(Ap.Elem.of(e), xs, k)) : {Nat.is_lt(_, 16384n) == True{} : Bool}
-  Nt.sub_lt(n, k, 16384n, e1, (%Nt.comm(16384n, k) : {Nat.is_lt(n, _) == True{} : Bool}; e2))
+# xs has m times 16K items, and what it has after them.
+def Fr.enough(+e: Ap.Elem, m: Nat, +xs: Ap.Elem.list(e)) -> Bool:
+  match m:
+    case 0n:
+      True{}
+    case 1n+p:
+      Bool.and(Bool.not(Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n)), Fr.enough(e, p, Ap.Frag.after(e, xs)))
 
-def Fr.small_rt(+e: Ap.Elem, +k: Nat, +xs: Ap.Elem.list(e), +rest: Ap.Bits(), +h: {Ap.Elem.valid(e, xs) == True{} : Bool}, +e1: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), k) == False{} : Bool}, +e2: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), Nat.add(16384n, k)) == True{} : Bool}, +hk: {Ap.Rem.add(k, 0n) == 0n : Nat}) -> Fr.Back(e, xs, rest, Ap.Frag.then(e, b => Ap.Frag.last(e, b), Ap.Elem.read(e, k, Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, k), Ap.Frag.put_last(e, List.drop(&2, Ap.Elem.of(e), xs, k), rest))))):
-  +b = List.drop(&2, Ap.Elem.of(e), xs, k)
-  Fr.then_rt(e, k, xs, rest, b => Ap.Frag.last(e, b), Ap.Frag.put_last(e, b, rest), h, e1, hk, Fr.last_rt(e, b, rest, El.drop(e, xs, k, h), Fr.rest(e, xs, k, e1, e2)))
+def Fr.left(+e: Ap.Elem, m: Nat, +xs: Ap.Elem.list(e)) -> Ap.Elem.list(e):
+  match m:
+    case 0n:
+      xs
+    case 1n+p:
+      Fr.left(e, p, Ap.Frag.after(e, xs))
 
-def Fr.pick_rt(+e: Ap.Elem, +p: Nat, +xs: Ap.Elem.list(e), +rest: Ap.Bits(), +h: {Ap.Elem.valid(e, xs) == True{} : Bool}, +b1: Bool, +e1: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n) == b1 : Bool}, +b2: Bool, +e2: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 32768n) == b2 : Bool}, +b3: Bool, +e3: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 49152n) == b3 : Bool}, +b4: Bool, +e4: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 65536n) == b4 : Bool}, ih: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 65536n) == False{} : Bool} -> Fr.Back(e, List.drop(&2, Ap.Elem.of(e), xs, 65536n), rest, Ap.Frag.go(e, p, Ap.Frag.all(e, p, List.drop(&2, Ap.Elem.of(e), xs, 65536n), rest)))) -> Fr.Back(e, xs, rest, Ap.Frag.next(e, b => Ap.Frag.go(e, p, b), Ap.Frag.pick(e, +ys => Ap.Frag.all(e, p, ys, rest), xs, rest, b1, b2, b3, b4))):
-  match b1 b2 b3 b4:
-    case True{} _ _ _:
+def Fr.cut(+e: Ap.Elem, m: Nat, +r: Nat, +xs: Ap.Elem.list(e), +h: {Fr.enough(e, Nat.add(m, r), xs) == True{} : Bool}) -> {Fr.enough(e, m, xs) == True{} : Bool}:
+  match m:
+    case 0n:
+      {==}
+    case 1n++p:
+      +n = Bool.not(Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n))
+      P.Bool.and_intro(n, Fr.enough(e, p, Ap.Frag.after(e, xs)), P.Bool.and_true_l(n, Fr.enough(e, Nat.add(p, r), Ap.Frag.after(e, xs)), h), Fr.cut(e, p, r, Ap.Frag.after(e, xs), P.Bool.and_true_r(n, Fr.enough(e, Nat.add(p, r), Ap.Frag.after(e, xs)), h)))
+
+def Fr.whole_if(+e: Ap.Elem, +p: Nat, +xs: Ap.Elem.list(e), +b: Bool, +eb: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n) == b : Bool}, +ih: {Fr.enough(e, Ap.Frag.whole(e, p, Ap.Frag.after(e, xs)), Ap.Frag.after(e, xs)) == True{} : Bool}) -> {Fr.enough(e, Ap.Frag.whole_if(x => Ap.Frag.whole(e, p, Ap.Frag.after(e, xs)), b), xs) == True{} : Bool}:
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      P.Bool.and_intro(Bool.not(Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n)), Fr.enough(e, Ap.Frag.whole(e, p, Ap.Frag.after(e, xs)), Ap.Frag.after(e, xs)), P.Bool.not_false(Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n), eb), ih)
+
+def Fr.whole(+e: Ap.Elem, q: Nat, +xs: Ap.Elem.list(e)) -> {Fr.enough(e, Ap.Frag.whole(e, q, xs), xs) == True{} : Bool}:
+  match q:
+    case 0n:
+      {==}
+    case 1n++p:
+      Fr.whole_if(e, p, xs, Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n), {==}, Fr.whole(e, p, Ap.Frag.after(e, xs)))
+
+# Fewer than q whole ones: below 16K items after them.
+def Fr.tail_if(+e: Ap.Elem, +p: Nat, +xs: Ap.Elem.list(e), +b: Bool, +eb: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n) == b : Bool}, +ih: {Bool.or(Nat.is_le(p, Ap.Frag.whole(e, p, Ap.Frag.after(e, xs))), Nat.is_lt(List.length(&2, Ap.Elem.of(e), Fr.left(e, Ap.Frag.whole(e, p, Ap.Frag.after(e, xs)), Ap.Frag.after(e, xs))), 16384n)) == True{} : Bool}) -> {Bool.or(Nat.is_le(1n+p, Ap.Frag.whole_if(x => Ap.Frag.whole(e, p, Ap.Frag.after(e, xs)), b)), Nat.is_lt(List.length(&2, Ap.Elem.of(e), Fr.left(e, Ap.Frag.whole_if(x => Ap.Frag.whole(e, p, Ap.Frag.after(e, xs)), b), xs)), 16384n)) == True{} : Bool}:
+  match b:
+    case True{}:
+      eb
+    case False{}:
+      ih
+
+def Fr.tail(+e: Ap.Elem, q: Nat, +xs: Ap.Elem.list(e)) -> {Bool.or(Nat.is_le(q, Ap.Frag.whole(e, q, xs)), Nat.is_lt(List.length(&2, Ap.Elem.of(e), Fr.left(e, Ap.Frag.whole(e, q, xs), xs)), 16384n)) == True{} : Bool}:
+  match q:
+    case 0n:
+      {==}
+    case 1n++p:
+      Fr.tail_if(e, p, xs, Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n), {==}, Fr.tail(e, p, Ap.Frag.after(e, xs)))
+
+def Fr.left_ok(+e: Ap.Elem, m: Nat, +xs: Ap.Elem.list(e), +h: {Ap.Elem.valid(e, xs) == True{} : Bool}) -> {Ap.Elem.valid(e, Fr.left(e, m, xs)) == True{} : Bool}:
+  match m:
+    case 0n:
+      h
+    case 1n+p:
+      Fr.left_ok(e, p, Ap.Frag.after(e, xs), El.drop(e, xs, 16384n, h))
+
+def Fr.left_fits(+e: Ap.Elem, m: Nat, +q: Nat, +xs: Ap.Elem.list(e), +he: {Fr.enough(e, m, xs) == True{} : Bool}, +hf: {Ap.Frag.fits(Nat.add(m, q), List.length(&2, Ap.Elem.of(e), xs)) == True{} : Bool}) -> {Ap.Frag.fits(q, List.length(&2, Ap.Elem.of(e), Fr.left(e, m, xs))) == True{} : Bool}:
+  match m:
+    case 0n:
+      hf
+    case 1n++p:
+      +n = List.length(&2, Ap.Elem.of(e), xs)
+      +b = Nat.is_lt(n, 16384n)
+      +ys = Ap.Frag.after(e, xs)
+      Fr.left_fits(e, p, q, ys, P.Bool.and_true_r(Bool.not(b), Fr.enough(e, p, ys), he), (%Equal.sym(Nat, List.length(&2, Ap.Elem.of(e), ys), Nat.sub(n, 16384n), Ls.drop_len(Ap.Elem.of(e), xs, 16384n)) : {Ap.Frag.fits(Nat.add(p, q), _) == True{} : Bool}; P.Bool.or_true_r(b, Ap.Frag.fits(Nat.add(p, q), Nat.sub(n, 16384n)), P.Bool.not_true(b, P.Bool.and_true_l(Bool.not(b), Fr.enough(e, p, ys), he)), hf)))
+
+# What follows a fragment: the last length, or as if q items of 16K may.
+def Fr.then(+e: Ap.Elem, o: Maybe<&2, Nat>, +xs: Ap.Elem.list(e), +rest: Ap.Bits()) -> Ap.Bits():
+  match o:
+    case None{}:
+      Ap.Frag.put_last(e, xs, rest)
+    case Some{+q}:
+      Ap.Frag.all(e, q, xs, rest)
+
+def Fr.units_rt(+e: Ap.Elem, m: Nat, +xs: Ap.Elem.list(e), +rest: Ap.Bits(), -more: Ap.Bits() -> Ap.Rd(Ap.Elem.list(e)), +o: Maybe<&2, Nat>, +h: {Ap.Elem.valid(e, xs) == True{} : Bool}, +he: {Fr.enough(e, m, xs) == True{} : Bool}, +hr: Fr.Back(e, Fr.left(e, m, xs), rest, more(Fr.then(e, o, Fr.left(e, m, xs), rest)))) -> Fr.Back(e, xs, rest, Ap.Frag.units(e, m, more, Ap.Frag.put(e, m, xs, +zs => Fr.then(e, o, zs, rest)))):
+  match m:
+    case 0n:
+      hr
+    case 1n++p:
+      +b = Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n)
+      +ys = Ap.Frag.after(e, xs)
+      Fr.then_rt(e, 16384n, xs, rest, b2 => Ap.Frag.units(e, p, more, b2), Ap.Frag.put(e, p, ys, +zs => Fr.then(e, o, zs, rest)), h, P.Bool.not_true(b, P.Bool.and_true_l(Bool.not(b), Fr.enough(e, p, ys), he)), Rm.unit(), Fr.units_rt(e, p, ys, rest, more, o, El.drop(e, xs, 16384n, h), P.Bool.and_true_r(Bool.not(b), Fr.enough(e, p, ys), he), hr))
+
+# As many units of 16K as f fragments of 64K.
+def Fr.quad(f: Nat) -> Nat:
+  match f:
+    case 0n:
+      0n
+    case 1n+p:
+      4n+Fr.quad(p)
+
+def Fr.some_rt(+e: Ap.Elem, +m: Nat, +xs: Ap.Elem.list(e), +rest: Ap.Bits(), +h: {Ap.Elem.valid(e, xs) == True{} : Bool}, +he: {Fr.enough(e, m, xs) == True{} : Bool}, +ht: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), Fr.left(e, m, xs)), 16384n) == True{} : Bool}) -> Fr.Back(e, xs, rest, Ap.Frag.units(e, m, b => Ap.Frag.last(e, b), Ap.Frag.put(e, m, xs, +ys => Ap.Frag.put_last(e, ys, rest)))):
+  Fr.units_rt(e, m, xs, rest, b => Ap.Frag.last(e, b), None{}, h, he, Fr.last_rt(e, Fr.left(e, m, xs), rest, Fr.left_ok(e, m, xs, h), ht))
+
+def Fr.pick_rt(+e: Ap.Elem, +p: Nat, +xs: Ap.Elem.list(e), +rest: Ap.Bits(), +h: {Ap.Elem.valid(e, xs) == True{} : Bool}, +v: {Ap.Frag.fits(4n+Fr.quad(p), List.length(&2, Ap.Elem.of(e), xs)) == True{} : Bool}, +m: Nat, +he: {Fr.enough(e, m, xs) == True{} : Bool}, +ht: {Bool.or(Nat.is_le(4n, m), Nat.is_lt(List.length(&2, Ap.Elem.of(e), Fr.left(e, m, xs)), 16384n)) == True{} : Bool}, ih: @ys:Ap.Elem.list(e) -> {Ap.Elem.valid(e, ys) == True{} : Bool} -> {Ap.Frag.fits(Fr.quad(p), List.length(&2, Ap.Elem.of(e), ys)) == True{} : Bool} -> Fr.Back(e, ys, rest, Ap.Frag.go(e, Fr.quad(p), Ap.Frag.all(e, Fr.quad(p), ys, rest)))) -> Fr.Back(e, xs, rest, Ap.Frag.next(e, b => Ap.Frag.go(e, Fr.quad(p), b), Ap.Frag.pick(e, +ys => Ap.Frag.all(e, Fr.quad(p), ys, rest), xs, rest, m))):
+  match m:
+    case 0n:
       +n = List.length(&2, Ap.Elem.of(e), xs)
       +w = Ap.Elem.write(e, xs, rest)
-      %Equal.sym(Ap.Rd(Ap.Elem.list(e)), Ap.Frag.next(e, b => Ap.Frag.go(e, p, b), Ap.Len.body(n, Nat.is_lt(n, 128n), w)), Ap.Frag.last(e, Ap.Len.body(n, Nat.is_lt(n, 128n), w)), Fr.short(e, b => Ap.Frag.go(e, p, b), n, Nat.is_lt(n, 128n), w)) : Fr.Back(e, xs, rest, _)
-      Fr.last_rt(e, xs, rest, h, e1)
-    case False{} True{} _ _:
-      Fr.small_rt(e, 16384n, xs, rest, h, e1, e2, {==})
-    case False{} False{} True{} _:
-      Fr.small_rt(e, 32768n, xs, rest, h, e2, e3, {==})
-    case False{} False{} False{} True{}:
-      Fr.small_rt(e, 49152n, xs, rest, h, e3, e4, {==})
-    case False{} False{} False{} False{}:
-      +k : Nat = 65536n
-      Fr.then_rt(e, k, xs, rest, b => Ap.Frag.go(e, p, b), Ap.Frag.all(e, p, List.drop(&2, Ap.Elem.of(e), xs, k), rest), h, e4, {==}, ih(e4))
+      %Equal.sym(Ap.Rd(Ap.Elem.list(e)), Ap.Frag.next(e, b => Ap.Frag.go(e, Fr.quad(p), b), Ap.Len.body(n, Nat.is_lt(n, 128n), w)), Ap.Frag.last(e, Ap.Len.body(n, Nat.is_lt(n, 128n), w)), Fr.short(e, b => Ap.Frag.go(e, Fr.quad(p), b), n, Nat.is_lt(n, 128n), w)) : Fr.Back(e, xs, rest, _)
+      Fr.last_rt(e, xs, rest, h, ht)
+    case 1n:
+      Fr.some_rt(e, 1n, xs, rest, h, he, ht)
+    case 2n:
+      Fr.some_rt(e, 2n, xs, rest, h, he, ht)
+    case 3n:
+      Fr.some_rt(e, 3n, xs, rest, h, he, ht)
+    case 4n++r:
+      +h4 = Fr.cut(e, 4n, r, xs, he)
+      Fr.units_rt(e, 4n, xs, rest, b => Ap.Frag.go(e, Fr.quad(p), b), Some{Fr.quad(p)}, h, h4, ih(Fr.left(e, 4n, xs), Fr.left_ok(e, 4n, xs, h), Fr.left_fits(e, 4n, Fr.quad(p), xs, h4, v)))
 
-def Fr.go_rt(+e: Ap.Elem, f: Nat, +xs: Ap.Elem.list(e), +rest: Ap.Bits(), +h: {Ap.Elem.valid(e, xs) == True{} : Bool}, +v: {Ap.Frag.fits(f, List.length(&2, Ap.Elem.of(e), xs)) == True{} : Bool}) -> Fr.Back(e, xs, rest, Ap.Frag.go(e, f, Ap.Frag.all(e, f, xs, rest))):
+def Fr.go_rt(+e: Ap.Elem, f: Nat, +xs: Ap.Elem.list(e), +rest: Ap.Bits(), +h: {Ap.Elem.valid(e, xs) == True{} : Bool}, +v: {Ap.Frag.fits(Fr.quad(f), List.length(&2, Ap.Elem.of(e), xs)) == True{} : Bool}) -> Fr.Back(e, xs, rest, Ap.Frag.go(e, Fr.quad(f), Ap.Frag.all(e, Fr.quad(f), xs, rest))):
   match f:
     case 0n:
       Fr.last_rt(e, xs, rest, h, v)
     case 1n++p:
-      +n = List.length(&2, Ap.Elem.of(e), xs)
-      +k : Nat = 65536n
-      Fr.pick_rt(e, p, xs, rest, h, Nat.is_lt(n, 16384n), {==}, Nat.is_lt(n, 32768n), {==}, Nat.is_lt(n, 49152n), {==}, Nat.is_lt(n, k), {==}, e4 => Fr.go_rt(e, p, List.drop(&2, Ap.Elem.of(e), xs, k), rest, El.drop(e, xs, k, h), (%Equal.sym(Nat, List.length(&2, Ap.Elem.of(e), List.drop(&2, Ap.Elem.of(e), xs, k)), Nat.sub(n, k), Ls.drop_len(Ap.Elem.of(e), xs, k)) : {Ap.Frag.fits(p, _) == True{} : Bool}; P.Bool.or_true_r(Nat.is_lt(n, k), Ap.Frag.fits(p, Nat.sub(n, k)), e4, v))))
+      Fr.pick_rt(e, p, xs, rest, h, v, Ap.Frag.whole(e, 4n, xs), Fr.whole(e, 4n, xs), Fr.tail(e, 4n, xs), +ys => +hy => +vy => Fr.go_rt(e, p, ys, rest, hy, vy))
 
 def Fr.rt(+e: Ap.Elem, +xs: Ap.Elem.list(e), +rem: Nat, +rest: Ap.Bits(), +h: {Ap.Elem.valid(e, xs) == True{} : Bool}, +v: {Ap.Frag.valid(List.length(&2, Ap.Elem.of(e), xs)) == True{} : Bool}) -> Fr.Back(e, xs, rest, Ap.Frag.read(e, Ap.Cur{rem, Ap.Frag.write(e, xs, rem, rest)})):
-  +w = Ap.Frag.all(e, 4n, xs, rest)
+  +w = Ap.Frag.all(e, 16n, xs, rest)
   %Align.rt(rem, w) : Fr.Back(e, xs, rest, Ap.Frag.aligned(e, _))
   Fr.go_rt(e, 4n, xs, rest, h, v)
 
 # Read: what the value is
-def Fr.Good(+e: Ap.Elem, +f: Nat, +xs: Ap.Elem.list(e)) -> Data:
-  {Bool.and(Ap.Frag.fits(f, List.length(&2, Ap.Elem.of(e), xs)), Ap.Elem.valid(e, xs)) == True{} : Bool}
+def Fr.Good(+e: Ap.Elem, +q: Nat, +xs: Ap.Elem.list(e)) -> Data:
+  {Bool.and(Ap.Frag.fits(q, List.length(&2, Ap.Elem.of(e), xs)), Ap.Elem.valid(e, xs)) == True{} : Bool}
 
 # A read of a fragment and the rest comes from a read of each.
 def Fr.join_out(+e: Ap.Elem, -G: Type, +a: Ap.Elem.list(e), +r0: Ap.Rd(Ap.Elem.list(e)), r: Ap.Rd(Ap.Elem.list(e)), er: {r0 == r : Ap.Rd(Ap.Elem.list(e))}, +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.join(e, a, r) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}, k: @ys:Ap.Elem.list(e) -> {r0 == Done{(ys, c2)} : Ap.Rd(Ap.Elem.list(e))} -> {List.append(&2, Ap.Elem.of(e), a, ys) == xs : Ap.Elem.list(e)} -> G) -> G:
@@ -1216,7 +1267,7 @@ def Fr.join_out(+e: Ap.Elem, -G: Type, +a: Ap.Elem.list(e), +r0: Ap.Rd(Ap.Elem.l
       +ec = Equal.cong(Ap.Rd(Ap.Elem.list(e)), Ap.Cur, x => Rd.cur(Ap.Elem.list(e), x, c2), Done{(List.append(&2, Ap.Elem.of(e), a, ys), c)}, Done{(xs, c2)}, h)
       k(ys, (%ec : {r0 == Done{(ys, _)} : Ap.Rd(Ap.Elem.list(e))}; er), Equal.cong(Ap.Rd(Ap.Elem.list(e)), Ap.Elem.list(e), x => Rd.value(Ap.Elem.list(e), x, xs), Done{(List.append(&2, Ap.Elem.of(e), a, ys), c)}, Done{(xs, c2)}, h))
 
-def Fr.then_out(+e: Ap.Elem, -G: Type, more: Ap.Bits() -> Ap.Rd(Ap.Elem.list(e)), +n: Nat, +bits: Ap.Bits(), r: Ap.Rd(Ap.Elem.list(e)), er: {Ap.Elem.read(e, n, bits) == r : Ap.Rd(Ap.Elem.list(e))}, +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.then(e, more, r) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}, k: @a:Ap.Elem.list(e) -> @m:Nat -> @b:Ap.Bits() -> {Ap.Elem.read(e, n, bits) == Done{(a, Ap.Cur{m, b})} : Ap.Rd(Ap.Elem.list(e))} -> {Ap.Frag.join(e, a, more(b)) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))} -> G) -> G:
+def Fr.then_out(+e: Ap.Elem, -G: Type, -more: Ap.Bits() -> Ap.Rd(Ap.Elem.list(e)), +n: Nat, +bits: Ap.Bits(), r: Ap.Rd(Ap.Elem.list(e)), er: {Ap.Elem.read(e, n, bits) == r : Ap.Rd(Ap.Elem.list(e))}, +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.then(e, more, r) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}, k: @a:Ap.Elem.list(e) -> @m:Nat -> @b:Ap.Bits() -> {Ap.Elem.read(e, n, bits) == Done{(a, Ap.Cur{m, b})} : Ap.Rd(Ap.Elem.list(e))} -> {Ap.Frag.join(e, a, more(b)) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))} -> G) -> G:
   match r:
     case Fail{err}:
       Rd.absurd(Ap.Elem.list(e), G, err, xs, c2, h)
@@ -1233,87 +1284,92 @@ def Fr.items_dv(+e: Ap.Elem, +bits: Ap.Bits(), r: Ap.Rd(Nat), +er: {Ap.Len.first
 def Fr.last_dv(+e: Ap.Elem, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.last(e, bits) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}) -> Fr.Good(e, 0n, xs):
   Fr.items_dv(e, bits, Ap.Len.first(bits), {==}, xs, c2, h)
 
-# A value that fits below 16K fits with any fragments before it.
-def Fr.more(+e: Ap.Elem, f: Nat, +xs: Ap.Elem.list(e), +h: Fr.Good(e, 0n, xs)) -> Fr.Good(e, f, xs):
-  match f:
+# A value that fits below 16K fits with any items before it.
+def Fr.more(+e: Ap.Elem, q: Nat, +xs: Ap.Elem.list(e), +h: Fr.Good(e, 0n, xs)) -> Fr.Good(e, q, xs):
+  match q:
     case 0n:
       h
     case 1n++p:
       +n = List.length(&2, Ap.Elem.of(e), xs)
-      P.Bool.and_intro(Bool.or(Nat.is_lt(n, 65536n), Ap.Frag.fits(p, Nat.sub(n, 65536n))), Ap.Elem.valid(e, xs), P.Bool.or_l(Nat.is_lt(n, 65536n), Ap.Frag.fits(p, Nat.sub(n, 65536n)), Nt.below(n, P.Bool.and_true_l(Nat.is_lt(n, 16384n), Ap.Elem.valid(e, xs), h))), P.Bool.and_true_r(Nat.is_lt(n, 16384n), Ap.Elem.valid(e, xs), h))
+      +b = Nat.is_lt(n, 16384n)
+      P.Bool.and_intro(Bool.or(b, Ap.Frag.fits(p, Nat.sub(n, 16384n))), Ap.Elem.valid(e, xs), P.Bool.or_l(b, Ap.Frag.fits(p, Nat.sub(n, 16384n)), P.Bool.and_true_l(b, Ap.Elem.valid(e, xs), h)), P.Bool.and_true_r(b, Ap.Elem.valid(e, xs), h))
 
-# A fragment of k items, then fewer than 16K.
-def Fr.small_dv(+e: Ap.Elem, +p: Nat, +k: Nat, +a: Ap.Elem.list(e), +ys: Ap.Elem.list(e), +xs: Ap.Elem.list(e), +ea: {List.length(&2, Ap.Elem.of(e), a) == k : Nat}, +ha: {Ap.Elem.valid(e, a) == True{} : Bool}, +hy: Fr.Good(e, 0n, ys), +ex: {List.append(&2, Ap.Elem.of(e), a, ys) == xs : Ap.Elem.list(e)}, hk: @y:Nat -> {Nat.is_lt(y, 16384n) == True{} : Bool} -> {Nat.is_lt(Nat.add(k, y), 65536n) == True{} : Bool}) -> Fr.Good(e, 1n+p, xs):
+# 16K items, then a value that fits.
+def Fr.unit_dv(+e: Ap.Elem, +q: Nat, +a: Ap.Elem.list(e), +ys: Ap.Elem.list(e), +xs: Ap.Elem.list(e), +ea: {List.length(&2, Ap.Elem.of(e), a) == 16384n : Nat}, +ha: {Ap.Elem.valid(e, a) == True{} : Bool}, +hy: Fr.Good(e, q, ys), +ex: {List.append(&2, Ap.Elem.of(e), a, ys) == xs : Ap.Elem.list(e)}) -> Fr.Good(e, 1n+q, xs):
   +y = List.length(&2, Ap.Elem.of(e), ys)
   +w = List.append(&2, Ap.Elem.of(e), a, ys)
   +n = List.length(&2, Ap.Elem.of(e), w)
-  %ex : Fr.Good(e, 1n+p, _)
-  +el : {n == Nat.add(k, y) : Nat} = (%ea : {n == Nat.add(_, y) : Nat}; Ls.app_len(Ap.Elem.of(e), a, ys))
-  P.Bool.and_intro(Bool.or(Nat.is_lt(n, 65536n), Ap.Frag.fits(p, Nat.sub(n, 65536n))), Ap.Elem.valid(e, w), P.Bool.or_l(Nat.is_lt(n, 65536n), Ap.Frag.fits(p, Nat.sub(n, 65536n)), (%Equal.sym(Nat, n, Nat.add(k, y), el) : {Nat.is_lt(_, 65536n) == True{} : Bool}; hk(y, P.Bool.and_true_l(Nat.is_lt(y, 16384n), Ap.Elem.valid(e, ys), hy)))), El.app(e, a, ys, ha, P.Bool.and_true_r(Nat.is_lt(y, 16384n), Ap.Elem.valid(e, ys), hy)))
+  %ex : Fr.Good(e, 1n+q, _)
+  +el : {n == Nat.add(16384n, y) : Nat} = (%ea : {n == Nat.add(_, y) : Nat}; Ls.app_len(Ap.Elem.of(e), a, ys))
+  +es : {Nat.sub(n, 16384n) == y : Nat} = (%Equal.sym(Nat, n, Nat.add(16384n, y), el) : {Nat.sub(_, 16384n) == y : Nat}; Nt.add_sub(16384n, y))
+  +f = Ap.Frag.fits(q, Nat.sub(n, 16384n))
+  P.Bool.and_intro(Bool.or(Nat.is_lt(n, 16384n), f), Ap.Elem.valid(e, w), P.Bool.or_r(Nat.is_lt(n, 16384n), f, (%Equal.sym(Nat, Nat.sub(n, 16384n), y, es) : {Ap.Frag.fits(q, _) == True{} : Bool}; P.Bool.and_true_l(Ap.Frag.fits(q, y), Ap.Elem.valid(e, ys), hy))), El.app(e, a, ys, ha, P.Bool.and_true_r(Ap.Frag.fits(q, y), Ap.Elem.valid(e, ys), hy)))
 
-# A fragment of 64K, then what fits with one fewer.
-def Fr.big_dv(+e: Ap.Elem, +p: Nat, +a: Ap.Elem.list(e), +ys: Ap.Elem.list(e), +xs: Ap.Elem.list(e), +ea: {List.length(&2, Ap.Elem.of(e), a) == 65536n : Nat}, +ha: {Ap.Elem.valid(e, a) == True{} : Bool}, +hy: Fr.Good(e, p, ys), +ex: {List.append(&2, Ap.Elem.of(e), a, ys) == xs : Ap.Elem.list(e)}) -> Fr.Good(e, 1n+p, xs):
-  +y = List.length(&2, Ap.Elem.of(e), ys)
-  +w = List.append(&2, Ap.Elem.of(e), a, ys)
-  +n = List.length(&2, Ap.Elem.of(e), w)
-  %ex : Fr.Good(e, 1n+p, _)
-  +el : {n == Nat.add(65536n, y) : Nat} = (%ea : {n == Nat.add(_, y) : Nat}; Ls.app_len(Ap.Elem.of(e), a, ys))
-  +es : {Nat.sub(n, 65536n) == y : Nat} = (%Equal.sym(Nat, n, Nat.add(65536n, y), el) : {Nat.sub(_, 65536n) == y : Nat}; Nt.add_sub(65536n, y))
-  P.Bool.and_intro(Bool.or(Nat.is_lt(n, 65536n), Ap.Frag.fits(p, Nat.sub(n, 65536n))), Ap.Elem.valid(e, w), P.Bool.or_r(Nat.is_lt(n, 65536n), Ap.Frag.fits(p, Nat.sub(n, 65536n)), (%Equal.sym(Nat, Nat.sub(n, 65536n), y, es) : {Ap.Frag.fits(p, _) == True{} : Bool}; P.Bool.and_true_l(Ap.Frag.fits(p, y), Ap.Elem.valid(e, ys), hy))), El.app(e, a, ys, ha, P.Bool.and_true_r(Ap.Frag.fits(p, y), Ap.Elem.valid(e, ys), hy)))
+def Fr.rest(+e: Ap.Elem, o: Maybe<&2, Nat>, +b: Ap.Bits()) -> Ap.Rd(Ap.Elem.list(e)):
+  match o:
+    case None{}:
+      Ap.Frag.last(e, b)
+    case Some{+q}:
+      Ap.Frag.go(e, q, b)
 
-def Fr.size_small(+e: Ap.Elem, +p: Nat, +k: Nat, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.then(e, b => Ap.Frag.last(e, b), Ap.Elem.read(e, k, bits)) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}, hk: @y:Nat -> {Nat.is_lt(y, 16384n) == True{} : Bool} -> {Nat.is_lt(Nat.add(k, y), 65536n) == True{} : Bool}) -> Fr.Good(e, 1n+p, xs):
-  Fr.then_out(e, Fr.Good(e, 1n+p, xs), b => Ap.Frag.last(e, b), k, bits, Ap.Elem.read(e, k, bits), {==}, xs, c2, h, +a => +m => +b => +ha => +hj => Fr.join_out(e, Fr.Good(e, 1n+p, xs), a, Ap.Frag.last(e, b), Ap.Frag.last(e, b), {==}, xs, c2, hj, +ys => +hy => +ex => Fr.small_dv(e, p, k, a, ys, xs, El.len(e, k, bits, a, Ap.Cur{m, b}, ha), El.ok(e, k, bits, a, Ap.Cur{m, b}, ha), Fr.last_dv(e, b, ys, c2, hy), ex, hk)))
-
-def Fr.size_dv(+e: Ap.Elem, +p: Nat, m: Nat, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.size(e, b => Ap.Frag.go(e, p, b), m, bits) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}, ih: @b:Ap.Bits() -> @ys:Ap.Elem.list(e) -> {Ap.Frag.go(e, p, b) == Done{(ys, c2)} : Ap.Rd(Ap.Elem.list(e))} -> Fr.Good(e, p, ys)) -> Fr.Good(e, 1n+p, xs):
+def Fr.units_dv(+e: Ap.Elem, m: Nat, +q: Nat, +bits: Ap.Bits(), +o: Maybe<&2, Nat>, +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.units(e, m, z => Fr.rest(e, o, z), bits) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}, hm: @b:Ap.Bits() -> @ys:Ap.Elem.list(e) -> {Fr.rest(e, o, b) == Done{(ys, c2)} : Ap.Rd(Ap.Elem.list(e))} -> Fr.Good(e, q, ys)) -> Fr.Good(e, Nat.add(m, q), xs):
   match m:
     case 0n:
-      Rd.absurd(Ap.Elem.list(e), Fr.Good(e, 1n+p, xs), B.Invalid{192}, xs, c2, h)
-    case 1n:
-      Fr.size_small(e, p, 16384n, bits, xs, c2, h, +y => +hy => Nt.upto(16384n, y, 32768n, {==}, {==}, hy))
-    case 2n:
-      Fr.size_small(e, p, 32768n, bits, xs, c2, h, +y => +hy => Nt.upto(32768n, y, 49152n, {==}, {==}, hy))
-    case 3n:
-      Fr.size_small(e, p, 49152n, bits, xs, c2, h, +y => +hy => Nt.upto(49152n, y, 65536n, {==}, {==}, hy))
-    case 4n:
-      Fr.then_out(e, Fr.Good(e, 1n+p, xs), b => Ap.Frag.go(e, p, b), 65536n, bits, Ap.Elem.read(e, 65536n, bits), {==}, xs, c2, h, +a => +m2 => +b => +ha => +hj => Fr.join_out(e, Fr.Good(e, 1n+p, xs), a, Ap.Frag.go(e, p, b), Ap.Frag.go(e, p, b), {==}, xs, c2, hj, +ys => +hy => +ex => Fr.big_dv(e, p, a, ys, xs, El.len(e, 65536n, bits, a, Ap.Cur{m2, b}, ha), El.ok(e, 65536n, bits, a, Ap.Cur{m2, b}, ha), ih(b, ys, hy), ex)))
-    case 5n+q:
-      Rd.absurd(Ap.Elem.list(e), Fr.Good(e, 1n+p, xs), B.Invalid{192}, xs, c2, h)
+      hm(bits, xs, h)
+    case 1n++p:
+      -G = Fr.Good(e, 1n+Nat.add(p, q), xs)
+      Fr.then_out(e, G, b => Ap.Frag.units(e, p, z => Fr.rest(e, o, z), b), 16384n, bits, Ap.Elem.read(e, 16384n, bits), {==}, xs, c2, h, +a => +r => +b => +ha => +hj => Fr.join_out(e, G, a, Ap.Frag.units(e, p, z => Fr.rest(e, o, z), b), Ap.Frag.units(e, p, z => Fr.rest(e, o, z), b), {==}, xs, c2, hj, +ys => +hy => +ex => Fr.unit_dv(e, Nat.add(p, q), a, ys, xs, El.len(e, 16384n, bits, a, Ap.Cur{r, b}, ha), El.ok(e, 16384n, bits, a, Ap.Cur{r, b}, ha), Fr.units_dv(e, p, q, b, o, ys, c2, hy, hm), ex)))
 
-def Fr.count_dv(+e: Ap.Elem, +p: Nat, r: Ap.Rd(Ap.Bits()), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.count(e, b => Ap.Frag.go(e, p, b), r) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}, ih: @b:Ap.Bits() -> @ys:Ap.Elem.list(e) -> {Ap.Frag.go(e, p, b) == Done{(ys, c2)} : Ap.Rd(Ap.Elem.list(e))} -> Fr.Good(e, p, ys)) -> Fr.Good(e, 1n+p, xs):
+def Fr.size_dv(+e: Ap.Elem, +p: Nat, m: Nat, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.size(e, b => Ap.Frag.go(e, Fr.quad(p), b), m, bits) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}, ih: @b:Ap.Bits() -> @ys:Ap.Elem.list(e) -> {Ap.Frag.go(e, Fr.quad(p), b) == Done{(ys, c2)} : Ap.Rd(Ap.Elem.list(e))} -> Fr.Good(e, Fr.quad(p), ys)) -> Fr.Good(e, 4n+Fr.quad(p), xs):
+  match m:
+    case 0n:
+      Rd.absurd(Ap.Elem.list(e), Fr.Good(e, 4n+Fr.quad(p), xs), B.Invalid{192}, xs, c2, h)
+    case 1n:
+      Fr.units_dv(e, 1n, 3n+Fr.quad(p), bits, None{}, xs, c2, h, +b => +ys => +hy => Fr.more(e, 3n+Fr.quad(p), ys, Fr.last_dv(e, b, ys, c2, hy)))
+    case 2n:
+      Fr.units_dv(e, 2n, 2n+Fr.quad(p), bits, None{}, xs, c2, h, +b => +ys => +hy => Fr.more(e, 2n+Fr.quad(p), ys, Fr.last_dv(e, b, ys, c2, hy)))
+    case 3n:
+      Fr.units_dv(e, 3n, 1n+Fr.quad(p), bits, None{}, xs, c2, h, +b => +ys => +hy => Fr.more(e, 1n+Fr.quad(p), ys, Fr.last_dv(e, b, ys, c2, hy)))
+    case 4n:
+      Fr.units_dv(e, 4n, Fr.quad(p), bits, Some{Fr.quad(p)}, xs, c2, h, ih)
+    case 5n+q:
+      Rd.absurd(Ap.Elem.list(e), Fr.Good(e, 4n+Fr.quad(p), xs), B.Invalid{192}, xs, c2, h)
+
+def Fr.count_dv(+e: Ap.Elem, +p: Nat, r: Ap.Rd(Ap.Bits()), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.count(e, b => Ap.Frag.go(e, Fr.quad(p), b), r) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}, ih: @b:Ap.Bits() -> @ys:Ap.Elem.list(e) -> {Ap.Frag.go(e, Fr.quad(p), b) == Done{(ys, c2)} : Ap.Rd(Ap.Elem.list(e))} -> Fr.Good(e, Fr.quad(p), ys)) -> Fr.Good(e, 4n+Fr.quad(p), xs):
   match r:
     case Fail{err}:
-      Rd.absurd(Ap.Elem.list(e), Fr.Good(e, 1n+p, xs), err, xs, c2, h)
+      Rd.absurd(Ap.Elem.list(e), Fr.Good(e, 4n+Fr.quad(p), xs), err, xs, c2, h)
     case Done{(m, Ap.Cur{rem, +bits})}:
       Fr.size_dv(e, p, Ap.Nat.of_bits(m), bits, xs, c2, h, ih)
 
-def Fr.next_dv(+e: Ap.Elem, +p: Nat, bits: Ap.Bits(), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.next(e, b => Ap.Frag.go(e, p, b), bits) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}, ih: @b:Ap.Bits() -> @ys:Ap.Elem.list(e) -> {Ap.Frag.go(e, p, b) == Done{(ys, c2)} : Ap.Rd(Ap.Elem.list(e))} -> Fr.Good(e, p, ys)) -> Fr.Good(e, 1n+p, xs):
+def Fr.next_dv(+e: Ap.Elem, +p: Nat, bits: Ap.Bits(), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.next(e, b => Ap.Frag.go(e, Fr.quad(p), b), bits) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}, ih: @b:Ap.Bits() -> @ys:Ap.Elem.list(e) -> {Ap.Frag.go(e, Fr.quad(p), b) == Done{(ys, c2)} : Ap.Rd(Ap.Elem.list(e))} -> Fr.Good(e, Fr.quad(p), ys)) -> Fr.Good(e, 4n+Fr.quad(p), xs):
   match bits:
     case True{} <> True{} <> +rest:
       Fr.count_dv(e, p, Ap.Bits.go(6n, 0n, rest), xs, c2, h, ih)
     case Nil{}:
-      Fr.more(e, 1n+p, xs, Fr.last_dv(e, [], xs, c2, h))
+      Fr.more(e, 4n+Fr.quad(p), xs, Fr.last_dv(e, [], xs, c2, h))
     case True{} <> Nil{}:
-      Fr.more(e, 1n+p, xs, Fr.last_dv(e, [True{}], xs, c2, h))
+      Fr.more(e, 4n+Fr.quad(p), xs, Fr.last_dv(e, [True{}], xs, c2, h))
     case False{} <> +rest:
-      Fr.more(e, 1n+p, xs, Fr.last_dv(e, False{} <> rest, xs, c2, h))
+      Fr.more(e, 4n+Fr.quad(p), xs, Fr.last_dv(e, False{} <> rest, xs, c2, h))
     case True{} <> False{} <> +rest:
-      Fr.more(e, 1n+p, xs, Fr.last_dv(e, True{} <> False{} <> rest, xs, c2, h))
+      Fr.more(e, 4n+Fr.quad(p), xs, Fr.last_dv(e, True{} <> False{} <> rest, xs, c2, h))
 
-def Fr.go_dv(+e: Ap.Elem, f: Nat, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.go(e, f, bits) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}) -> Fr.Good(e, f, xs):
+def Fr.go_dv(+e: Ap.Elem, f: Nat, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.go(e, Fr.quad(f), bits) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}) -> Fr.Good(e, Fr.quad(f), xs):
   match f:
     case 0n:
       Fr.last_dv(e, bits, xs, c2, h)
     case 1n++p:
       Fr.next_dv(e, p, bits, xs, c2, h, +b => +ys => +hy => Fr.go_dv(e, p, b, ys, c2, hy))
 
-def Fr.dv_al(+e: Ap.Elem, r: Ap.Rd(Unit), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.aligned(e, r) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}) -> Fr.Good(e, 4n, xs):
+def Fr.dv_al(+e: Ap.Elem, r: Ap.Rd(Unit), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.aligned(e, r) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}) -> Fr.Good(e, 16n, xs):
   match r:
     case Fail{err}:
-      Rd.absurd(Ap.Elem.list(e), Fr.Good(e, 4n, xs), err, xs, c2, h)
+      Rd.absurd(Ap.Elem.list(e), Fr.Good(e, 16n, xs), err, xs, c2, h)
     case Done{(x, Ap.Cur{rem, +bits})}:
       Fr.go_dv(e, 4n, bits, xs, c2, h)
 
-def Fr.dv(+e: Ap.Elem, +c: Ap.Cur, +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.read(e, c) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}) -> Fr.Good(e, 4n, xs):
+def Fr.dv(+e: Ap.Elem, +c: Ap.Cur, +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.read(e, c) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}) -> Fr.Good(e, 16n, xs):
   Fr.dv_al(e, Ap.Align.read(c), xs, c2, h)
 
 def L.aper.ubitstr.roundtrip(bs, rem, rest, v):

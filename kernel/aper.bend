@@ -640,10 +640,11 @@ def BitStr.after(bs: Bits(), rem: Nat) -> Nat:
 # An unconstrained length and its items, bits or octets. 16K items or more go
 # in fragments: one octet, 0xC0 plus m, the largest of 1 to 4 such that the
 # value has m x 16K items left, then those items, then the rest the same way,
-# with a length of its own (0 when nothing is left). At most f fragments of 64K
-# come before the last length: four, more than a message the edge delivers can
-# hold. The stream is octet-aligned at each length, as 16K items of either kind
-# end at an octet boundary.
+# with a length of its own (0 when nothing is left). A fragment is read and
+# written 16K items at a time, and q counts them: sixteen at most, four whole
+# fragments, more than a message the edge delivers can hold. The stream is
+# octet-aligned at each length, as 16K items of either kind end at an octet
+# boundary.
 type Elem is Data:
   EBit{}
   EOct{}
@@ -686,15 +687,15 @@ def Elem.valid(e: Elem, xs: Elem.list(e)) -> Bool:
     case EOct{}:
       B.all_bytes(xs)
 
-def Frag.fits(f: Nat, +n: Nat) -> Bool:
-  match f:
+def Frag.fits(q: Nat, +n: Nat) -> Bool:
+  match q:
     case 0n:
       Nat.is_lt(n, 16384n)
     case 1n+p:
-      Bool.or(Nat.is_lt(n, 65536n), Frag.fits(p, Nat.sub(n, 65536n)))
+      Bool.or(Nat.is_lt(n, 16384n), Frag.fits(p, Nat.sub(n, 16384n)))
 
 def Frag.valid(+n: Nat) -> Bool:
-  Frag.fits(4n, n)
+  Frag.fits(16n, n)
 
 def Frag.items(+e: Elem, r: Rd(Nat)) -> Rd(Elem.list(e)):
   match r:
@@ -713,7 +714,6 @@ def Frag.join(+e: Elem, xs: Elem.list(e), r: Rd(Elem.list(e))) -> Rd(Elem.list(e
     case Done{(ys, c)}:
       Done{(List.append(&2, Elem.of(e), xs, ys), c)}
 
-# A fragment read, then the rest of the value.
 def Frag.then(+e: Elem, rest: Bits() -> Rd(Elem.list(e)), r: Rd(Elem.list(e))) -> Rd(Elem.list(e)):
   match r:
     case Fail{err}:
@@ -721,17 +721,25 @@ def Frag.then(+e: Elem, rest: Bits() -> Rd(Elem.list(e)), r: Rd(Elem.list(e))) -
     case Done{(xs, Cur{rem, bits})}:
       Frag.join(e, xs, rest(bits))
 
+# A fragment of m x 16K items, then the rest of the value.
+def Frag.units(+e: Elem, m: Nat, rest: Bits() -> Rd(Elem.list(e)), bits: Bits()) -> Rd(Elem.list(e)):
+  match m:
+    case 0n:
+      rest(bits)
+    case 1n+p:
+      Frag.then(e, b => Frag.units(e, p, rest, b), Elem.read(e, 16384n, bits))
+
 # Only fragments of 64K may have another after them.
 def Frag.size(+e: Elem, more: Bits() -> Rd(Elem.list(e)), m: Nat, bits: Bits()) -> Rd(Elem.list(e)):
   match m:
     case 1n:
-      Frag.then(e, b => Frag.last(e, b), Elem.read(e, 16384n, bits))
+      Frag.units(e, 1n, b => Frag.last(e, b), bits)
     case 2n:
-      Frag.then(e, b => Frag.last(e, b), Elem.read(e, 32768n, bits))
+      Frag.units(e, 2n, b => Frag.last(e, b), bits)
     case 3n:
-      Frag.then(e, b => Frag.last(e, b), Elem.read(e, 49152n, bits))
+      Frag.units(e, 3n, b => Frag.last(e, b), bits)
     case 4n:
-      Frag.then(e, more, Elem.read(e, 65536n, bits))
+      Frag.units(e, 4n, more, bits)
     case _:
       Fail{B.Invalid{192}}
 
@@ -749,19 +757,19 @@ def Frag.next(+e: Elem, more: Bits() -> Rd(Elem.list(e)), bits: Bits()) -> Rd(El
     case other:
       Frag.last(e, other)
 
-def Frag.go(+e: Elem, f: Nat, bits: Bits()) -> Rd(Elem.list(e)):
-  match f:
-    case 0n:
-      Frag.last(e, bits)
-    case 1n++p:
+def Frag.go(+e: Elem, q: Nat, bits: Bits()) -> Rd(Elem.list(e)):
+  match q:
+    case 4n++p:
       Frag.next(e, b => Frag.go(e, p, b), bits)
+    case _:
+      Frag.last(e, bits)
 
 def Frag.aligned(+e: Elem, r: Rd(Unit)) -> Rd(Elem.list(e)):
   match r:
     case Fail{err}:
       Fail{err}
     case Done{(x, Cur{rem, bits})}:
-      Frag.go(e, 4n, bits)
+      Frag.go(e, 16n, bits)
 
 def Frag.read(+e: Elem, c: Cur) -> Rd(Elem.list(e)):
   Frag.aligned(e, Align.read(c))
@@ -769,35 +777,56 @@ def Frag.read(+e: Elem, c: Cur) -> Rd(Elem.list(e)):
 def Frag.put_last(+e: Elem, +xs: Elem.list(e), rest: Bits()) -> Bits():
   Len.write(List.length(&2, Elem.of(e), xs), 0n, Elem.write(e, xs, rest))
 
+def Frag.after(+e: Elem, xs: Elem.list(e)) -> Elem.list(e):
+  List.drop(&2, Elem.of(e), xs, 16384n)
+
+# How many times 16K items there are, up to q.
+def Frag.whole_if(later: Unit -> Nat, below: Bool) -> Nat:
+  match below:
+    case True{}:
+      0n
+    case False{}:
+      1n+later(Unit{})
+
+def Frag.whole(+e: Elem, q: Nat, +xs: Elem.list(e)) -> Nat:
+  match q:
+    case 0n:
+      0n
+    case 1n+p:
+      Frag.whole_if(x => Frag.whole(e, p, Frag.after(e, xs)), Nat.is_lt(List.length(&2, Elem.of(e), xs), 16384n))
+
+def Frag.put(+e: Elem, m: Nat, +xs: Elem.list(e), rest: Elem.list(e) -> Bits()) -> Bits():
+  match m:
+    case 0n:
+      rest(xs)
+    case 1n+p:
+      Elem.write(e, List.take(&2, Elem.of(e), xs, 16384n), Frag.put(e, p, Frag.after(e, xs), rest))
+
 def Frag.head(m: Nat, rest: Bits()) -> Bits():
   True{} <> True{} <> List.append(&2, Bool, Nat.to_bits(6n, m), rest)
 
-def Frag.put(+e: Elem, +m: Nat, +k: Nat, +xs: Elem.list(e), rest: Elem.list(e) -> Bits()) -> Bits():
-  Frag.head(m, Elem.write(e, List.take(&2, Elem.of(e), xs, k), rest(List.drop(&2, Elem.of(e), xs, k))))
-
-def Frag.pick(+e: Elem, more: Elem.list(e) -> Bits(), +xs: Elem.list(e), rest: Bits(), below1: Bool, below2: Bool, below3: Bool, below4: Bool) -> Bits():
-  match below1 below2 below3 below4:
-    case True{} _ _ _:
-      Frag.put_last(e, xs, rest)
-    case False{} True{} _ _:
-      Frag.put(e, 1n, 16384n, xs, +ys => Frag.put_last(e, ys, rest))
-    case False{} False{} True{} _:
-      Frag.put(e, 2n, 32768n, xs, +ys => Frag.put_last(e, ys, rest))
-    case False{} False{} False{} True{}:
-      Frag.put(e, 3n, 49152n, xs, +ys => Frag.put_last(e, ys, rest))
-    case False{} False{} False{} False{}:
-      Frag.put(e, 4n, 65536n, xs, more)
-
-def Frag.all(+e: Elem, f: Nat, +xs: Elem.list(e), +rest: Bits()) -> Bits():
-  match f:
+def Frag.pick(+e: Elem, more: Elem.list(e) -> Bits(), +xs: Elem.list(e), rest: Bits(), m: Nat) -> Bits():
+  match m:
     case 0n:
       Frag.put_last(e, xs, rest)
-    case 1n++p:
-      +n = List.length(&2, Elem.of(e), xs)
-      Frag.pick(e, +ys => Frag.all(e, p, ys, rest), xs, rest, Nat.is_lt(n, 16384n), Nat.is_lt(n, 32768n), Nat.is_lt(n, 49152n), Nat.is_lt(n, 65536n))
+    case 1n:
+      Frag.head(1n, Frag.put(e, 1n, xs, +ys => Frag.put_last(e, ys, rest)))
+    case 2n:
+      Frag.head(2n, Frag.put(e, 2n, xs, +ys => Frag.put_last(e, ys, rest)))
+    case 3n:
+      Frag.head(3n, Frag.put(e, 3n, xs, +ys => Frag.put_last(e, ys, rest)))
+    case _:
+      Frag.head(4n, Frag.put(e, 4n, xs, more))
+
+def Frag.all(+e: Elem, q: Nat, +xs: Elem.list(e), +rest: Bits()) -> Bits():
+  match q:
+    case 4n++p:
+      Frag.pick(e, +ys => Frag.all(e, p, ys, rest), xs, rest, Frag.whole(e, 4n, xs))
+    case _:
+      Frag.put_last(e, xs, rest)
 
 def Frag.write(+e: Elem, +xs: Elem.list(e), rem: Nat, +rest: Bits()) -> Bits():
-  Align.write(rem, Frag.all(e, 4n, xs, rest))
+  Align.write(rem, Frag.all(e, 16n, xs, rest))
 
 # Unconstrained strings (§16.6, §17.5) and open types (§11.2).
 def Open.valid(+bs: B.Bytes()) -> Bool:

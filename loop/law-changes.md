@@ -5,8 +5,8 @@ Each law whose meaning differs from `main`, or each definition through which sev
 One line per law or definition: `` - `law.name`: why `` or `` - `kernel/state.bend:Phase`: why ``.
 
 - `kernel/aper.bend:Len.valid`: unchanged, a length below 16384; the values whose length it bounded on main are bounded by `Frag.valid` now, so laws that reached it reach that one instead.
-- `kernel/aper.bend:Frag.valid`: new, the lengths a value in fragments may have (X.691 §11.9.3.8), `Frag.fits` with four fragments of 64K. Every length main's `Len.valid` takes, it takes.
-- `kernel/aper.bend:Frag.fits`: new, the same for a number of fragments of 64K given: that many, then fewer than 16K items, or fewer than 64K after any of them.
+- `kernel/aper.bend:Frag.valid`: new, the lengths a value in fragments may have (X.691 §11.9.3.8), `Frag.fits` with sixteen times 16K items, four whole fragments. Every length main's `Len.valid` takes, it takes.
+- `kernel/aper.bend:Frag.fits`: new, the lengths below 16K after at most q times 16K.
 - `kernel/aper.bend:Open.valid`: the length is `Frag.valid` where main has `Len.valid`, the octets are asked what main asks. Every `*.roundtrip` law, whose premise this is, covers all the values it covered and the longer ones; every `*.decode_valid` law, whose conclusion it is, speaks of a reader that takes the longer ones too, and says of a value what main says but for the bound that the fragments lift (`aper.fragments.sent` says how they go).
 - `kernel/aper.bend:UBitStr.valid`: as `Open.valid`, for a bit string.
 - `kernel/aper.bend:UStr.valid`: as `Open.valid`, the characters asked what main asks.

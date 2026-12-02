@@ -927,9 +927,9 @@ law aper.len.roundtrip:
   {Ap.Len.read(Ap.Cur{rem, Ap.Len.write(n, rem, rest)}) == Done{(n, Ap.Cur{Ap.Len.after(rem), rest})} : Ap.Rd(Nat)}
 
 # No decoder builds a large Nat: the length determinant, the one count whose
-# bound is not a parameter, stays below 16384, a fragment has 65536 items at
-# most (aper.fragments.sent), and every constrained count stays within its bound
-# (aper.size.decode_valid).
+# bound is not a parameter, stays below 16384, the items of a fragment go 16384
+# at a time (aper.fragments.sent), and every constrained count stays within its
+# bound (aper.size.decode_valid).
 law aper.no_big_nat:
   for +c: Ap.Cur
   for +n: Nat
@@ -1101,10 +1101,11 @@ law aper.open_type.exact:
   & ({Nat.is_lt(List.length(&2, U32, body), 16384n) == True{} : Bool} -> {Ap.Len.read(Ap.Cur{rem, bits}) == Done{(List.length(&2, U32, body), Ap.Cur{0n, Ap.Octets.write(body, 0n, rest)})} : Ap.Rd(Nat)})
 
 # §11.9.3.8: how a value whose length is not bounded below 64K goes, xs being
-# its bits or its octets. Below 16K items, its length and the items. From 16K on,
-# octet-aligned, 11 and six bits with m, the largest of 1 to 4 for which m x 16K
-# items are left, those items, and the rest the same way: after fewer than 64K,
-# its length and items, a length of 0 when there are none.
+# its bits or its octets and Ap.Frag.after what it has past the first 16K of
+# them. Below 16K items, its length and the items. From 16K on, octet-aligned,
+# 11 and six bits with m, the largest of 1 to 4 for which m x 16K items are left,
+# those items, and the rest the same way: after fewer than 64K, its length and
+# items, a length of 0 when there are none.
 law aper.fragments.sent:
   for +e: Ap.Elem
   for +xs: Ap.Elem.list(e)
@@ -1113,16 +1114,16 @@ law aper.fragments.sent:
   for +rem: Nat
   for +rest: Ap.Bits()
   for +p: Nat
-  {Ap.UBitStr.write(bits, rem, rest) == Ap.Align.write(rem, Ap.Frag.all(Ap.EBit{}, 4n, bits, rest)) : Ap.Bits()}
-  & {Ap.Open.write(body, rem, rest) == Ap.Align.write(rem, Ap.Frag.all(Ap.EOct{}, 4n, body, rest)) : Ap.Bits()}
+  {Ap.UBitStr.write(bits, rem, rest) == Ap.Align.write(rem, Ap.Frag.all(Ap.EBit{}, 16n, bits, rest)) : Ap.Bits()}
+  & {Ap.Open.write(body, rem, rest) == Ap.Align.write(rem, Ap.Frag.all(Ap.EOct{}, 16n, body, rest)) : Ap.Bits()}
   & {Ap.Elem.write(Ap.EBit{}, bits, rest) == List.append(&2, Bool, bits, rest) : Ap.Bits()}
   & {Ap.Elem.write(Ap.EOct{}, body, rest) == Ap.Octets.write(body, 0n, rest) : Ap.Bits()}
-  & {Ap.Frag.all(e, 0n, xs, rest) == Ap.Len.write(List.length(&2, Ap.Elem.of(e), xs), 0n, Ap.Elem.write(e, xs, rest)) : Ap.Bits()}
-  & ({Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n) == True{} : Bool} -> {Ap.Frag.all(e, 1n+p, xs, rest) == Ap.Len.write(List.length(&2, Ap.Elem.of(e), xs), 0n, Ap.Elem.write(e, xs, rest)) : Ap.Bits()})
-  & ({Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n) == False{} : Bool} -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 32768n) == True{} : Bool} -> {Ap.Frag.all(e, 1n+p, xs, rest) == True{} <> True{} <> False{} <> False{} <> False{} <> False{} <> False{} <> True{} <> Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, 16384n), Ap.Len.write(List.length(&2, Ap.Elem.of(e), List.drop(&2, Ap.Elem.of(e), xs, 16384n)), 0n, Ap.Elem.write(e, List.drop(&2, Ap.Elem.of(e), xs, 16384n), rest))) : Ap.Bits()})
-  & ({Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 32768n) == False{} : Bool} -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 49152n) == True{} : Bool} -> {Ap.Frag.all(e, 1n+p, xs, rest) == True{} <> True{} <> False{} <> False{} <> False{} <> False{} <> True{} <> False{} <> Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, 32768n), Ap.Len.write(List.length(&2, Ap.Elem.of(e), List.drop(&2, Ap.Elem.of(e), xs, 32768n)), 0n, Ap.Elem.write(e, List.drop(&2, Ap.Elem.of(e), xs, 32768n), rest))) : Ap.Bits()})
-  & ({Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 49152n) == False{} : Bool} -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 65536n) == True{} : Bool} -> {Ap.Frag.all(e, 1n+p, xs, rest) == True{} <> True{} <> False{} <> False{} <> False{} <> False{} <> True{} <> True{} <> Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, 49152n), Ap.Len.write(List.length(&2, Ap.Elem.of(e), List.drop(&2, Ap.Elem.of(e), xs, 49152n)), 0n, Ap.Elem.write(e, List.drop(&2, Ap.Elem.of(e), xs, 49152n), rest))) : Ap.Bits()})
-  & ({Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 65536n) == False{} : Bool} -> {Ap.Frag.all(e, 1n+p, xs, rest) == True{} <> True{} <> False{} <> False{} <> False{} <> True{} <> False{} <> False{} <> Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, 65536n), Ap.Frag.all(e, p, List.drop(&2, Ap.Elem.of(e), xs, 65536n), rest)) : Ap.Bits()})
+  & {Ap.Frag.after(e, xs) == List.drop(&2, Ap.Elem.of(e), xs, 16384n) : Ap.Elem.list(e)}
+  & ({Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n) == True{} : Bool} -> {Ap.Frag.all(e, 4n+p, xs, rest) == Ap.Len.write(List.length(&2, Ap.Elem.of(e), xs), 0n, Ap.Elem.write(e, xs, rest)) : Ap.Bits()})
+  & ({Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n) == False{} : Bool} -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, xs)), 16384n) == True{} : Bool} -> {Ap.Frag.all(e, 4n+p, xs, rest) == True{} <> True{} <> False{} <> False{} <> False{} <> False{} <> False{} <> True{} <> Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, 16384n), Ap.Len.write(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, xs)), 0n, Ap.Elem.write(e, Ap.Frag.after(e, xs), rest))) : Ap.Bits()})
+  & ({Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n) == False{} : Bool} -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, xs)), 16384n) == False{} : Bool} -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, xs))), 16384n) == True{} : Bool} -> {Ap.Frag.all(e, 4n+p, xs, rest) == True{} <> True{} <> False{} <> False{} <> False{} <> False{} <> True{} <> False{} <> Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, 16384n), Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), Ap.Frag.after(e, xs), 16384n), Ap.Len.write(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, xs))), 0n, Ap.Elem.write(e, Ap.Frag.after(e, Ap.Frag.after(e, xs)), rest)))) : Ap.Bits()})
+  & ({Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n) == False{} : Bool} -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, xs)), 16384n) == False{} : Bool} -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, xs))), 16384n) == False{} : Bool} -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs)))), 16384n) == True{} : Bool} -> {Ap.Frag.all(e, 4n+p, xs, rest) == True{} <> True{} <> False{} <> False{} <> False{} <> False{} <> True{} <> True{} <> Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, 16384n), Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), Ap.Frag.after(e, xs), 16384n), Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, xs)), 16384n), Ap.Len.write(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs)))), 0n, Ap.Elem.write(e, Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs))), rest))))) : Ap.Bits()})
+  & ({Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n) == False{} : Bool} -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, xs)), 16384n) == False{} : Bool} -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, xs))), 16384n) == False{} : Bool} -> {Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs)))), 16384n) == False{} : Bool} -> {Ap.Frag.all(e, 4n+p, xs, rest) == True{} <> True{} <> False{} <> False{} <> False{} <> True{} <> False{} <> False{} <> Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), xs, 16384n), Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), Ap.Frag.after(e, xs), 16384n), Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, xs)), 16384n), Ap.Elem.write(e, List.take(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs))), 16384n), Ap.Frag.all(e, p, Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs)))), rest))))) : Ap.Bits()})
 
 law aper.str.roundtrip:
   for +al: Bool
