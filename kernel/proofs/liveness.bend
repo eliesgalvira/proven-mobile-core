@@ -29,6 +29,7 @@ import ../amf/path_switch.bend as Ps
 import ../amf/handover.bend as Ho
 import ../LAWS.bend as L
 import ./lib.bend as P
+import ./gone.bend as PGn
 import ./kernel.bend as PK
 import ./takeover.bend as PT
 import ./walk.bend as PW
@@ -120,7 +121,7 @@ def Lv.forget_acts(+st: S.State, +key: U32, +o: N.GOut(), +more: List<&2, N.Act>
       +after = S.State.sessions(S.Tx.apply(S.Del{key}, S.Tx.apply(tx, st)))
       e = Equal.sym(List<&2, N.Act>, List.append(&2, N.Act, acts, []), acts, Lv.app_nil(acts))
       ef = Equal.sym(Bool, Bool.and(S.Tx.keeps_sessions(tx), False{}), False{}, Lv.and_false(S.Tx.keeps_sessions(tx)))
-      (%e : {List.append(&2, N.Act, List.append(&2, N.Act, _, more), N.Gone.when(Bool.and(S.Tx.keeps_sessions(tx), False{}), S.State.sessions(st), after)) == List.append(&2, N.Act, List.append(&2, N.Act, acts, more), N.Gone.cancels(S.State.sessions(st), after)) : List<&2, N.Act>}; (%ef : {List.append(&2, N.Act, List.append(&2, N.Act, acts, more), N.Gone.when(_, S.State.sessions(st), after)) == List.append(&2, N.Act, List.append(&2, N.Act, acts, more), N.Gone.cancels(S.State.sessions(st), after)) : List<&2, N.Act>}; {==}))
+      (%e : {List.append(&2, N.Act, List.append(&2, N.Act, _, more), N.Gone.when(Bool.and(S.Tx.keeps_sessions(tx), False{}), S.State.sessions(st), after)) == List.append(&2, N.Act, List.append(&2, N.Act, acts, more), N.Gone.cancels(S.State.sessions(st), after)) : List<&2, N.Act>}; (%ef : {List.append(&2, N.Act, List.append(&2, N.Act, acts, more), N.Gone.when(_, S.State.sessions(st), after)) == List.append(&2, N.Act, List.append(&2, N.Act, acts, more), N.Gone.cancels(S.State.sessions(st), after)) : List<&2, N.Act>}; (%Equal.sym(List<&2, N.Act>, N.Gone.stops(S.State.sessions(st), after), N.Gone.cancels(S.State.sessions(st), after), PGn.Gn.stops(S.State.sessions(st), after)) : {List.append(&2, N.Act, List.append(&2, N.Act, acts, more), _) == List.append(&2, N.Act, List.append(&2, N.Act, acts, more), N.Gone.cancels(S.State.sessions(st), after)) : List<&2, N.Act>}; {==})))
 
 def Lv.forgot(+st: S.State, +key: U32, +o: N.GOut(), +more: List<&2, N.Act>, h: {Tb.Table.get(S.Ue, key, S.State.ues(K.Kernel.state(N.Step.of(st, N.Out.also(N.Out.join(o, (S.Del{key}, [])), more))))) == None{} : Maybe<&2, S.Ue>} & {S.Sessions.of_ue(key, S.State.sessions(K.Kernel.state(N.Step.of(st, N.Out.also(N.Out.join(o, (S.Del{key}, [])), more))))) == [] : Tb.Table(S.Session)}, +ea: {K.Kernel.actions(N.Step.of(st, N.Out.also(N.Out.join(o, (S.Del{key}, [])), more))) == List.append(&2, N.Act, List.append(&2, N.Act, N.Out.acts(o), more), N.Gone.cancels(S.State.sessions(st), S.State.sessions(K.Kernel.state(N.Step.of(st, N.Out.also(N.Out.join(o, (S.Del{key}, [])), more)))))) : List<&2, N.Act>}) -> {Tb.Table.get(S.Ue, key, S.State.ues(K.Kernel.state(N.Step.of(st, N.Out.also(N.Out.join(o, (S.Del{key}, [])), more))))) == None{} : Maybe<&2, S.Ue>} & ({S.Sessions.of_ue(key, S.State.sessions(K.Kernel.state(N.Step.of(st, N.Out.also(N.Out.join(o, (S.Del{key}, [])), more))))) == [] : Tb.Table(S.Session)} & {K.Kernel.actions(N.Step.of(st, N.Out.also(N.Out.join(o, (S.Del{key}, [])), more))) == List.append(&2, N.Act, List.append(&2, N.Act, N.Out.acts(o), more), N.Gone.cancels(S.State.sessions(st), S.State.sessions(K.Kernel.state(N.Step.of(st, N.Out.also(N.Out.join(o, (S.Del{key}, [])), more)))))) : List<&2, N.Act>}):
   match h:
@@ -5780,7 +5781,7 @@ def Lv.gone_when(+st: S.State, +keeps: Bool, +before: Tb.Table(S.Session), +afte
     case True{}:
       {==}
     case False{}:
-      Lv.gone(st, before, after)
+      PGn.Gn.by(g => {Lv.actsw(st, g) == True{} : Bool}, before, after, Lv.gone(st, before, after))
 
 def Lv.step_acts(+st: S.State, +o: N.GOut(), +h: {Lv.okw(st, o) == True{} : Bool}) -> {Lv.actsw(st, K.Kernel.actions(N.Step.of(st, o))) == True{} : Bool}:
   match o:
@@ -5816,7 +5817,7 @@ def Lv.drop_acts(+st: S.State, +assoc: U32) -> {Lv.actsw(st, K.Kernel.actions(R.
       +gone = S.Sessions.sift(S.SOrphan{S.Ues.drop_assoc(assoc, ues)}, sessions)
       +d = Up.N4.deletions(gone, pfcp_seq)
       +kept = S.Sessions.sift(S.SOwned{S.Ues.drop_assoc(assoc, ues)}, S.State.sessions(S.Tx.apply(N.Out.tx(d), s0)))
-      Lv.appendw(s0, N.Out.acts(d), N.Gone.cancels(sessions, kept), Lv.acts_w(s0, N.Out.acts(d), Lv.okf_acts(s0, d, Lv.dels(s0, gone, pfcp_seq, Lv.srows_sift(S.SOrphan{S.Ues.drop_assoc(assoc, ues)}, sessions), Lv.krows_orphan(s0, S.Ues.drop_assoc(assoc, ues))))), Lv.gone(s0, sessions, kept))
+      Lv.appendw(s0, N.Out.acts(d), N.Gone.stops(sessions, kept), Lv.acts_w(s0, N.Out.acts(d), Lv.okf_acts(s0, d, Lv.dels(s0, gone, pfcp_seq, Lv.srows_sift(S.SOrphan{S.Ues.drop_assoc(assoc, ues)}, sessions), Lv.krows_orphan(s0, S.Ues.drop_assoc(assoc, ues))))), Lv.gone_when(s0, False{}, sessions, kept))
 
 def Lv.owned_sift(+s: S.SSieve, +ss: Tb.Table(S.Session), +ues: Tb.Table(S.Ue), +e: {S.Sessions.owned(ss, ues) == True{} : Bool}) -> {S.Sessions.owned(S.Sessions.sift(s, ss), ues) == True{} : Bool}:
   match ss:
@@ -6014,7 +6015,7 @@ def Lv.spare_when(+k: U32, +keeps: Bool, +before: Tb.Table(S.Session), +after: T
     case True{}:
       {==}
     case False{}:
-      Lv.spare_gone(k, before, after)
+      PGn.Gn.by(g => {N.Acts.spare(k, g) == True{} : Bool}, before, after, Lv.spare_gone(k, before, after))
 
 def Lv.spare_step(+k: U32, +st: S.State, +o: N.GOut(), +h: {N.Acts.spare(k, N.Out.acts(o)) == True{} : Bool}) -> {N.Acts.spare(k, K.Kernel.actions(N.Step.of(st, o))) == True{} : Bool}:
   match o:
@@ -6042,7 +6043,7 @@ def Lv.drop_spare(+st: S.State, +s1: S.State, +assoc: U32, +k: U32, +eo: {S.Sess
       hk : {Lv.krows(gone, st) == True{} : Bool} = (%sss : {Lv.krows(S.Sessions.sift(S.SOrphan{S.Ues.drop_assoc(assoc, ues)}, _), st) == True{} : Bool}; Lv.krows_orphan(st, S.Ues.drop_assoc(assoc, ues)))
       +hd = Lv.dels(st, gone, pfcp_seq, hr, hk)
       +kept = S.Sessions.sift(S.SOwned{S.Ues.drop_assoc(assoc, ues)}, S.State.sessions(S.Tx.apply(N.Out.tx(d), S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4})))
-      Lv.spare_app(k, N.Out.acts(d), N.Gone.cancels(sessions, kept), Lv.spare_of(st, N.Out.acts(d), k, Lv.acts_w(st, N.Out.acts(d), Lv.okf_acts(st, d, hd)), eo, eg, en), Lv.spare_gone(k, sessions, kept))
+      Lv.spare_app(k, N.Out.acts(d), N.Gone.stops(sessions, kept), Lv.spare_of(st, N.Out.acts(d), k, Lv.acts_w(st, N.Out.acts(d), Lv.okf_acts(st, d, hd)), eo, eg, en), Lv.spare_when(k, False{}, sessions, kept))
 
 # An association's contexts re-initialised: its handovers end, then its
 # contexts go.
@@ -6782,7 +6783,7 @@ def Gs.when(+st: S.State, +tx: S.Tx, +k: U32, +s: S.Session, +g: S.Guard, +keeps
     case True{}:
       Empty.absurd({N.Acts.stops(k, []) == True{} : Bool}, Gs.kept(S.State.sessions(st), k, s, es, PK.Tx.kept(tx, st, ek, k, eh)))
     case False{}:
-      Gs.gone(S.State.sessions(st), S.State.sessions(S.Tx.apply(tx, st)), k, s, g, es, eg, eh)
+      PGn.Gn.by(x => {N.Acts.stops(k, x) == True{} : Bool}, S.State.sessions(st), S.State.sessions(S.Tx.apply(tx, st)), Gs.gone(S.State.sessions(st), S.State.sessions(S.Tx.apply(tx, st)), k, s, g, es, eg, eh))
 
 def Gs.of(+st: S.State, +o: N.GOut(), +k: U32, +s: S.Session, +g: S.Guard, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == Some{s} : Maybe<&2, S.Session>}, +eg: {S.SPhase.guard(S.Session.phase(s)) == Some{g} : Maybe<&2, S.Guard>}, +eh: {Tb.Table.get(S.Session, k, S.State.sessions(K.Kernel.state(N.Step.of(st, o)))) == None{} : Maybe<&2, S.Session>}) -> {N.Acts.stops(k, K.Kernel.actions(N.Step.of(st, o))) == True{} : Bool}:
   match o:
@@ -6806,7 +6807,7 @@ def Gs.down(+st: S.State, +assoc: U32, +k: U32, +s: S.Session, +g: S.Guard, +es:
       +left = S.Ues.drop_assoc(assoc, ues)
       +d = Up.N4.deletions(S.Sessions.sift(S.SOrphan{left}, sessions), pfcp_seq)
       +kept = S.Sessions.sift(S.SOwned{left}, S.State.sessions(S.Tx.apply(N.Out.tx(d), S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4})))
-      Gs.stops_app(k, N.Out.acts(d), N.Gone.cancels(sessions, kept), Gs.gone(sessions, kept, k, s, g, es, eg, eh))
+      Gs.stops_app(k, N.Out.acts(d), N.Gone.stops(sessions, kept), PGn.Gn.by(x => {N.Acts.stops(k, x) == True{} : Bool}, sessions, kept, Gs.gone(sessions, kept, k, s, g, es, eg, eh)))
 
 # An association's contexts re-initialised: its handovers end, leaving the
 # sessions, then its contexts go.
@@ -6950,7 +6951,7 @@ def Vl.drop(+k: U32, +st: S.State, +assoc: U32) -> {N.Acts.plain(k, K.Kernel.act
       +gone = S.Sessions.sift(S.SOrphan{S.Ues.drop_assoc(assoc, ues)}, sessions)
       +d = Up.N4.deletions(gone, pfcp_seq)
       +kept = S.Sessions.sift(S.SOwned{S.Ues.drop_assoc(assoc, ues)}, S.State.sessions(S.Tx.apply(N.Out.tx(d), S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4})))
-      Vl.app(k, N.Out.acts(d), N.Gone.cancels(sessions, kept), Vl.deletions(k, gone, pfcp_seq), Vl.spare(k, N.Gone.cancels(sessions, kept), Lv.spare_gone(k, sessions, kept)))
+      Vl.app(k, N.Out.acts(d), N.Gone.stops(sessions, kept), Vl.deletions(k, gone, pfcp_seq), Vl.spare(k, N.Gone.stops(sessions, kept), Lv.spare_when(k, False{}, sessions, kept)))
 
 def Vl.reset(+st: S.State, +assoc: U32, +k: U32, +ec: {Tb.Table.present(Sec.Nas.Ctx, PF.Fs.ctx(st, k)) == True{} : Bool}) -> {N.Acts.plain(k, K.Kernel.actions(R.Route.reset(st, assoc))) == False{} : Bool}:
   +o = Ho.Ho.down(st, assoc)

@@ -15,6 +15,7 @@ import ../tlv.bend as T
 import ../ausf.bend as Au
 import ../LAWS.bend as L
 import ./lib.bend as P
+import ./gone.bend as PGn
 import ./walk.bend as PW
 import ./takeover.bend as PT
 import ./liveness.bend as PL
@@ -932,7 +933,7 @@ def Ro.drop_mute(+s: S.State, +assoc: U32) -> {PF.Fs.amute(K.Kernel.actions(R.Ro
       +o = Up.N4.deletions(rows, pfcp_seq)
       +st1 = S.Tx.apply(N.Out.tx(o), S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4})
       +kept = S.Sessions.sift(S.SOwned{left}, S.State.sessions(st1))
-      PF.Fs.amute_app(N.Out.acts(o), N.Gone.cancels(sessions, kept), P.Bool.and_true_r(PF.Fs.tmute(N.Out.tx(o)), PF.Fs.amute(N.Out.acts(o)), PF.Fs.deletions_mute(rows, pfcp_seq)), PF.Fs.cancels_mute(sessions, kept))
+      PF.Fs.amute_app(N.Out.acts(o), N.Gone.stops(sessions, kept), P.Bool.and_true_r(PF.Fs.tmute(N.Out.tx(o)), PF.Fs.amute(N.Out.acts(o)), PF.Fs.deletions_mute(rows, pfcp_seq)), PF.Fs.gone_mute(False{}, sessions, kept))
 
 def Ro.notes_mute(+ok: Bool) -> {PF.Fs.amute(Gsm.Gsm.deleted_notes(ok)) == True{} : Bool}:
   match ok:

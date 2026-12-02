@@ -207,10 +207,28 @@ def deleting(ss: Tb.Table(S.Session)) -> Nat:
     case (k, s) <> more:
       Nat.add(Pc.Bool.to_nat(Bool.not(S.SPhase.live(S.Session.phase(s)))), deleting(more))
 
+def seqs(ss: Tb.Table(S.Session)) -> List<&2, U32>:
+  match ss:
+    case Nil{}:
+      []
+    case (k, s) <> more:
+      S.Session.seq(s) <> seqs(more)
+
+# The UPF answers the Session Deletion Requests with these sequence numbers.
+def deleted(qs: List<&2, U32>, st: S.State) -> S.State:
+  match qs:
+    case Nil{}:
+      st
+    case q <> more:
+      deleted(more, H.after(st, Pc.pfcp_event(Up.N4.msg(55, Some{[0, 0, 0, 0, 0, 0, 0, 2]}, q, [Up.N4.byte(19, 1)]))))
+
 def crowd(r: Sigma<&2, &2, Nat, _ => N.Step()>) -> IO(Unit):
   match r:
     case (+most, +o):
-      C.Check.report("3000 UEs with a session each, the association set up anew: at most 300 octets in an Actions frame (" ++ Nat.show(most) ++ "), one session given up at each of 40 turns", Bool.and(Nat.is_le(most, 300n), Nat.is_eq(deleting(S.State.sessions(K.Kernel.state(o))), 40n)))
+      do IO<Unit>:
+        +st : S.State = K.Kernel.state(o)
+        C.Check.report("3000 UEs with a session each, the association set up anew: at most 300 octets in an Actions frame (" ++ Nat.show(most) ++ "), every session given up in 3000 turns and the association up at the next", Bool.and(Nat.is_le(most, 300n), Bool.and(Nat.is_eq(deleting(S.State.sessions(st)), 3000n), Bool.and(Bool.not(Up.N4.up(st)), up(fire(st))))))
+        C.Check.report("the UPF's 3000 answers: no session left", Nat.is_eq(Pc.session_count(deleted(seqs(S.State.sessions(st)), st)), 0n))
 
 def main() -> IO(Unit):
   do IO<Unit>:
@@ -223,4 +241,4 @@ def main() -> IO(Unit):
     unassociated(msgs)
     failing(msgs, st)
     +t : N.Step() = taken(msgs, lost(many(3000n, st)))
-    crowd(turns(40n, t, List.length(&2, U32, F.Actions.write(F.Actions.make(K.Kernel.frames(t)), []))))
+    crowd(turns(3000n, t, List.length(&2, U32, F.Actions.write(F.Actions.make(K.Kernel.frames(t)), []))))

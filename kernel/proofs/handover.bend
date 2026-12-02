@@ -22,6 +22,7 @@ import ../ausf.bend as Au
 import ../crypto/kdf.bend as Kd
 import ../LAWS.bend as L
 import ./lib.bend as P
+import ./gone.bend as PGn
 import ./walk.bend as PW
 import ./takeover.bend as PT
 import ./path_switch.bend as PPs
@@ -1027,7 +1028,7 @@ def Hs.when(+k: U32, +keeps: Bool, +before: Tb.Table(S.Session), +after: Tb.Tabl
     case True{}:
       {==}
     case False{}:
-      Hs.untouched(k, N.Gone.cancels(before, after), Hs.gone(k, before, after, es))
+      PGn.Gn.by(g => {N.Acts.stops(k, g) == False{} : Bool}, before, after, Hs.untouched(k, N.Gone.cancels(before, after), Hs.gone(k, before, after, es)))
 
 # The outcome of a procedure, rendered: what its actions stop, its
 # transaction idles; the guards of sessions gone are not k.
@@ -1058,8 +1059,8 @@ def Hs.drop_quiet(-R: Type, +st: S.State, +assoc: U32, +k: U32, +es: {Tb.Table.g
       +d = Up.N4.deletions(gone, pfcp_seq)
       +kept = S.Sessions.sift(S.SOwned{S.Ues.drop_assoc(assoc, ues)}, S.State.sessions(S.Tx.apply(N.Out.tx(d), s0)))
       +hd = PL.Lv.dels(s0, gone, pfcp_seq, PL.Lv.srows_sift(S.SOrphan{S.Ues.drop_assoc(assoc, ues)}, sessions), PL.Lv.krows_orphan(s0, S.Ues.drop_assoc(assoc, ues)))
-      +g = N.Gone.cancels(sessions, kept)
-      Hs.app(R, k, N.Out.acts(d), g, e, l => P.Bool.contra(R, N.Acts.stops(k, N.Out.acts(d)), l, Hs.quiet(k, N.Out.tx(d), N.Out.acts(d), PL.Lv.does_stops(s0, N.Out.tx(d), N.Out.acts(d), PL.Lv.free(s0, N.Out.tx(d)), hd), PW.Sx.deletions(gone, pfcp_seq))), r => P.Bool.contra(R, N.Acts.stops(k, g), r, Hs.untouched(k, g, Hs.gone(k, sessions, kept, es))))
+      +g = N.Gone.stops(sessions, kept)
+      Hs.app(R, k, N.Out.acts(d), g, e, l => P.Bool.contra(R, N.Acts.stops(k, N.Out.acts(d)), l, Hs.quiet(k, N.Out.tx(d), N.Out.acts(d), PL.Lv.does_stops(s0, N.Out.tx(d), N.Out.acts(d), PL.Lv.free(s0, N.Out.tx(d)), hd), PW.Sx.deletions(gone, pfcp_seq))), r => P.Bool.contra(R, N.Acts.stops(k, g), r, Hs.when(k, False{}, sessions, kept, es)))
 
 def Hs.drop_rows(+s: S.State, +assoc: U32, +k: U32, +r: Rw, +e: {Hs.rows(k, r, S.State.ues(s)) == True{} : Bool}) -> {Hs.rows(k, r, S.State.ues(K.Kernel.state(R.Route.drop(s, assoc)))) == True{} : Bool}:
   match s:

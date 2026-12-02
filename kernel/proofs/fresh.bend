@@ -6,6 +6,7 @@ import ../state.bend as S
 import ../amf/ngap.bend as N
 import ../nas/security.bend as Sec
 import ./lib.bend as P
+import ./gone.bend as PGn
 import ../LAWS.bend as L
 import ../amf/gmm.bend as Gmm
 import ../smf/n4.bend as Up
@@ -1426,7 +1427,7 @@ def Fs.gone_mute(+keeps: Bool, +before: Tb.Table(S.Session), +after: Tb.Table(S.
     case True{}:
       {==}
     case False{}:
-      Fs.cancels_mute(before, after)
+      PGn.Gn.by(g => {Fs.amute(g) == True{} : Bool}, before, after, Fs.cancels_mute(before, after))
 
 def Fs.expiry_mute(+key: U32, +ue: S.Ue, +leg: S.Leg) -> {Fs.amute(Ho.Ho.expiry(key, ue, leg)) == True{} : Bool}:
   match leg:

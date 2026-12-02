@@ -1036,13 +1036,62 @@ def Gone.cancels(before: Tb.Table(S.Session), +after: Tb.Table(S.Session)) -> Li
     case (+k, +s) <> more:
       List.append(&2, Act, Gone.row(k, s, Tb.Table.has(S.Session, k, after)), Gone.cancels(more, after))
 
+# The same without a search per row: a step keeps the order of the rows it keeps
+# and puts a new one in front, so the two tables are walked together, and only a
+# row with none beside it is looked up.
+def Gone.beside(+k: U32, after: Tb.Table(S.Session)) -> Bool:
+  match after:
+    case Nil{}:
+      False{}
+    case (j, s) <> more:
+      U32.is_eq(j, k)
+
+def Gone.past(+k: U32, after: Tb.Table(S.Session)) -> Tb.Table(S.Session):
+  match after:
+    case Nil{}:
+      []
+    case (+j, +s) <> +more:
+      Tb.Table.keep(S.Session, j, s, more, Bool.not(U32.is_eq(j, k)))
+
+def Gone.alone(before: Tb.Table(S.Session), +after: Tb.Table(S.Session)) -> Tb.Table(S.Session):
+  match before:
+    case Nil{}:
+      []
+    case (+k, s) <> more:
+      Tb.Table.keep(S.Session, k, s, Gone.alone(more, Gone.past(k, after)), Bool.not(Gone.beside(k, after)))
+
+def Gone.tail(t: Tb.Table(S.Session)) -> Tb.Table(S.Session):
+  match t:
+    case Nil{}:
+      []
+    case row <> more:
+      more
+
+def Gone.old_if(+after: Tb.Table(S.Session), same: Bool) -> Tb.Table(S.Session):
+  match same:
+    case True{}:
+      after
+    case False{}:
+      Gone.tail(after)
+
+# The rows behind the one put in front.
+def Gone.old(before: Tb.Table(S.Session), +after: Tb.Table(S.Session)) -> Tb.Table(S.Session):
+  match before:
+    case Nil{}:
+      []
+    case (+k, s) <> more:
+      Gone.old_if(after, Gone.beside(k, after))
+
+def Gone.stops(+before: Tb.Table(S.Session), +after: Tb.Table(S.Session)) -> List<&2, Act>:
+  Gone.cancels(Gone.alone(before, Gone.old(before, after)), after)
+
 # A transaction that keeps the session table removes no row: nothing to compare.
-def Gone.when(keeps: Bool, before: Tb.Table(S.Session), +after: Tb.Table(S.Session)) -> List<&2, Act>:
+def Gone.when(keeps: Bool, +before: Tb.Table(S.Session), +after: Tb.Table(S.Session)) -> List<&2, Act>:
   match keeps:
     case True{}:
       []
     case False{}:
-      Gone.cancels(before, after)
+      Gone.stops(before, after)
 
 # The step a procedure's outcome makes from st.
 def Step.of(+st: S.State, o: GOut()) -> Step():

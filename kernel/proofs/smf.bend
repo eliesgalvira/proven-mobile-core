@@ -25,6 +25,7 @@ import ../ausf.bend as Au
 import ../amf/handover.bend as Ho
 import ../LAWS.bend as L
 import ./lib.bend as P
+import ./gone.bend as PGn
 import ./walk.bend as PW
 import ./takeover.bend as PT
 import ./liveness.bend as PL
@@ -2035,7 +2036,7 @@ def Ans.has_del(+key: U32, +ss: Tb.Table(S.Session)) -> {Tb.Table.has(S.Session,
 def Ans.stops(+st: S.State, +skey: U32, +s: S.Session, +guard: S.Guard, +request: B.Bytes(), +seq: U32, +acts: List<&2, N.Act>, +es: {S.Sessions.by_seq(seq, S.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}, +ep: {S.Session.phase(s) == S.Deleting{guard, request} : S.SPhase}) -> {N.Acts.stops(skey, K.Kernel.actions(N.Step.of(st, (S.Aside{S.DelSession{skey}}, acts)))) == True{} : Bool}:
   match st:
     case S.State{config, subs, assocs, ues, +sessions, pfcp_seq, next_ue, n4}:
-      PL.Gs.stops_app(skey, acts, N.Gone.cancels(sessions, S.Sessions.del(skey, sessions)), Ans.by_seq(seq, sessions, S.Sessions.del(skey, sessions))(skey, s, guard, es, De.guard(s, guard, request, ep), Ans.has_del(skey, sessions)))
+      PL.Gs.stops_app(skey, acts, N.Gone.stops(sessions, S.Sessions.del(skey, sessions)), PGn.Gn.by(g => {N.Acts.stops(skey, g) == True{} : Bool}, sessions, S.Sessions.del(skey, sessions), Ans.by_seq(seq, sessions, S.Sessions.del(skey, sessions))(skey, s, guard, es, De.guard(s, guard, request, ep), Ans.has_del(skey, sessions))))
 
 def Step.answered(+st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +skey: U32, +s: S.Session, +guard: S.Guard, +request: B.Bytes(), em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}, ek: {Pf.Msg.kind(msg) == 55 : U32}, es: {S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}, ep: {S.Session.phase(s) == S.Deleting{guard, request} : S.SPhase}) -> {K.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == N.Step.of(st, Up.N4.refused(st, msg, (S.Aside{S.DelSession{skey}}, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg)))))) : N.Step()}:
   +T : N.Step() = N.Step.of(st, Up.N4.refused(st, msg, (S.Aside{S.DelSession{skey}}, Gsm.Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg))))))
@@ -2353,7 +2354,7 @@ def Run.when(+keeps: Bool, +before: Tb.Table(S.Session), +after: Tb.Table(S.Sess
     case True{}:
       {==}
     case False{}:
-      Run.gone(before, after, k, eh)
+      PGn.Gn.by(g => {N.Acts.touches(k, g) == False{} : Bool}, before, after, Run.gone(before, after, k, eh))
 
 def Run.has(+ss: Tb.Table(S.Session), +k: U32, +s: S.Session, +eg: {Tb.Table.get(S.Session, k, ss) == Some{s} : Maybe<&2, S.Session>}) -> {Tb.Table.has(S.Session, k, ss) == True{} : Bool}:
   seg = Equal.sym(Maybe<&2, S.Session>, Tb.Table.get(S.Session, k, ss), Some{s}, eg)
@@ -2663,7 +2664,7 @@ def Hd.drop(+st: S.State, +assoc: U32, +skey: U32, +s0: S.Session, +eu: {S.Sessi
       +e1 = Hd.apply(s1, N.Out.tx(d), ues, s1, skey, s0, hh, eu, e0, eh, e0)
       +kept = S.Sessions.sift(S.SOwned{left}, S.State.sessions(S.Tx.apply(N.Out.tx(d), s1)))
       +e2 = Hd.get_sift(S.SOwned{left}, S.State.sessions(S.Tx.apply(N.Out.tx(d), s1)), skey, s0, e1, Hd.owned(s0, left, eh))
-      (e2, Run.app(skey, N.Out.acts(d), N.Gone.cancels(sessions, kept), Run.dels(s1, gone, pfcp_seq, skey, PL.Lv.krows_orphan(s1, left), Hd.unkept(s1, skey, s0, eu, e0, eh)), Run.gone(sessions, kept, skey, Run.has(kept, skey, s0, e2))))
+      (e2, Run.app(skey, N.Out.acts(d), N.Gone.stops(sessions, kept), Run.dels(s1, gone, pfcp_seq, skey, PL.Lv.krows_orphan(s1, left), Hd.unkept(s1, skey, s0, eu, e0, eh)), Run.when(False{}, sessions, kept, skey, Run.has(kept, skey, s0, e2))))
 
 # An association's contexts re-initialised: its handovers end, leaving the
 # sessions, then its contexts go.
@@ -2706,7 +2707,7 @@ def Hd.del_ne(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +skey: U32, +s0: S.
   match st:
     case S.State{config, subs, assocs, ues, +sessions, pfcp_seq, next_ue, n4}:
       +e1 = Hd.get_sift(S.SExcept{k}, sessions, skey, s0, e0, Hd.except(skey, k, ne))
-      (e1, Run.app(skey, acts, N.Gone.cancels(sessions, S.Sessions.sift(S.SExcept{k}, sessions)), hs, Run.gone(sessions, S.Sessions.sift(S.SExcept{k}, sessions), skey, Run.has(S.Sessions.sift(S.SExcept{k}, sessions), skey, s0, e1))))
+      (e1, Run.app(skey, acts, N.Gone.stops(sessions, S.Sessions.sift(S.SExcept{k}, sessions)), hs, Run.when(False{}, sessions, S.Sessions.sift(S.SExcept{k}, sessions), skey, Run.has(S.Sessions.sift(S.SExcept{k}, sessions), skey, s0, e1))))
 
 # Another session's guard
 # -----------------------
@@ -3189,7 +3190,7 @@ def Ar.drop(+st: S.State, +assoc: U32, +skey: U32, +eh: {S.Sessions.each(skey, S
       +r1 = Ar.apply(N.Out.tx(d), s1, skey, N.Out.acts(d), PL.Lv.okf_arms(s1, d, hd), Run.dels_sure(gone, pfcp_seq, skey), Ar.of_live(skey, N.Out.acts(d), sessions, eh))
       +kept = S.Sessions.sift(S.SOwned{left}, S.State.sessions(S.Tx.apply(N.Out.tx(d), s1)))
       +r2 = Ar.sift(S.SOwned{left}, S.State.sessions(S.Tx.apply(N.Out.tx(d), s1)), skey, N.Out.acts(d), r1)
-      hx => Ar.rows_l(skey, N.Out.acts(d), N.Gone.cancels(sessions, kept), kept, r2, Run.gone(sessions, kept, skey, hx))
+      hx => Ar.rows_l(skey, N.Out.acts(d), N.Gone.stops(sessions, kept), kept, r2, Run.when(False{}, sessions, kept, skey, hx))
 
 # An association's contexts re-initialised: its handovers end, leaving the
 # sessions, then its contexts go.
@@ -3542,7 +3543,7 @@ def Nm.when(+v: B.Bytes(), +keeps: Bool, +before: Tb.Table(S.Session), +after: T
     case True{}:
       {==}
     case False{}:
-      Nm.gones(v, before, after)
+      PGn.Gn.by(g => {Up.N4.modified(v, g) == False{} : Bool}, before, after, Nm.gones(v, before, after))
 
 def Nm.step(+v: B.Bytes(), +st: S.State, +o: N.GOut(), +h: {Up.N4.modified(v, N.Out.acts(o)) == False{} : Bool}) -> {Up.N4.modified(v, K.Kernel.actions(N.Step.of(st, o))) == False{} : Bool}:
   match o:

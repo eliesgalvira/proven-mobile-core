@@ -18,6 +18,7 @@ import ../amf/gmm.bend as Gmm
 import ../amf/path_switch.bend as Ps
 import ../LAWS.bend as L
 import ./lib.bend as P
+import ./gone.bend as PGn
 import ./walk.bend as PW
 import ./takeover.bend as PT
 import ./liveness.bend as PL
@@ -104,7 +105,7 @@ def Fl.gone(+keeps: Bool, +before: Tb.Table(S.Session), +after: Tb.Table(S.Sessi
     case True{}:
       {==}
     case False{}:
-      Fl.cancels(before, after)
+      PGn.Gn.by(g => {N.Ngap.any_switch_failure(g) == False{} : Bool}, before, after, Fl.cancels(before, after))
 
 def Fl.session(+skey: U32, +s: S.Session, +seq: U32, +t: Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>) -> {N.Ngap.any_switch_failure(N.Out.acts(Sw.Sw.session(skey, s, seq, t))) == False{} : Bool}:
   match t:

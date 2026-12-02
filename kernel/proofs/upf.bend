@@ -16,6 +16,7 @@ import ../smf/n4.bend as Up
 import ../smf/gsm.bend as Gsm
 import ../LAWS.bend as L
 import ./lib.bend as P
+import ./gone.bend as PGn
 import ./walk.bend as PW
 import ./takeover.bend as PT
 import ./liveness.bend as PL
@@ -557,7 +558,7 @@ def Us.gone_when(+keeps: Bool, +ss: Tb.Table(S.Session), +after: Tb.Table(S.Sess
     case True{}:
       {==}
     case False{}:
-      Us.gone(ss, after, ez)
+      PGn.Gn.by(g => {N.Acts.touches(0, g) == False{} : Bool}, ss, after, Us.gone(ss, after, ez))
 
 # Started by one action and touched by none after it, the timer runs.
 def Us.runs(xs: List<&2, N.Act>, +ms: U32, +ys: List<&2, N.Act>, +h: {N.Acts.touches(0, ys) == False{} : Bool}) -> {N.Acts.runs(0, ms, List.append(&2, N.Act, xs, N.TimerStart{None{}, 0, ms} <> ys)) == True{} : Bool}:
@@ -1169,45 +1170,8 @@ def Us.short_lost(+st: S.State, +skey: U32, +s: S.Session, +p: S.SPhase) -> {Us.
       Us.short_refused(st, skey, s, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)))
 
 # No guard is stopped but the one of the row gone.
-def Us.held(xs: Tb.Table(S.Session), +after: Tb.Table(S.Session)) -> Bool:
-  match xs:
-    case Nil{}:
-      True{}
-    case (+k, s) <> more:
-      Bool.and(Tb.Table.has(S.Session, k, after), Us.held(more, after))
-
-def Us.held_hit(+k: U32, +j: U32, +t: S.Session, +after: Tb.Table(S.Session), +h: {Tb.Table.has(S.Session, k, after) == True{} : Bool}, +c: Bool) -> {Tb.Table.present(S.Session, Tb.Table.hit(S.Session, t, Tb.Table.get(S.Session, k, after), c)) == True{} : Bool}:
-  match c:
-    case True{}:
-      {==}
-    case False{}:
-      h
-
-def Us.held_more(xs: Tb.Table(S.Session), +j: U32, +t: S.Session, +after: Tb.Table(S.Session), +h: {Us.held(xs, after) == True{} : Bool}) -> {Us.held(xs, (j, t) <> after) == True{} : Bool}:
-  match xs:
-    case Nil{}:
-      {==}
-    case (+k, s) <> +more:
-      +a = Tb.Table.has(S.Session, k, after)
-      +b = Us.held(more, after)
-      P.Bool.and_intro(Tb.Table.has(S.Session, k, (j, t) <> after), Us.held(more, (j, t) <> after), Us.held_hit(k, j, t, after, P.Bool.and_true_l(a, b, h), U32.is_eq(j, k)), Us.held_more(more, j, t, after, P.Bool.and_true_r(a, b, h)))
-
-def Us.held_self(xs: Tb.Table(S.Session)) -> {Us.held(xs, xs) == True{} : Bool}:
-  match xs:
-    case Nil{}:
-      {==}
-    case (+k, +s) <> +more:
-      P.Bool.and_intro(Tb.Table.has(S.Session, k, (k, s) <> more), Us.held(more, (k, s) <> more), (%Equal.sym(Bool, U32.is_eq(k, k), True{}, P.U32.is_eq_refl(k)) : {Tb.Table.present(S.Session, Tb.Table.hit(S.Session, s, Tb.Table.get(S.Session, k, more), _)) == True{} : Bool}; {==}), Us.held_more(more, k, s, more, Us.held_self(more)))
-
 def Us.kept(+o: N.GOut(), +st: S.State, +skey: U32, +k: U32, +hn: {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, +ne: {U32.is_eq(skey, k) == False{} : Bool}, +h: {Tb.Table.has(S.Session, k, S.State.sessions(st)) == True{} : Bool}) -> {Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))) == True{} : Bool}:
   (%Equal.sym(Maybe<&2, S.Session>, Tb.Table.get(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))), Tb.Table.get(S.Session, k, S.State.sessions(st)), Us.near_other(skey, k, N.Out.tx(o), st, hn, ne)) : {Tb.Table.present(S.Session, _) == True{} : Bool}; h)
-
-def Us.row_kept(+k: U32, +s: S.Session, +b: Bool, +e: {b == True{} : Bool}) -> {N.Gone.row(k, s, b) == [] : List<&2, N.Act>}:
-  match b:
-    case True{}:
-      {==}
-    case False{}:
-      Empty.absurd({N.Gone.row(k, s, False{}) == [] : List<&2, N.Act>}, P.Refute.bool(e))
 
 def Us.cancel_one(+k: U32, +g: Maybe<&2, S.Guard>) -> {Us.short(1n, N.Guard.cancel(k, g)) == True{} : Bool}:
   match g:
@@ -1223,7 +1187,7 @@ def Us.row_one(+k: U32, +s: S.Session, +b: Bool) -> {Us.short(1n, N.Gone.row(k, 
     case False{}:
       Us.cancel_one(k, S.SPhase.guard(S.Session.phase(s)))
 
-def Us.gone_none(xs: Tb.Table(S.Session), +o: N.GOut(), +st: S.State, +skey: U32, +w: S.Session, +hn: {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, +hc: {S.Sessions.clear(skey, w, xs) == True{} : Bool}, +hh: {Us.held(xs, S.State.sessions(st)) == True{} : Bool}) -> {N.Gone.cancels(xs, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))) == [] : List<&2, N.Act>}:
+def Us.gone_none(xs: Tb.Table(S.Session), +o: N.GOut(), +st: S.State, +skey: U32, +w: S.Session, +hn: {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, +hc: {S.Sessions.clear(skey, w, xs) == True{} : Bool}, +hh: {PGn.Gn.held(xs, S.State.sessions(st)) == True{} : Bool}) -> {N.Gone.cancels(xs, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))) == [] : List<&2, N.Act>}:
   match xs:
     case Nil{}:
       {==}
@@ -1232,20 +1196,20 @@ def Us.gone_none(xs: Tb.Table(S.Session), +o: N.GOut(), +st: S.State, +skey: U32
       +a = Bool.not(S.SRow.conflicts(skey, w, k, s))
       +b = S.Sessions.clear(skey, w, more)
       +c = Tb.Table.has(S.Session, k, S.State.sessions(st))
-      +d = Us.held(more, S.State.sessions(st))
+      +d = PGn.Gn.held(more, S.State.sessions(st))
       +ne = P.Bool.or_false_l(U32.is_eq(k, skey), S.Session.conflicts(w, s), P.Bool.not_true(S.SRow.conflicts(skey, w, k, s), P.Bool.and_true_l(a, b, hc)))
-      +er = Us.row_kept(k, s, Tb.Table.has(S.Session, k, after), Us.kept(o, st, skey, k, hn, PL.Lv.u32_ne(skey, k, ne), P.Bool.and_true_l(c, d, hh)))
+      +er = PGn.Gn.row(k, s, Tb.Table.has(S.Session, k, after), Us.kept(o, st, skey, k, hn, PL.Lv.u32_ne(skey, k, ne), P.Bool.and_true_l(c, d, hh)))
       (%Equal.sym(List<&2, N.Act>, N.Gone.row(k, s, Tb.Table.has(S.Session, k, after)), [], er) : {List.append(&2, N.Act, _, N.Gone.cancels(more, after)) == [] : List<&2, N.Act>}; Us.gone_none(more, o, st, skey, w, hn, P.Bool.and_true_r(a, b, hc), P.Bool.and_true_r(c, d, hh)))
 
-def Us.one_row(+k: U32, +s: S.Session, +more: Tb.Table(S.Session), +o: N.GOut(), +st: S.State, +skey: U32, +hn: {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, +hc: {S.Sessions.clear(k, s, more) == True{} : Bool}, +hk: {Tb.Table.has(S.Session, k, S.State.sessions(st)) == True{} : Bool}, +hh: {Us.held(more, S.State.sessions(st)) == True{} : Bool}, +ih: {Us.short(1n, N.Gone.cancels(more, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))) == True{} : Bool}, +b: Bool, +eb: {U32.is_eq(skey, k) == b : Bool}) -> {Us.short(1n, N.Gone.cancels((k, s) <> more, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))) == True{} : Bool}:
+def Us.one_row(+k: U32, +s: S.Session, +more: Tb.Table(S.Session), +o: N.GOut(), +st: S.State, +skey: U32, +hn: {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, +hc: {S.Sessions.clear(k, s, more) == True{} : Bool}, +hk: {Tb.Table.has(S.Session, k, S.State.sessions(st)) == True{} : Bool}, +hh: {PGn.Gn.held(more, S.State.sessions(st)) == True{} : Bool}, +ih: {Us.short(1n, N.Gone.cancels(more, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))) == True{} : Bool}, +b: Bool, +eb: {U32.is_eq(skey, k) == b : Bool}) -> {Us.short(1n, N.Gone.cancels((k, s) <> more, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))) == True{} : Bool}:
   match b:
     case True{}:
       +en = Us.gone_none(more, o, st, skey, s, hn, (%Equal.sym(U32, skey, k, P.U32.eq_of_is_eq(skey, k, eb)) : {S.Sessions.clear(_, s, more) == True{} : Bool}; hc), hh)
       (%Equal.sym(List<&2, N.Act>, N.Gone.cancels(more, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))), [], en) : {Us.short(1n, List.append(&2, N.Act, N.Gone.row(k, s, Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))), _)) == True{} : Bool}; Us.short_app(1n, 0n, N.Gone.row(k, s, Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))), [], Us.row_one(k, s, Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))), {==}))
     case False{}:
-      (%Equal.sym(List<&2, N.Act>, N.Gone.row(k, s, Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))), [], Us.row_kept(k, s, Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))), Us.kept(o, st, skey, k, hn, eb, hk))) : {Us.short(1n, List.append(&2, N.Act, _, N.Gone.cancels(more, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))))) == True{} : Bool}; ih)
+      (%Equal.sym(List<&2, N.Act>, N.Gone.row(k, s, Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))), [], PGn.Gn.row(k, s, Tb.Table.has(S.Session, k, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))), Us.kept(o, st, skey, k, hn, eb, hk))) : {Us.short(1n, List.append(&2, N.Act, _, N.Gone.cancels(more, S.State.sessions(S.Tx.apply(N.Out.tx(o), st))))) == True{} : Bool}; ih)
 
-def Us.gone_one(xs: Tb.Table(S.Session), +o: N.GOut(), +st: S.State, +skey: U32, +hn: {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, +hu: {S.Sessions.unique(xs) == True{} : Bool}, +hh: {Us.held(xs, S.State.sessions(st)) == True{} : Bool}) -> {Us.short(1n, N.Gone.cancels(xs, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))) == True{} : Bool}:
+def Us.gone_one(xs: Tb.Table(S.Session), +o: N.GOut(), +st: S.State, +skey: U32, +hn: {Us.near(skey, N.Out.tx(o)) == True{} : Bool}, +hu: {S.Sessions.unique(xs) == True{} : Bool}, +hh: {PGn.Gn.held(xs, S.State.sessions(st)) == True{} : Bool}) -> {Us.short(1n, N.Gone.cancels(xs, S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))) == True{} : Bool}:
   match xs:
     case Nil{}:
       {==}
@@ -1253,7 +1217,7 @@ def Us.gone_one(xs: Tb.Table(S.Session), +o: N.GOut(), +st: S.State, +skey: U32,
       +a = S.Sessions.clear(k, s, more)
       +b = S.Sessions.unique(more)
       +c = Tb.Table.has(S.Session, k, S.State.sessions(st))
-      +d = Us.held(more, S.State.sessions(st))
+      +d = PGn.Gn.held(more, S.State.sessions(st))
       +hm = P.Bool.and_true_r(c, d, hh)
       Us.one_row(k, s, more, o, st, skey, hn, P.Bool.and_true_l(a, b, hu), P.Bool.and_true_l(c, d, hh), hm, Us.gone_one(more, o, st, skey, hn, P.Bool.and_true_r(a, b, hu), hm), U32.is_eq(skey, k), {==})
 
@@ -1262,7 +1226,7 @@ def Us.gone_few(+keeps: Bool, +o: N.GOut(), +st: S.State, +skey: U32, +hn: {Us.n
     case True{}:
       {==}
     case False{}:
-      Us.gone_one(S.State.sessions(st), o, st, skey, hn, hu, Us.held_self(S.State.sessions(st)))
+      PGn.Gn.by(g => {Us.short(1n, g) == True{} : Bool}, S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(o), st)), Us.gone_one(S.State.sessions(st), o, st, skey, hn, hu, PGn.Gn.held_self(S.State.sessions(st))))
 
 # What the turn does
 # ------------------
