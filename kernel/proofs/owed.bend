@@ -15,8 +15,20 @@ import ./walk.bend as PW
 import ./takeover.bend as PT
 import ./fresh.bend as PF
 
-# The releases a UE in N2 handover is owed (smf.handover.release_obligation)
-# --------------------------------------------------------------------------
+# The releases a UE is owed (smf.handover.release_obligation)
+# ------------------------------------------------------------
+
+# A phase holding a NAS context with none in force, in N2 handover or while a
+# renewal's Security Mode is pending: a release given up then is owed.
+def Ob.held(+p: S.Phase) -> Bool:
+  Bool.and(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(p))), Tb.Table.present(Sec.Nas.Ctx, S.Phase.nas(p)))
+
+def Ob.due(m: Maybe<&2, S.Ue>) -> Bool:
+  match m:
+    case None{}:
+      False{}
+    case Some{+u}:
+      Ob.held(S.Ue.phase(u))
 
 # The list of identities owed: one added is held, one held stays held, and
 # one held already is not added again.
@@ -145,7 +157,7 @@ def Ow.phase_keep(+p: S.Phase, +psi: U32, +q: U32, +h: {S.Phase.owes(p, psi) == 
     case S.Releasing{guard}:
       h
 
-def Ow.phase_add(+p: S.Phase, +q: U32, +h: {Tb.Table.present(U32, S.Phase.pending(p)) == True{} : Bool}) -> {S.Phase.owes(S.Phase.owe(p, q), q) == True{} : Bool}:
+def Ow.phase_add(+p: S.Phase, +q: U32, +h: {Ob.held(p) == True{} : Bool}) -> {S.Phase.owes(S.Phase.owe(p, q), q) == True{} : Bool}:
   match p:
     case S.Handover{ctx, nh, source, leg, +owed}:
       Ow.add_self(q, owed)
@@ -166,12 +178,15 @@ def Ow.phase_add(+p: S.Phase, +q: U32, +h: {Tb.Table.present(U32, S.Phase.pendin
     case S.Renewing{guard, ctx, nh, S.Rekey{o, +owed}}:
       Ow.add_self(q, owed)
     case S.Renewing{guard, ctx, nh, S.Challenge{av, rs}}:
-      h
+      Empty.absurd({S.Phase.owes(S.Renewing{guard, ctx, nh, S.Challenge{av, rs}}, q) == True{} : Bool}, P.Refute.bool(h))
     case S.Releasing{guard}:
       h
 
 def Ow.phase_pend(+p: S.Phase, +q: U32) -> {Tb.Table.present(U32, S.Phase.pending(S.Phase.owe(p, q))) == Tb.Table.present(U32, S.Phase.pending(p)) : Bool}:
   PT.Owe.blind(+x => Tb.Table.present(U32, S.Phase.pending(x)), q, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)
+
+def Ow.phase_held(+p: S.Phase, +q: U32) -> {Ob.held(S.Phase.owe(p, q)) == Ob.held(p) : Bool}:
+  PT.Owe.blind(+x => Ob.held(x), q, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)
 
 # The row under k after a release owed under key: changed when key is k.
 def Ow.at(m: Maybe<&2, S.Ue>, +q: U32, +b: Bool) -> Maybe<&2, S.Ue>:
@@ -200,7 +215,7 @@ def Ow.owes_with(+u: S.Ue, +p: S.Phase, +psi: U32) -> {S.Ue.owes(Some{S.Ue.with_
     case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
       {==}
 
-def Ow.pend_with(+u: S.Ue, +p: S.Phase) -> {S.Ue.pending(Some{S.Ue.with_phase(u, p)}) == S.Phase.pending(p) : Maybe<&2, U32>}:
+def Ow.held_with(+u: S.Ue, +p: S.Phase) -> {Ob.due(Some{S.Ue.with_phase(u, p)}) == Ob.held(p) : Bool}:
   match u:
     case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
       {==}
@@ -216,20 +231,20 @@ def Ow.at_keep(m: Maybe<&2, S.Ue>, +psi: U32, +q: U32, +b: Bool, +h: {S.Ue.owes(
         case False{}:
           h
 
-def Ow.at_pend(m: Maybe<&2, S.Ue>, +q: U32, +b: Bool, +h: {Tb.Table.present(U32, S.Ue.pending(m)) == True{} : Bool}) -> {Tb.Table.present(U32, S.Ue.pending(Ow.at(m, q, b))) == True{} : Bool}:
+def Ow.at_held(m: Maybe<&2, S.Ue>, +q: U32, +b: Bool, +h: {Ob.due(m) == True{} : Bool}) -> {Ob.due(Ow.at(m, q, b)) == True{} : Bool}:
   match m:
     case None{}:
-      Empty.absurd({Tb.Table.present(U32, S.Ue.pending(None{})) == True{} : Bool}, P.Refute.bool(h))
+      Empty.absurd({Ob.due(None{}) == True{} : Bool}, P.Refute.bool(h))
     case Some{+u}:
       match b:
         case True{}:
           +p = S.Phase.owe(S.Ue.phase(u), q)
-          +e1 = Equal.trans(Bool, Tb.Table.present(U32, S.Phase.pending(p)), Tb.Table.present(U32, S.Phase.pending(S.Ue.phase(u))), True{}, Ow.phase_pend(S.Ue.phase(u), q), h)
-          (%Equal.sym(Maybe<&2, U32>, S.Ue.pending(Some{S.Ue.with_phase(u, p)}), S.Phase.pending(p), Ow.pend_with(u, p)) : {Tb.Table.present(U32, _) == True{} : Bool}; e1)
+          +e1 = Equal.trans(Bool, Ob.held(p), Ob.held(S.Ue.phase(u)), True{}, Ow.phase_held(S.Ue.phase(u), q), h)
+          (%Equal.sym(Bool, Ob.due(Some{S.Ue.with_phase(u, p)}), Ob.held(p), Ow.held_with(u, p)) : {_ == True{} : Bool}; e1)
         case False{}:
           h
 
-def Ow.at_add(m: Maybe<&2, S.Ue>, +q: U32, +h: {Tb.Table.present(U32, S.Ue.pending(m)) == True{} : Bool}) -> {S.Ue.owes(Ow.at(m, q, True{}), q) == True{} : Bool}:
+def Ow.at_add(m: Maybe<&2, S.Ue>, +q: U32, +h: {Ob.due(m) == True{} : Bool}) -> {S.Ue.owes(Ow.at(m, q, True{}), q) == True{} : Bool}:
   match m:
     case None{}:
       Empty.absurd({S.Ue.owes(None{}, q) == True{} : Bool}, P.Refute.bool(h))
@@ -262,12 +277,12 @@ def Ob.has(+k: U32, +psi: U32, tx: S.Tx) -> Bool:
 
 # Recording
 # ---------
-# A session dropped while its UE is in N2 handover: no NAS context in force,
-# so the release is owed (Gsm.Gsm.owed) beside the session's deletion.
-def Ob.drop_eq(+st: S.State, +skey: U32, +s: S.Session, +seq: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +leg: S.Leg, +owed: List<&2, U32>, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, leg, owed} : S.Phase}) -> {Gsm.Gsm.drop(st, skey, s, seq) == N.Out.join((S.Owe{S.Session.ue(s), S.Session.psi(s)}, []), Up.N4.deletions([(skey, s)], seq)) : N.GOut()}:
+# A session dropped while its UE holds no NAS context in force: the release
+# is owed (Gsm.Gsm.owed) beside the session's deletion.
+def Ob.drop_eq(+st: S.State, +skey: U32, +s: S.Session, +seq: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == None{} : Maybe<&2, Sec.Nas.Ctx>}, +en: {S.Phase.nas(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}) -> {Gsm.Gsm.drop(st, skey, s, seq) == N.Out.join((S.Owe{S.Session.ue(s), S.Session.psi(s)}, []), Up.N4.deletions([(skey, s)], seq)) : N.GOut()}:
   +r = N.Out.join((S.Owe{S.Session.ue(s), S.Session.psi(s)}, []), Up.N4.deletions([(skey, s)], seq))
   %Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)), Some{ue}, eg) : {Gsm.Gsm.give_up_ue(skey, s, Gsm.Release{}, seq, _) == r : N.GOut()}
-  %Equal.sym(S.Phase, S.Ue.phase(ue), S.Handover{ctx, nh, source, leg, owed}, eph) : {Gsm.Gsm.under_ctx(S.Session.ue(s), ue, c => Gsm.Gsm.give_up_in(S.Session.ue(s), ue, skey, s, Gsm.Release{}, seq, c), S.Phase.ctx(_)) == r : N.GOut()}
+  %Equal.sym(Maybe<&2, Sec.Nas.Ctx>, S.Phase.ctx(S.Ue.phase(ue)), None{}, ec) : {Gsm.Gsm.under_ctx(S.Session.ue(s), ue, c => Gsm.Gsm.give_up_in(S.Session.ue(s), ue, skey, s, Gsm.Release{}, seq, c), _) == r : N.GOut()}
   {==}
 
 # The context table after an outcome that owes the release of psi under k and
@@ -301,18 +316,18 @@ def Ob.keep(+k: U32, +psi: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(t
     case S.BumpSeq{n}:
       h
 
-def Ob.pend(+k: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(tx) == True{} : Bool}, +h: {Tb.Table.present(U32, S.Ue.pending(Tb.Table.get(S.Ue, k, ues))) == True{} : Bool}) -> {Tb.Table.present(U32, S.Ue.pending(Tb.Table.get(S.Ue, k, PT.Tk.ues(tx, ues)))) == True{} : Bool}:
+def Ob.pend(+k: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(tx) == True{} : Bool}, +h: {Ob.due((Tb.Table.get(S.Ue, k, ues))) == True{} : Bool}) -> {Ob.due((Tb.Table.get(S.Ue, k, PT.Tk.ues(tx, ues)))) == True{} : Bool}:
   match tx:
     case S.Owe{+key, +q}:
-      (%Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.Ues.owe(key, q, ues)), Ow.at(Tb.Table.get(S.Ue, k, ues), q, U32.is_eq(k, key)), Ow.get(k, key, q, ues)) : {Tb.Table.present(U32, S.Ue.pending(_)) == True{} : Bool}; Ow.at_pend(Tb.Table.get(S.Ue, k, ues), q, U32.is_eq(k, key), h))
+      (%Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.Ues.owe(key, q, ues)), Ow.at(Tb.Table.get(S.Ue, k, ues), q, U32.is_eq(k, key)), Ow.get(k, key, q, ues)) : {Ob.due((_)) == True{} : Bool}; Ow.at_held(Tb.Table.get(S.Ue, k, ues), q, U32.is_eq(k, key), h))
     case S.Both{+a, +b}:
       Ob.pend(k, b, PT.Tk.ues(a, ues), P.Bool.and_true_r(Ob.mono(a), Ob.mono(b), hm), Ob.pend(k, a, ues, P.Bool.and_true_l(Ob.mono(a), Ob.mono(b), hm), h))
     case S.Put{key, ue}:
-      Empty.absurd({Tb.Table.present(U32, S.Ue.pending(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Put{key, ue}, ues)))) == True{} : Bool}, P.Refute.bool(hm))
+      Empty.absurd({Ob.due((Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Put{key, ue}, ues)))) == True{} : Bool}, P.Refute.bool(hm))
     case S.Rephase{key, p}:
-      Empty.absurd({Tb.Table.present(U32, S.Ue.pending(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Rephase{key, p}, ues)))) == True{} : Bool}, P.Refute.bool(hm))
+      Empty.absurd({Ob.due((Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Rephase{key, p}, ues)))) == True{} : Bool}, P.Refute.bool(hm))
     case S.Del{key}:
-      Empty.absurd({Tb.Table.present(U32, S.Ue.pending(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Del{key}, ues)))) == True{} : Bool}, P.Refute.bool(hm))
+      Empty.absurd({Ob.due((Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Del{key}, ues)))) == True{} : Bool}, P.Refute.bool(hm))
     case S.Keep{}:
       h
     case S.PutSession{key, s}:
@@ -330,7 +345,7 @@ def Ob.pend(+k: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(tx) == True{
     case S.BumpSeq{n}:
       h
 
-def Ob.at_owe(+k: U32, +psi: U32, +key: U32, +q: U32, +ues: Tb.Table(S.Ue), +eh: {Bool.and(U32.is_eq(key, k), U32.is_eq(q, psi)) == True{} : Bool}, +h: {Tb.Table.present(U32, S.Ue.pending(Tb.Table.get(S.Ue, k, ues))) == True{} : Bool}) -> {S.Ue.owes(Tb.Table.get(S.Ue, k, S.Ues.owe(key, q, ues)), psi) == True{} : Bool}:
+def Ob.at_owe(+k: U32, +psi: U32, +key: U32, +q: U32, +ues: Tb.Table(S.Ue), +eh: {Bool.and(U32.is_eq(key, k), U32.is_eq(q, psi)) == True{} : Bool}, +h: {Ob.due(Tb.Table.get(S.Ue, k, ues)) == True{} : Bool}) -> {S.Ue.owes(Tb.Table.get(S.Ue, k, S.Ues.owe(key, q, ues)), psi) == True{} : Bool}:
   +ek = P.U32.eq_of_is_eq(key, k, P.Bool.and_true_l(U32.is_eq(key, k), U32.is_eq(q, psi), eh))
   +eq = P.U32.eq_of_is_eq(q, psi, P.Bool.and_true_r(U32.is_eq(key, k), U32.is_eq(q, psi), eh))
   %Equal.sym(U32, key, k, ek) : {S.Ue.owes(Tb.Table.get(S.Ue, k, S.Ues.owe(_, q, ues)), psi) == True{} : Bool}
@@ -345,7 +360,7 @@ def Ob.read_or(-R: Type, +a: Bool, +b: Bool, +h: {Bool.or(a, b) == True{} : Bool
     case False{}:
       r(h)
 
-def Ob.read(+k: U32, +psi: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(tx) == True{} : Bool}, +hh: {Ob.has(k, psi, tx) == True{} : Bool}, +h: {Tb.Table.present(U32, S.Ue.pending(Tb.Table.get(S.Ue, k, ues))) == True{} : Bool}) -> {S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(tx, ues)), psi) == True{} : Bool}:
+def Ob.read(+k: U32, +psi: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(tx) == True{} : Bool}, +hh: {Ob.has(k, psi, tx) == True{} : Bool}, +h: {Ob.due(Tb.Table.get(S.Ue, k, ues)) == True{} : Bool}) -> {S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(tx, ues)), psi) == True{} : Bool}:
   match tx:
     case S.Owe{+key, +q}:
       Ob.at_owe(k, psi, key, q, ues, hh, h)
@@ -376,12 +391,12 @@ def Ob.read(+k: U32, +psi: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(t
     case S.BumpSeq{n}:
       Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, ues), psi) == True{} : Bool}, P.Refute.bool(hh))
 
-# A context in N2 handover is pending.
-def Ob.pending(+st: S.State, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +leg: S.Leg, +owed: List<&2, U32>, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, leg, owed} : S.Phase}) -> {Tb.Table.present(U32, S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(st)))) == True{} : Bool}:
-  (%Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.State.ues(st)), Some{ue}, eg) : {Tb.Table.present(U32, S.Ue.pending(_)) == True{} : Bool}; (%Equal.sym(S.Phase, S.Ue.phase(ue), S.Handover{ctx, nh, source, leg, owed}, eph) : {Tb.Table.present(U32, S.Phase.pending(_)) == True{} : Bool}; {==}))
+# A context holding a NAS context with none in force is due its releases.
+def Ob.due_of(+st: S.State, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == None{} : Maybe<&2, Sec.Nas.Ctx>}, +en: {S.Phase.nas(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}) -> {Ob.due(Tb.Table.get(S.Ue, k, S.State.ues(st))) == True{} : Bool}:
+  (%Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.State.ues(st)), Some{ue}, eg) : {Ob.due(_) == True{} : Bool}; (%Equal.sym(Maybe<&2, Sec.Nas.Ctx>, S.Phase.ctx(S.Ue.phase(ue)), None{}, ec) : {Bool.and(Bool.not(Tb.Table.present(Sec.Nas.Ctx, _)), Tb.Table.present(Sec.Nas.Ctx, S.Phase.nas(S.Ue.phase(ue)))) == True{} : Bool}; (%Equal.sym(Maybe<&2, Sec.Nas.Ctx>, S.Phase.nas(S.Ue.phase(ue)), Some{ctx}, en) : {Bool.and(True{}, Tb.Table.present(Sec.Nas.Ctx, _)) == True{} : Bool}; {==})))
 
 # The step an outcome makes owes psi under k when the outcome does.
-def Ob.step(+st: S.State, +o: N.GOut(), +k: U32, +psi: U32, +hm: {Ob.mono(N.Out.tx(o)) == True{} : Bool}, +hh: {Ob.has(k, psi, N.Out.tx(o)) == True{} : Bool}, +h: {Tb.Table.present(U32, S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(st)))) == True{} : Bool}) -> {S.Ue.owes(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, o)))), psi) == True{} : Bool}:
+def Ob.step(+st: S.State, +o: N.GOut(), +k: U32, +psi: U32, +hm: {Ob.mono(N.Out.tx(o)) == True{} : Bool}, +hh: {Ob.has(k, psi, N.Out.tx(o)) == True{} : Bool}, +h: {Ob.due(Tb.Table.get(S.Ue, k, S.State.ues(st))) == True{} : Bool}) -> {S.Ue.owes(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, o)))), psi) == True{} : Bool}:
   (%Equal.sym(Tb.Table(S.Ue), S.State.ues(K.Kernel.state(N.Step.of(st, o))), PT.Tk.ues(N.Out.tx(o), S.State.ues(st)), PT.Tk.render(st, o)) : {S.Ue.owes(Tb.Table.get(S.Ue, k, _), psi) == True{} : Bool}; Ob.read(k, psi, N.Out.tx(o), S.State.ues(st), hm, hh, h))
 
 def Ob.sx(+tx: S.Tx, +e: {PW.Sx.only(tx) == True{} : Bool}) -> {Ob.mono(tx) == True{} : Bool}:
@@ -416,8 +431,8 @@ def Ob.sx(+tx: S.Tx, +e: {PW.Sx.only(tx) == True{} : Bool}) -> {Ob.mono(tx) == T
 def Ob.deletions(+vs: Tb.Table(S.Session), +seq: U32) -> {Ob.mono(N.Out.tx(Up.N4.deletions(vs, seq))) == True{} : Bool}:
   Ob.sx(N.Out.tx(Up.N4.deletions(vs, seq)), PW.Sx.deletions(vs, seq))
 
-# The drop of a session whose UE is in N2 handover owes its release.
-def Ob.drop(+st: S.State, +skey: U32, +s: S.Session, +seq: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +leg: S.Leg, +owed: List<&2, U32>, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, leg, owed} : S.Phase}) -> {S.Ue.owes(Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(N.Step.of(st, Gsm.Gsm.drop(st, skey, s, seq))))), S.Session.psi(s)) == True{} : Bool}:
+# The drop of a session whose UE holds no NAS context in force owes its release.
+def Ob.drop(+st: S.State, +skey: U32, +s: S.Session, +seq: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {S.Phase.ctx(S.Ue.phase(ue)) == None{} : Maybe<&2, Sec.Nas.Ctx>}, +en: {S.Phase.nas(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}) -> {S.Ue.owes(Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(K.Kernel.state(N.Step.of(st, Gsm.Gsm.drop(st, skey, s, seq))))), S.Session.psi(s)) == True{} : Bool}:
   +key = S.Session.ue(s)
   +psi = S.Session.psi(s)
   +a : N.GOut() = (S.Owe{key, psi}, [])
@@ -426,7 +441,7 @@ def Ob.drop(+st: S.State, +skey: U32, +s: S.Session, +seq: U32, +ue: S.Ue, +ctx:
   +ej = Equal.sym(S.Tx, N.Out.tx(o), S.Both{S.Owe{key, psi}, N.Out.tx(d)}, PW.Out.tx_join(a, d))
   +hm : {Ob.mono(N.Out.tx(o)) == True{} : Bool} = (%ej : {Ob.mono(_) == True{} : Bool}; P.Bool.and_intro(True{}, Ob.mono(N.Out.tx(d)), {==}, Ob.deletions([(skey, s)], seq)))
   +hh : {Ob.has(key, psi, N.Out.tx(o)) == True{} : Bool} = (%ej : {Ob.has(key, psi, _) == True{} : Bool}; P.Bool.or_l(Bool.and(U32.is_eq(key, key), U32.is_eq(psi, psi)), Ob.has(key, psi, N.Out.tx(d)), P.Bool.and_intro(U32.is_eq(key, key), U32.is_eq(psi, psi), P.U32.is_eq_refl(key), P.U32.is_eq_refl(psi))))
-  (%Equal.sym(N.GOut(), Gsm.Gsm.drop(st, skey, s, seq), o, Ob.drop_eq(st, skey, s, seq, ue, ctx, nh, source, leg, owed, eg, eph)) : {S.Ue.owes(Tb.Table.get(S.Ue, key, S.State.ues(K.Kernel.state(N.Step.of(st, _)))), psi) == True{} : Bool}; Ob.step(st, o, key, psi, hm, hh, Ob.pending(st, key, ue, ctx, nh, source, leg, owed, eg, eph)))
+  (%Equal.sym(N.GOut(), Gsm.Gsm.drop(st, skey, s, seq), o, Ob.drop_eq(st, skey, s, seq, ue, ctx, eg, ec, en)) : {S.Ue.owes(Tb.Table.get(S.Ue, key, S.State.ues(K.Kernel.state(N.Step.of(st, _)))), psi) == True{} : Bool}; Ob.step(st, o, key, psi, hm, hh, Ob.due_of(st, key, ue, ctx, eg, ec, en)))
 
 # Every item of a setup response, under whatever NAS context, changes
 # contexts only by releases owed.
@@ -580,17 +595,17 @@ def Oh.set_ups(+st: S.State, +key: U32, +ue: S.Ue, pre: G.PDUSessionResourceSetu
       +r = Gsm.Gsm.after((S.BumpSeq{1}, []), a)
       Oh.then_none(r, c2 => Gsm.Gsm.set_ups(st, key, ue, more, U32.add(seq, 1), c2), key, S.Session.psi(s), Oh.none_of(key, r, PF.Fs.ii_after(key, None{}, (S.BumpSeq{1}, []), a, {==}, PF.Fs.set_up_last_ii(key, ue, t2, seq, m2, Gsm.Gsm.named(p2, more), None{}))), Oh.set_ups(st, key, ue, pre2, psi, transfer, x, post, U32.add(seq, 1), skey, s, guard, pti, es, en, eh, et))
 
-# A setup response for a UE in N2 handover that gives up the session named in
+# A setup response for a UE with no NAS context in force that gives up the session named in
 # its last naming item, its tunnel not read, owes the session's release.
-def Ob.results(+st: S.State, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +leg: S.Leg, +owed: List<&2, U32>, +opre: G.PDUSessionResourceSetupListSURes(), +psi: U32, +transfer: B.Bytes(), +x: Maybe<&2, List<&2, Fr.Ie>>, +opost: G.PDUSessionResourceSetupListSURes(), +fails: G.PDUSessionResourceFailedToSetupListSURes(), +skey: U32, +s: S.Session, +guard: S.Guard, +pti: U32, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, leg, owed} : S.Phase}, +es: {S.Sessions.by_psi(k, psi, S.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}, +en: {Gsm.Gsm.named(psi, opost) == False{} : Bool}, +eh: {S.Session.phase(s) == S.Setting{guard, pti} : S.SPhase}, +et: {Gsm.Gsm.tunnel_of(G.PDUSessionResourceSetupResponseTransfer.read(Ap.Cur{0n, Ap.unpack(transfer)})) == None{} : Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>}) -> {S.Ue.owes(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gsm.Gsm.results(st, k, ue, List.append(&2, G.PDUSessionResourceSetupItemSURes, opre, G.PDUSessionResourceSetupItemSURes{psi, transfer, x} <> opost), fails))))), S.Session.psi(s)) == True{} : Bool}:
+def Ob.results(+st: S.State, +k: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +opre: G.PDUSessionResourceSetupListSURes(), +psi: U32, +transfer: B.Bytes(), +x: Maybe<&2, List<&2, Fr.Ie>>, +opost: G.PDUSessionResourceSetupListSURes(), +fails: G.PDUSessionResourceFailedToSetupListSURes(), +skey: U32, +s: S.Session, +guard: S.Guard, +pti: U32, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ecx: {S.Phase.ctx(S.Ue.phase(ue)) == None{} : Maybe<&2, Sec.Nas.Ctx>}, +enx: {S.Phase.nas(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}, +es: {S.Sessions.by_psi(k, psi, S.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}, +en: {Gsm.Gsm.named(psi, opost) == False{} : Bool}, +eh: {S.Session.phase(s) == S.Setting{guard, pti} : S.SPhase}, +et: {Gsm.Gsm.tunnel_of(G.PDUSessionResourceSetupResponseTransfer.read(Ap.Cur{0n, Ap.unpack(transfer)})) == None{} : Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>}) -> {S.Ue.owes(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gsm.Gsm.results(st, k, ue, List.append(&2, G.PDUSessionResourceSetupItemSURes, opre, G.PDUSessionResourceSetupItemSURes{psi, transfer, x} <> opost), fails))))), S.Session.psi(s)) == True{} : Bool}:
   +oks = List.append(&2, G.PDUSessionResourceSetupItemSURes, opre, G.PDUSessionResourceSetupItemSURes{psi, transfer, x} <> opost)
   +seq = S.State.pfcp_seq(st)
   +seq2 = U32.add(seq, U32.from_nat(List.length(&2, G.PDUSessionResourceSetupItemSURes, oks)))
   +o = Gsm.Gsm.Item.out(Gsm.Gsm.then(Gsm.Gsm.set_ups(st, k, ue, oks, seq, None{}), c2 => Gsm.Gsm.faileds(st, k, ue, fails, seq2, c2)))
-  +eo : {Gsm.Gsm.results(st, k, ue, oks, fails) == o : N.GOut()} = (%Equal.sym(S.Phase, S.Ue.phase(ue), S.Handover{ctx, nh, source, leg, owed}, eph) : {Gsm.Gsm.under_ctx(k, ue, c => Gsm.Gsm.then(Gsm.Gsm.set_ups(st, k, ue, oks, seq, c), c2 => Gsm.Gsm.faileds(st, k, ue, fails, seq2, c2)), S.Phase.ctx(_)) == o : N.GOut()}; {==})
+  +eo : {Gsm.Gsm.results(st, k, ue, oks, fails) == o : N.GOut()} = (%Equal.sym(Maybe<&2, Sec.Nas.Ctx>, S.Phase.ctx(S.Ue.phase(ue)), None{}, ecx) : {Gsm.Gsm.under_ctx(k, ue, c => Gsm.Gsm.then(Gsm.Gsm.set_ups(st, k, ue, oks, seq, c), c2 => Gsm.Gsm.faileds(st, k, ue, fails, seq2, c2)), _) == o : N.GOut()}; {==})
   +hm = PW.It.then(o2 => {Ob.mono(N.Out.tx(o2)) == True{} : Bool}, Om.join(), Gsm.Gsm.set_ups(st, k, ue, oks, seq, None{}), c2 => Gsm.Gsm.faileds(st, k, ue, fails, seq2, c2), Om.set_ups(st, k, ue, oks, seq, None{}), +c2 => Om.faileds(st, k, ue, fails, seq2, c2))
   +hh = Oh.then_l(Gsm.Gsm.set_ups(st, k, ue, oks, seq, None{}), c2 => Gsm.Gsm.faileds(st, k, ue, fails, seq2, c2), k, S.Session.psi(s), Oh.set_ups(st, k, ue, opre, psi, transfer, x, opost, seq, skey, s, guard, pti, es, en, eh, et))
-  (%Equal.sym(N.GOut(), Gsm.Gsm.results(st, k, ue, oks, fails), o, eo) : {S.Ue.owes(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, _)))), S.Session.psi(s)) == True{} : Bool}; Ob.step(st, o, k, S.Session.psi(s), hm, hh, Ob.pending(st, k, ue, ctx, nh, source, leg, owed, eg, eph)))
+  (%Equal.sym(N.GOut(), Gsm.Gsm.results(st, k, ue, oks, fails), o, eo) : {S.Ue.owes(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, _)))), S.Session.psi(s)) == True{} : Bool}; Ob.step(st, o, k, S.Session.psi(s), hm, hh, Ob.due_of(st, k, ue, ctx, eg, ecx, enx)))
 
 # A step that is an outcome's step.
 def Ob.by(+r: N.Step(), +st: S.State, +o: N.GOut(), +k: U32, +psi: U32, +eq: {r == N.Step.of(st, o) : N.Step()}, +h: {S.Ue.owes(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, o)))), psi) == True{} : Bool}) -> {S.Ue.owes(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(r))), psi) == True{} : Bool}:
