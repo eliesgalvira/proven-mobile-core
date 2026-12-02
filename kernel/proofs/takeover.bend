@@ -173,6 +173,8 @@ def Owe.blind(f: S.Phase -> Bool, +psi: U32, h: @c:Sec.Nas.Ctx -> @n:S.Nh -> @s:
       {==}
     case S.Switching{guard, ctx, nh, released}:
       {==}
+    case S.Renewing{guard, ctx, nh, step}:
+      {==}
     case S.Releasing{guard}:
       {==}
 
@@ -1389,6 +1391,8 @@ def W.phase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +mt: Mm.Mm.
           Tk.kept_get(k, u, S.State.ues(st), eu)
         case S.Handover{old, nh, source, leg, owed}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
+        case S.Renewing{guard, old, nh, step}:
+          Tk.kept_get(k, u, S.State.ues(st), eu)
         case S.Releasing{guard}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
     case Mm.AuthenticationReject{}:
@@ -1411,6 +1415,8 @@ def W.phase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +mt: Mm.Mm.
           Tk.kept_get(k, u, S.State.ues(st), eu)
         case S.Handover{old, nh, source, leg, owed}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
+        case S.Renewing{guard, old, nh, step}:
+          Tk.kept_get(k, u, S.State.ues(st), eu)
         case S.Releasing{guard}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
     case Mm.IdentityRequest{}:
@@ -1432,6 +1438,8 @@ def W.phase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +mt: Mm.Mm.
         case S.Switching{guard, old, nh, released}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
         case S.Handover{old, nh, source, leg, owed}:
+          Tk.kept_get(k, u, S.State.ues(st), eu)
+        case S.Renewing{guard, old, nh, step}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
         case S.Releasing{guard}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
@@ -1508,6 +1516,125 @@ def W.dereg_answer(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +switc
 def W.deregister(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +kind: U32, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.deregister(st, key, ue, ctx, kind)):
   W.dereg_answer(st, key, ue, ctx, Bool.not(U32.is_eq(U32.and(kind, 8), 0)), k, u, eu, h2)
 
+# Renewing the NAS keys
+# ---------------------
+
+def Tk.row_ngksi(+key: U32, +ue: S.Ue, +x: U32, +k: U32, +u: S.Ue, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> {S.Row.conflicts(key, S.Ue.with_ngksi(ue, x), k, u) == False{} : Bool}:
+  match ue:
+    case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
+      h2
+
+def W.renewed_if(+st: S.State, +key: U32, +ue: S.Ue, +nas: B.Bytes(), +av: Au.Av, +nh: S.Nh, +c: Sec.Nas.Ctx, +acts: List<&2, N.Act>, +room: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.renewed_if(st, key, ue, nas, av, nh, c, acts, room)):
+  match room:
+    case True{}:
+      +ph : S.Phase = S.Renewing{S.Guard{0}, c, nh, S.Challenge{av}}
+      +ue2 = S.Ue.with_dl(ue, ph, nas)
+      Tk.ok_also(k, u, S.State.ues(st), Gmm.Gmm.place(st, key, ue2), List.append(&2, N.Act, acts, [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]), Tk.place(k, u, st, key, ue2, eu, Tk.k1(k, key, ue, u, h2), Tk.h_dl(ue, ph, nas, u, Tk.k2(k, key, ue, u, h2))))
+    case False{}:
+      Tk.ok_prepend_all(k, u, S.State.ues(st), acts, Gmm.Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified())), W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2))
+
+def W.renewed(+st: S.State, +key: U32, +ue: S.Ue, +nas: B.Bytes(), +av: Au.Av, +nh: S.Nh, +r: N.Told(), +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.renewed(st, key, ue, nas, av, nh, r)):
+  match r:
+    case (+c, +acts):
+      W.renewed_if(st, key, ue, nas, av, nh, c, acts, N.Out.room(c), k, u, eu, h2)
+
+def W.rechallenge(+st: S.State, +key: U32, +ue: S.Ue, +sub: Au.Subscriber, +snn: B.Bytes(), +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.rechallenge(st, key, ue, sub, snn, entropy, ctx, nh)):
+  +sub2 = Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub)))
+  +av = Au.Av.make(sub2, snn, List.take(&2, U32, entropy, 16n))
+  +ue1 = S.Ue.with_ngksi(ue, U32.xor(S.Ue.ngksi(ue), 1))
+  +nas = Gmm.Gmm.auth_request(S.Ue.ngksi(ue1), av)
+  +r = N.Out.seal(ctx, Sec.Ciphered{}, nas, m => Gmm.Gmm.dl(key, ue1, m))
+  Tk.ok_join(k, u, S.State.ues(st), Gmm.Gmm.renewed(st, key, ue1, nas, av, nh, r), (S.Subs{Au.Subscribers.update(sub2, S.State.subs(st))}, []), W.renewed(st, key, ue1, nas, av, nh, r, k, u, eu, Tk.row_ngksi(key, ue, U32.xor(S.Ue.ngksi(ue), 1), k, u, h2)))
+
+def W.renew_sub(+st: S.State, +key: U32, +ue: S.Ue, +snn: B.Bytes(), +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +m: Maybe<&2, Au.Subscriber>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.renew_sub(st, key, ue, snn, entropy, ctx, nh, m)):
+  match m:
+    case None{}:
+      W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
+    case Some{+sub}:
+      W.rechallenge(st, key, ue, sub, snn, entropy, ctx, nh, k, u, eu, h2)
+
+def W.renew(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +cfg: Maybe<&2, S.Cfg>, +supi: Maybe<&2, B.Digits()>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.renew(st, key, ue, entropy, ctx, nh, cfg, supi)):
+  match cfg supi:
+    case Some{+c} Some{+s}:
+      W.renew_sub(st, key, ue, Au.Ausf.snn(S.Cfg.plmn(c)), entropy, ctx, nh, Au.Subscribers.find(s, S.State.subs(st)), k, u, eu, h2)
+    case Some{c} None{}:
+      W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
+    case None{} Some{s}:
+      W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
+    case None{} None{}:
+      W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
+
+def W.ul_if(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +fields: List<&2, I.Field>, +opts: List<&2, I.Ie>, +due: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.ul_if(st, key, ue, entropy, ctx, nh, fields, opts, due)):
+  match due:
+    case False{}:
+      Tk.ok_sp(k, u, S.State.ues(st), Gsm.Gsm.ul_transport(st, key, ue, ctx, fields, opts, entropy), eu, Ws.ul_transport(st, key, ue, ctx, fields, opts, entropy, k, u, h1))
+    case True{}:
+      W.renew(st, key, ue, entropy, ctx, nh, S.State.config(st), S.Ue.supi(ue), k, u, eu, h2)
+
+def W.ul(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +fields: List<&2, I.Field>, +opts: List<&2, I.Ie>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.ul(st, key, ue, entropy, ctx, nh, fields, opts)):
+  W.ul_if(st, key, ue, entropy, ctx, nh, fields, opts, Sec.Nas.Ctx.due(ctx), k, u, eu, h1, h2)
+
+def W.rekey_told(+st: S.State, +key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, +nh: S.Nh, +smc: B.Bytes(), +r: N.Told(), +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.rekey_told(st, key, ue, old, nh, smc, r)):
+  match r:
+    case (+c, +acts):
+      +ph : S.Phase = S.Renewing{S.Guard{0}, c, nh, S.Rekey{old}}
+      +ue2 = S.Ue.with_dl(ue, ph, smc)
+      Tk.ok_also(k, u, S.State.ues(st), Gmm.Gmm.place(st, key, ue2), List.append(&2, N.Act, acts, [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]), Tk.place(k, u, st, key, ue2, eu, Tk.k1(k, key, ue, u, h2), Tk.h_dl(ue, ph, smc, u, Tk.k2(k, key, ue, u, h2))))
+
+def W.rekey_if(+st: S.State, +key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, +nh: S.Nh, +ea: Sec.Nas.Ea, +ia: Sec.Nas.Ia, +new: Sec.Nas.Ctx, +same: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.rekey_if(st, key, ue, old, nh, ea, ia, new, same)):
+  match same:
+    case True{}:
+      W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
+    case False{}:
+      +smc = Gmm.Gmm.security_mode_command(Gmm.Gmm.alg(ea, ia), S.Ue.ngksi(ue), N.Ue.caps(ue))
+      W.rekey_told(st, key, ue, old, nh, smc, N.Out.seal(new, Sec.IntegrityNew{}, smc, m => Gmm.Gmm.dl(key, ue, m)), k, u, eu, h2)
+
+def W.rekey(+st: S.State, +key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, +nh: S.Nh, +k_amf: B.Bytes(), +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.rekey(st, key, ue, old, nh, k_amf)):
+  +keys = Sec.Nas.Ctx.keys(old)
+  +ea = Sec.Nas.Keys.ea(keys)
+  +ia = Sec.Nas.Keys.ia(keys)
+  +new = Gmm.Gmm.nas_ctx(k_amf, ea, ia)
+  W.rekey_if(st, key, ue, old, nh, ea, ia, new, Sec.Nas.Keys.same(keys, Sec.Nas.Ctx.keys(new)), k, u, eu, h2)
+
+def W.renew_keys(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +av: Au.Av, +cfg: Maybe<&2, S.Cfg>, +supi: Maybe<&2, B.Digits()>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.renew_keys(st, key, ue, ctx, nh, av, cfg, supi)):
+  match cfg supi:
+    case Some{+c} Some{+s}:
+      W.rekey(st, key, ue, ctx, nh, Au.Ausf.k_amf(av, Au.Ausf.snn(S.Cfg.plmn(c)), s), k, u, eu, h2)
+    case Some{c} None{}:
+      W.auth_reject(st, key, ue, k, u, eu, h2)
+    case None{} Some{s}:
+      W.auth_reject(st, key, ue, k, u, eu, h2)
+    case None{} None{}:
+      W.auth_reject(st, key, ue, k, u, eu, h2)
+
+def W.renew_verified(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +av: Au.Av, +ok: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.renew_verified(st, key, ue, ctx, nh, av, ok)):
+  match ok:
+    case True{}:
+      W.renew_keys(st, key, ue, ctx, nh, av, S.State.config(st), S.Ue.supi(ue), k, u, eu, h2)
+    case False{}:
+      W.auth_reject(st, key, ue, k, u, eu, h2)
+
+def W.renew_response(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +av: Au.Av, +res: Maybe<&2, B.Bytes()>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.renew_response(st, key, ue, ctx, nh, av, res)):
+  match res:
+    case None{}:
+      W.auth_reject(st, key, ue, k, u, eu, h2)
+    case Some{+r}:
+      W.renew_verified(st, key, ue, ctx, nh, av, Au.Ausf.verify(av, r), k, u, eu, h2)
+
+def W.renew_answer(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +step: S.Renewal, +res: Maybe<&2, B.Bytes()>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.renew_answer(st, key, ue, ctx, nh, step, res)):
+  match step:
+    case S.Challenge{+av}:
+      W.renew_response(st, key, ue, ctx, nh, av, res, k, u, eu, h2)
+    case S.Rekey{old}:
+      W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+
+def W.rekeyed(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +step: S.Renewal, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.rekeyed(key, ue, ctx, nh, step)):
+  match step:
+    case S.Challenge{av}:
+      W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+    case S.Rekey{old}:
+      Tk.ok_sp(k, u, S.State.ues(st), (S.Rephase{key, S.Registered{ctx, nh, None{}}}, [N.TimerCancel{key}, N.Note{F.Info{}, "5GMM: NAS keys renewed"}]), eu, Tk.sp_rephase(k, u, key, S.Registered{ctx, nh, None{}}, h1))
+
 def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Sec.Nas.Count, +ctx: Sec.Nas.Ctx, +mt: Mm.Mm.Type, +fields: List<&2, I.Field>, +opts: List<&2, I.Ie>, +p: S.Phase, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.sphase(st, key, ue, entropy, count, ctx, mt, fields, opts, p)):
   match mt:
     case Mm.RegistrationRequest{}:
@@ -1532,6 +1659,8 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Handover{old, nh, source, leg, owed}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Renewing{guard, old, nh, step}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Releasing{guard}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
     case Mm.RegistrationReject{}:
@@ -1554,6 +1683,8 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Handover{old, nh, source, leg, owed}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Renewing{guard, old, nh, step}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Releasing{guard}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
     case Mm.DeregistrationAcceptUe{}:
@@ -1563,11 +1694,51 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
     case Mm.AuthenticationRequest{}:
       W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
     case Mm.AuthenticationResponse{}:
-      W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+      match p:
+        case S.Created{}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Identifying{guard}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Authenticating{guard, av, resynced, supi}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.SecurityMode{guard, old, k_amf}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.ContextSetup{guard, old, nh, response, complete}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Registered{old, nh, released}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Switching{guard, old, nh, released}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Handover{old, nh, source, leg, owed}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Renewing{+guard, +old, +nh, +step}:
+          W.renew_answer(st, key, ue, ctx, nh, step, I.Opts.find(I.Iei.authentication_response_parameter(), opts), k, u, eu, h1, h2)
+        case S.Releasing{guard}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
     case Mm.AuthenticationReject{}:
       W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
     case Mm.AuthenticationFailure{}:
-      W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+      match p:
+        case S.Created{}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Identifying{guard}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Authenticating{guard, av, resynced, supi}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.SecurityMode{guard, old, k_amf}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.ContextSetup{guard, old, nh, response, complete}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Registered{old, nh, released}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Switching{guard, old, nh, released}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Handover{old, nh, source, leg, owed}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Renewing{+guard, +old, +nh, +step}:
+          W.auth_reject(st, key, ue, k, u, eu, h2)
+        case S.Releasing{guard}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
     case Mm.IdentityRequest{}:
       W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
     case Mm.IdentityResponse{}:
@@ -1592,6 +1763,8 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Handover{old, nh, source, leg, owed}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Renewing{guard, +old, +nh, +step}:
+          W.rekeyed(st, key, ue, ctx, nh, step, k, u, eu, h1)
         case S.Releasing{guard}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
     case Mm.SecurityModeReject{}:
@@ -1612,6 +1785,8 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Handover{old, nh, source, leg, owed}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Renewing{guard, old, nh, step}:
+          W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
         case S.Releasing{guard}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
     case Mm.Status{}:
@@ -1628,11 +1803,13 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.ContextSetup{guard, old, nh, response, complete}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
-        case S.Registered{old, nh, released}:
-          Tk.ok_sp(k, u, S.State.ues(st), Gsm.Gsm.ul_transport(st, key, ue, ctx, fields, opts, entropy), eu, Ws.ul_transport(st, key, ue, ctx, fields, opts, entropy, k, u, h1))
+        case S.Registered{old, +nh, released}:
+          W.ul(st, key, ue, entropy, ctx, nh, fields, opts, k, u, eu, h1, h2)
         case S.Switching{guard, old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Handover{old, nh, source, leg, owed}:
+          W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
+        case S.Renewing{guard, old, nh, step}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Releasing{guard}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
@@ -1713,6 +1890,8 @@ def W.setup_phase(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +k: U32, +u: 
     case S.Switching{guard, old, nh, released}:
       Tk.kept_get(k, u, S.State.ues(st), eu)
     case S.Handover{old, nh, source, leg, owed}:
+      Tk.kept_get(k, u, S.State.ues(st), eu)
+    case S.Renewing{guard, old, nh, step}:
       Tk.kept_get(k, u, S.State.ues(st), eu)
     case S.Releasing{guard}:
       Tk.kept_get(k, u, S.State.ues(st), eu)
@@ -2133,6 +2312,8 @@ def Tk.sp_row(+assoc: U32, +k1: U32, +u1: S.Ue, +p: S.Phase, +k: U32, +w: S.Ue, 
       {==}
     case S.Switching{guard, ctx, nh, released}:
       {==}
+    case S.Renewing{guard, ctx, nh, step}:
+      {==}
     case S.Releasing{guard}:
       {==}
 
@@ -2211,6 +2392,8 @@ def Tk.row_self(+assoc: U32, +k: U32, +u: S.Ue, +p: S.Phase, +x: Tb.Table(S.Ue),
     case S.ContextSetup{guard, ctx, nh, response, complete}:
       Inl{eg}
     case S.Switching{guard, ctx, nh, released}:
+      Inl{eg}
+    case S.Renewing{guard, ctx, nh, step}:
       Inl{eg}
     case S.Releasing{guard}:
       Inl{eg}

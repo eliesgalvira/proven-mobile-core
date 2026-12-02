@@ -105,6 +105,12 @@ def Lv.retried(+st: S.State, +k: U32, +u: S.Ue, +g: S.Guard, +et: {Tb.Table.get(
         case S.Handover{ctx, nh, source, leg, owed}:
           eq = Equal.sym(S.Guard, S.Guard{0}, g, P.Some.inj(S.Guard, S.Guard{0}, g, eg))
           Empty.absurd({Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Handover{ctx, nh, source, leg, owed}, last_dl}, S.Handover{ctx, nh, source, leg, owed}))))) == Some{S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Releasing{S.Guard{0}}, last_dl}} : Maybe<&2, S.Ue>}, P.Refute.true_false((%eq : {U32.is_lt(S.Guard.retries(_), Gmm.Gmm.max_retries()) == False{} : Bool}; er)))
+        case S.Renewing{+guard, ctx, nh, step}:
+          eq = Equal.sym(S.Guard, guard, g, P.Some.inj(S.Guard, guard, g, eg))
+          ser = Equal.sym(Bool, U32.is_lt(S.Guard.retries(g), Gmm.Gmm.max_retries()), False{}, er)
+          %eq : {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.retry_if(st, k, S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Renewing{_, ctx, nh, step}, last_dl}, _, S.Renewing{_, ctx, nh, step}, U32.is_lt(S.Guard.retries(_), Gmm.Gmm.max_retries())))))) == Some{S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Releasing{S.Guard{0}}, last_dl}} : Maybe<&2, S.Ue>}
+          %ser : {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.retry_if(st, k, S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Renewing{g, ctx, nh, step}, last_dl}, g, S.Renewing{g, ctx, nh, step}, _))))) == Some{S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Releasing{S.Guard{0}}, last_dl}} : Maybe<&2, S.Ue>}
+          Lv.release_get(st, k, S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Renewing{g, ctx, nh, step}, last_dl}, N.Ngap.nas_cause(G.CauseNas.unspecified()))
         case S.Releasing{+guard}:
           eq = Equal.sym(S.Guard, guard, g, P.Some.inj(S.Guard, guard, g, eg))
           Empty.absurd({Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Releasing{guard}, last_dl}, S.Releasing{guard}))))) == Some{S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, S.Releasing{S.Guard{0}}, last_dl}} : Maybe<&2, S.Ue>}, np((%eq : {S.Releasing{_} == S.Releasing{g} : S.Phase}; {==})))
@@ -819,6 +825,8 @@ def Lv.leg_drop_stops(+tx: S.Tx, +key: U32, +p: S.Phase, +cause: G.Cause) -> {Lv
       {==}
     case S.Switching{guard, ctx, nh, released}:
       {==}
+    case S.Renewing{guard, ctx, nh, step}:
+      {==}
     case S.Releasing{guard}:
       {==}
 
@@ -861,6 +869,8 @@ def Lv.idle_owned(+p: S.Phase, +a: U32, +e: {S.Phase.idle(p) == True{} : Bool}) 
     case S.Registered{ctx, nh, released}:
       {==}
     case S.Switching{guard, ctx, nh, released}:
+      {==}
+    case S.Renewing{guard, ctx, nh, step}:
       {==}
     case S.Releasing{guard}:
       {==}
@@ -1481,6 +1491,8 @@ def Lv.g_ctx(+q: S.Phase, +c: Sec.Nas.Ctx, +e: {Tb.Table.present(Sec.Nas.Ctx, S.
       {==}
     case S.Handover{ctx, nh, source, leg, owed}:
       Empty.absurd({Bool.and(S.Phase.guarded(S.Phase.with_ctx(S.Handover{ctx, nh, source, leg, owed}, c)), S.Phase.idle(S.Phase.with_ctx(S.Handover{ctx, nh, source, leg, owed}, c))) == True{} : Bool}, P.Refute.bool(e))
+    case S.Renewing{guard, ctx, nh, step}:
+      {==}
     case S.Releasing{guard}:
       Empty.absurd({Bool.and(S.Phase.guarded(S.Phase.with_ctx(S.Releasing{guard}, c)), S.Phase.idle(S.Phase.with_ctx(S.Releasing{guard}, c))) == True{} : Bool}, P.Refute.bool(e))
 
@@ -2156,6 +2168,8 @@ def Lw.ho_leg_drop(+st: S.State, +key: U32, +p: S.Phase, +cause: G.Cause, +ek: {
       {==}
     case S.Switching{guard, ctx, nh, released}:
       {==}
+    case S.Renewing{guard, ctx, nh, step}:
+      {==}
     case S.Releasing{guard}:
       {==}
 
@@ -2265,12 +2279,17 @@ def Lv.put_ok(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +ep: {S.Ue.phase(
 def Lv.mute_dels(+rows: Tb.Table(S.Session), +seq: U32, +b: N.GOut()) -> {Bool.or(PF.Fs.mute(N.Out.tx(Up.N4.deletions(rows, seq)), N.Out.acts(Up.N4.deletions(rows, seq))), PF.Fs.mute(N.Out.tx(b), N.Out.acts(b))) == True{} : Bool}:
   P.Bool.or_l(PF.Fs.mute(N.Out.tx(Up.N4.deletions(rows, seq)), N.Out.acts(Up.N4.deletions(rows, seq))), PF.Fs.mute(N.Out.tx(b), N.Out.acts(b)), PF.Fs.deletions_mute(rows, seq))
 
-def Lw.place0(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +ep: {S.Ue.phase(ue) == p : S.Phase}, +eg: {S.Phase.guarded(p) == True{} : Bool}, +ei: {S.Phase.idle(p) == True{} : Bool}, +en: {S.Phase.nh(p) == None{} : Maybe<&2, S.Nh>}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}) -> {Lv.okf0(st, Gmm.Gmm.place(st, key, ue)) == True{} : Bool}:
+# A context put: its phase guarded, idle and chained (Lv.chain_put), the
+# first pair it seeds, if any, said by hs.
+def Lw.place_held(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +ep: {S.Ue.phase(ue) == p : S.Phase}, +eg: {S.Phase.guarded(p) == True{} : Bool}, +ei: {S.Phase.idle(p) == True{} : Bool}, +ec: {Lv.chain_put(st, key, S.Phase.nh(p)) == True{} : Bool}, hs: @acts:List<&2, N.Act> -> {Lv.seeds(st, S.Put{key, ue}, acts) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}) -> {Lv.okf0(st, Gmm.Gmm.place(st, key, ue)) == True{} : Bool}:
   +vs = S.Ues.evicted(key, ue, S.State.ues(st))
   +gone = Gmm.Gmm.sessions(S.Ues.evicted(key, ue, S.State.ues(st)), S.State.sessions(st))
   +ev = Gmm.Gmm.evict(vs)
   +d = Up.N4.deletions(gone, S.State.pfcp_seq(st))
-  Lv.join0(st, d, (S.Put{key, ue}, ev), Lv.okf_core(st, d, Lv.dels(st, gone, S.State.pfcp_seq(st), Lv.srows_held(vs, S.State.sessions(st)), Lv.krows_held(st, vs))), Lv.leaf0(st, S.Put{key, ue}, ev, Lw.evict(st, vs, Lv.keys_sift(S.Victims{key, ue}, S.State.ues(st))), Lv.put_ok(st, key, ue, p, ep, ek, eg, ei, Lv.chain_none(st, key, p, en), ehome), Lv.evict_stops(S.Put{key, ue}, vs), Lv.seed_none(st, key, ue, p, ep, en, ev)))
+  Lv.join0(st, d, (S.Put{key, ue}, ev), Lv.okf_core(st, d, Lv.dels(st, gone, S.State.pfcp_seq(st), Lv.srows_held(vs, S.State.sessions(st)), Lv.krows_held(st, vs))), Lv.leaf0(st, S.Put{key, ue}, ev, Lw.evict(st, vs, Lv.keys_sift(S.Victims{key, ue}, S.State.ues(st))), Lv.put_ok(st, key, ue, p, ep, ek, eg, ei, ec, ehome), Lv.evict_stops(S.Put{key, ue}, vs), hs(ev)))
+
+def Lw.place0(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +ep: {S.Ue.phase(ue) == p : S.Phase}, +eg: {S.Phase.guarded(p) == True{} : Bool}, +ei: {S.Phase.idle(p) == True{} : Bool}, +en: {S.Phase.nh(p) == None{} : Maybe<&2, S.Nh>}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}) -> {Lv.okf0(st, Gmm.Gmm.place(st, key, ue)) == True{} : Bool}:
+  Lw.place_held(st, key, ue, p, ep, eg, ei, Lv.chain_none(st, key, p, en), +acts => Lv.seed_none(st, key, ue, p, ep, en, acts), ek, ehome)
 
 # A context put with no NAS context.
 def Lw.place(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +ep: {S.Ue.phase(ue) == p : S.Phase}, +eg: {S.Phase.guarded(p) == True{} : Bool}, +ei: {S.Phase.idle(p) == True{} : Bool}, +en: {S.Phase.nh(p) == None{} : Maybe<&2, S.Nh>}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +enas: {S.Phase.nas(p) == None{} : Maybe<&2, Sec.Nas.Ctx>}) -> {Lv.okf(st, Gmm.Gmm.place(st, key, ue)) == True{} : Bool}:
@@ -2279,7 +2298,7 @@ def Lw.place(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +ep: {S.Ue.phase(u
   +ev = Gmm.Gmm.evict(vs)
   +d = Up.N4.deletions(gone, S.State.pfcp_seq(st))
   +ec : {S.Phase.nas(S.Ue.phase(ue)) == None{} : Maybe<&2, Sec.Nas.Ctx>} = (%Equal.sym(S.Phase, S.Ue.phase(ue), p, ep) : {S.Phase.nas(_) == None{} : Maybe<&2, Sec.Nas.Ctx>}; enas)
-  +hn = P.Bool.and_intro(PF.Fs.write(st, key, S.Phase.nas(S.Ue.phase(ue)), ev), PF.Fs.sends(S.Put{key, ue}, ev), PF.Fs.write_none(st, key, S.Phase.nas(S.Ue.phase(ue)), ev, ec, PF.Fs.amute_nas(key, ev, PF.Fs.evict_mute(vs))), PF.Fs.amute_sends(S.Put{key, ue}, ev, PF.Fs.evict_mute(vs)))
+  +hn = P.Bool.and_intro(PF.Fs.wrote(st, key, S.Ue.phase(ue), ev), PF.Fs.sends(S.Put{key, ue}, ev), PF.Fs.wrote_of(st, key, S.Ue.phase(ue), ev, PF.Fs.write_none(st, key, S.Phase.nas(S.Ue.phase(ue)), ev, ec, PF.Fs.amute_nas(key, ev, PF.Fs.evict_mute(vs)))), PF.Fs.amute_sends(S.Put{key, ue}, ev, PF.Fs.evict_mute(vs)))
   +hq = P.Bool.or_l(PF.Fs.mute(N.Out.tx(d), N.Out.acts(d)), PF.Fs.mute(S.Put{key, ue}, ev), PF.Fs.deletions_mute(gone, S.State.pfcp_seq(st)))
   +hd = Lv.does_fs(st, N.Out.tx(d), N.Out.acts(d), Lv.free(st, N.Out.tx(d)), Lv.dels(st, gone, S.State.pfcp_seq(st), Lv.srows_held(vs, S.State.sessions(st)), Lv.krows_held(st, vs)))
   +o = Gmm.Gmm.place(st, key, ue)
@@ -2311,6 +2330,8 @@ def Lv.chains_ctx(+q: S.Phase, +c: Sec.Nas.Ctx) -> {Lv.chains(S.Phase.nh(S.Phase
       {==}
     case S.SecurityMode{guard, ctx, k_amf}:
       {==}
+    case S.Renewing{guard, ctx, +nh, step}:
+      Lv.chains_same(nh)
     case S.Releasing{guard}:
       {==}
 
@@ -2371,7 +2392,7 @@ def Lw.out_verified(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +why:
       +c : Sec.Nas.Ctx = Sec.Ctx{k, d, ul}
       +q = S.Phase.with_ctx(S.Ue.phase(ue), c)
       +hk = PF.Fs.kept_holds(st, key, q, k, d, ul, PF.Fs.nas_with(S.Ue.phase(ue), c, ec), ev)
-      Lv.does_of(st, S.Rephase{key, q}, [N.Note{F.Warn{}, why}], Lv.homed(st, S.Rephase{key, q}, S.State.ues(st)), Lv.free_homed(st, S.Rephase{key, q}, S.State.ues(st), Lv.free_ctx(st, key, ue, c, eg, ec)), P.Bool.and_intro(N.Fresh.holds(PF.Fs.ctx(st, key), S.Phase.nas(q), []), True{}, hk, {==}))
+      Lv.does_of(st, S.Rephase{key, q}, [N.Note{F.Warn{}, why}], Lv.homed(st, S.Rephase{key, q}, S.State.ues(st)), Lv.free_homed(st, S.Rephase{key, q}, S.State.ues(st), Lv.free_ctx(st, key, ue, c, eg, ec)), P.Bool.and_intro(PF.Fs.wrote(st, key, q, [N.Note{F.Warn{}, why}]), True{}, PF.Fs.wrote_of(st, key, q, [N.Note{F.Warn{}, why}], hk), {==}))
 
 def Lw.join(+st: S.State) -> PW.It.Join(o => {Lv.okf0(st, o) == True{} : Bool}):
   +a => +b => ha => hb => Lv.join0(st, a, b, ha, hb)
@@ -2595,7 +2616,7 @@ def Lw.create(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +cfg: S.Cfg
   +hpl = Lv.ojoin(st, d, (S.PutSession{seid, s}, []), rep, hdo, P.Bool.and_intro(True{}, Lv.homed(st, S.PutSession{seid, s}, PT.Tk.ues(N.Out.tx(d), rep)), {==}, (%eu : {Lv.homed(st, S.PutSession{seid, s}, _) == True{} : Bool}; hp)), {==}, Lv.mute_dels(vs, U32.add(seq, 1), (S.PutSession{seid, s}, [])))
   +ha = P.Bool.and_intro(Lv.acts(st, [x, y]), Lv.homed(st, S.Both{S.Rephase{key, ph}, S.BumpSeq{1}}, S.State.ues(st)), Lv.cons(st, x, [y], ek, Lv.cons(st, y, [], Lv.s_start(st, Some{key}, seid, ek, Lv.kept_miss(st, seid, Tb.Table.get(S.Session, seid, S.State.sessions(st)), {==}, fk)), {==})), hg)
   +hk = PF.Fs.kept_any(st, key, ph, ctx, PF.Fs.nas_with(S.Ue.phase(ue), ctx, ec), ev)
-  +hn = P.Bool.and_intro(Bool.and(N.Fresh.holds(PF.Fs.ctx(st, key), S.Phase.nas(ph), []), True{}), True{}, P.Bool.and_intro(N.Fresh.holds(PF.Fs.ctx(st, key), S.Phase.nas(ph), []), True{}, hk, {==}), {==})
+  +hn = P.Bool.and_intro(Bool.and(PF.Fs.wrote(st, key, ph, [x, y]), True{}), True{}, P.Bool.and_intro(PF.Fs.wrote(st, key, ph, [x, y]), True{}, PF.Fs.wrote_of(st, key, ph, [x, y], hk), {==}), {==})
   +t1 : S.Tx = S.Both{S.Rephase{key, ph}, S.BumpSeq{1}}
   Lv.ojoin(st, (S.Both{S.Rephase{key, ph}, S.BumpSeq{1}}, [x, y]), Gsm.Gsm.place(st, seid, s, U32.add(seq, 1)), S.State.ues(st), Lv.does_of(st, t1, [x, y], Lv.homed(st, t1, S.State.ues(st)), P.Bool.and_intro(True{}, Bool.and(Lv.acts(st, [x, y]), Lv.homed(st, t1, S.State.ues(st))), {==}, ha), hn), hpl, Lv.calm_join(d, (S.PutSession{seid, s}, []), Lv.calm_sx(N.Out.tx(d), PW.Sx.deletions(vs, U32.add(seq, 1))), {==}), P.Bool.or_r(PF.Fs.mute(t1, [x, y]), PF.Fs.mute(N.Out.tx(Gsm.Gsm.place(st, seid, s, U32.add(seq, 1))), N.Out.acts(Gsm.Gsm.place(st, seid, s, U32.add(seq, 1)))), PF.Fs.join_mute(d, (S.PutSession{seid, s}, []), PF.Fs.deletions_mute(vs, U32.add(seq, 1)), {==})))
 
@@ -3045,7 +3066,7 @@ def Lw.secure(+st: S.State, +key: U32, +ue: S.Ue, +supi: B.Digits(), +k_amf: B.B
   +gone = Gmm.Gmm.sessions(vs, S.State.sessions(st))
   +h0 = Lv.also0(st, Gmm.Gmm.place(st, key, ue2), [x, y], Lw.place0(st, key, ue2, q, ep2, {==}, {==}, {==}, ek, Lv.home_dl(st, S.Ue.with_supi(ue, supi), q, smc, Lv.home_supi(st, ue, supi, ehome))), Lv.cons(st, x, [y], Lv.held_live(st, key, ek), Lv.cons(st, y, [], Lv.ue_start(st, key, N.Ue.guard_ms(), ek), {==})), {==})
   +hw : {N.Fresh.holds(PF.Fs.ctx(st, key), S.Phase.nas(S.Ue.phase(ue2)), [m]) == True{} : Bool} = (%Equal.sym(S.Phase, S.Ue.phase(ue2), q, ep2) : {N.Fresh.holds(PF.Fs.ctx(st, key), S.Phase.nas(_), [m]) == True{} : Bool}; PF.Fs.smc_holds(PF.Fs.ctx(st, key), keys, smc, eb))
-  +hn = PF.Fs.place_told(st, key, ue2, Up.N4.deletions(gone, S.State.pfcp_seq(st)), Gmm.Gmm.evict(vs), x, y, m, PF.Fs.deletions_mute(gone, S.State.pfcp_seq(st)), PF.Fs.evict_mute(vs), {==}, PF.Fs.dl_carries(S.Ue.assoc(ue2), S.Ue.stream(ue2), key, S.Ue.ran_id(ue2), m, PF.Fs.protect_protected(keys, Sec.Nas.Count.zero(), None{}, Sec.IntegrityNew{}, smc)), hw)
+  +hn = PF.Fs.place_told(st, key, ue2, Up.N4.deletions(gone, S.State.pfcp_seq(st)), Gmm.Gmm.evict(vs), x, y, m, PF.Fs.deletions_mute(gone, S.State.pfcp_seq(st)), PF.Fs.evict_mute(vs), {==}, PF.Fs.dl_carries(S.Ue.assoc(ue2), S.Ue.stream(ue2), key, S.Ue.ran_id(ue2), m, PF.Fs.protect_protected(keys, Sec.Nas.Count.zero(), None{}, Sec.IntegrityNew{}, smc)), PF.Fs.okay_of(PF.Fs.ctx(st, key), S.Phase.nas(S.Ue.phase(ue2)), S.Phase.retired(S.Ue.phase(ue2)), [m], hw))
   Lv.okf_of(st, N.Out.also(Gmm.Gmm.place(st, key, ue2), [x, y]), h0, hn)
 
 def Lw.algorithms(+st: S.State, +key: U32, +ue: S.Ue, +supi: B.Digits(), +k_amf: B.Bytes(), +caps: B.Bytes(), +mea: Maybe<&2, Sec.Nas.Ea>, +mia: Maybe<&2, Sec.Nas.Ia>, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +eb: {PF.Fs.ctx(st, key) == None{} : Maybe<&2, Sec.Nas.Ctx>}) -> {Lv.okf(st, Gmm.Gmm.algorithms(st, key, ue, supi, k_amf, caps, mea, mia)) == True{} : Bool}:
@@ -3170,6 +3191,8 @@ def Lw.phase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +mt: Mm.Mm
           {==}
         case S.Handover{old, nh, source, leg, owed}:
           {==}
+        case S.Renewing{guard, old, nh, step}:
+          {==}
         case S.Releasing{guard}:
           {==}
     case Mm.AuthenticationReject{}:
@@ -3192,6 +3215,8 @@ def Lw.phase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +mt: Mm.Mm
           {==}
         case S.Handover{old, nh, source, leg, owed}:
           {==}
+        case S.Renewing{guard, old, nh, step}:
+          {==}
         case S.Releasing{guard}:
           {==}
     case Mm.IdentityRequest{}:
@@ -3213,6 +3238,8 @@ def Lw.phase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +mt: Mm.Mm
         case S.Switching{guard, old, nh, released}:
           {==}
         case S.Handover{old, nh, source, leg, owed}:
+          {==}
+        case S.Renewing{guard, old, nh, step}:
           {==}
         case S.Releasing{guard}:
           {==}
@@ -3375,6 +3402,161 @@ def Lw.deregister(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +kind: 
   Lw.dereg_answer(st, key, ue, ctx, Bool.not(U32.is_eq(U32.and(kind, 8), 0)), ek, ehome, ev)
 
 
+# Renewing the NAS keys
+# ---------------------
+# A renewal keeps the context's pair (Lv.chain, Lv.paired_seed) and puts a
+# guarded, idle phase; its challenge is sealed under the context in force,
+# its Security Mode Command under the new keys from 0 (N.Fresh.renews).
+
+def Lv.home_ngksi(+st: S.State, +ue: S.Ue, +x: U32, +h: {Lv.home(st, ue) == True{} : Bool}) -> {Lv.home(st, S.Ue.with_ngksi(ue, x)) == True{} : Bool}:
+  match ue:
+    case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
+      h
+
+# The renewal's next phase put with its message m and its guard started.
+def Lw.renew_put(+st: S.State, +key: U32, +ue: S.Ue, +ue1: S.Ue, +c1: Sec.Nas.Ctx, +nh: S.Nh, +step: S.Renewal, +nas: B.Bytes(), +m: B.Bytes(), +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +eh1: {Lv.home(st, ue1) == True{} : Bool}, +hm: {Sec.Nas.is_protected(m) == True{} : Bool}, +hw: {N.Fresh.okay(PF.Fs.ctx(st, key), Some{c1}, S.Renewal.retired(step), [m]) == True{} : Bool}) -> {Lv.okf(st, N.Out.also(Gmm.Gmm.place(st, key, S.Ue.with_dl(ue1, S.Renewing{S.Guard{0}, c1, nh, step}, nas)), List.append(&2, N.Act, [Gmm.Gmm.dl(key, ue1, m)], [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]))) == True{} : Bool}:
+  +ph : S.Phase = S.Renewing{S.Guard{0}, c1, nh, step}
+  +ue2 = S.Ue.with_dl(ue1, ph, nas)
+  +x : N.Act = Gmm.Gmm.dl(key, ue1, m)
+  +y : N.Act = N.TimerStart{Some{key}, key, N.Ue.guard_ms()}
+  +ep2 = Lv.p_dl(ue1, ph, nas)
+  +vs = S.Ues.evicted(key, ue2, S.State.ues(st))
+  +gone = Gmm.Gmm.sessions(vs, S.State.sessions(st))
+  +hc = P.Bool.or_l(Lv.chain(st, key, Some{nh}), Lv.unpaired(st, key), ec)
+  +h0 = Lv.also0(st, Gmm.Gmm.place(st, key, ue2), [x, y], Lw.place_held(st, key, ue2, ph, ep2, {==}, {==}, hc, +acts => Lv.paired_seed(st, key, ue, p0, eg, ep, hp, S.Phase.nh(S.Ue.phase(ue2)), acts), ek, Lv.home_dl(st, ue1, ph, nas, eh1)), Lv.cons(st, x, [y], Lv.held_live(st, key, ek), Lv.cons(st, y, [], Lv.ue_start(st, key, N.Ue.guard_ms(), ek), {==})), {==})
+  +hw2 : {N.Fresh.okay(PF.Fs.ctx(st, key), S.Phase.nas(S.Ue.phase(ue2)), S.Phase.retired(S.Ue.phase(ue2)), [m]) == True{} : Bool} = (%Equal.sym(S.Phase, S.Ue.phase(ue2), ph, ep2) : {N.Fresh.okay(PF.Fs.ctx(st, key), S.Phase.nas(_), S.Phase.retired(_), [m]) == True{} : Bool}; hw)
+  +hn = PF.Fs.place_told(st, key, ue2, Up.N4.deletions(gone, S.State.pfcp_seq(st)), Gmm.Gmm.evict(vs), x, y, m, PF.Fs.deletions_mute(gone, S.State.pfcp_seq(st)), PF.Fs.evict_mute(vs), {==}, PF.Fs.dl_carries(S.Ue.assoc(ue1), S.Ue.stream(ue1), key, S.Ue.ran_id(ue1), m, hm), hw2)
+  Lv.okf_of(st, N.Out.also(Gmm.Gmm.place(st, key, ue2), [x, y]), h0, hn)
+
+# The challenge sealed at a COUNT with room: the renewal goes on under the
+# context it leaves, or the UE is released if that context has none.
+def Lw.renew_left(+st: S.State, +key: U32, +ue: S.Ue, +ue1: S.Ue, +nas: B.Bytes(), +av: Au.Av, +nh: S.Nh, +c: Sec.Nas.Ctx, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +eh1: {Lv.home(st, ue1) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{c}) : Maybe<&2, PF.Fs.KD()>}, +hr: {N.Out.room(c) == True{} : Bool}, +b: Bool) -> {Lv.okf(st, Gmm.Gmm.renewed_if(st, key, ue1, nas, av, nh, Sec.Nas.Protected.ctx(Sec.Nas.protect(c, Sec.Ciphered{}, nas)), [Gmm.Gmm.dl(key, ue1, Sec.Nas.Protected.msg(Sec.Nas.protect(c, Sec.Ciphered{}, nas)))], b)) == True{} : Bool}:
+  match b:
+    case True{}:
+      +p = Sec.Nas.protect(c, Sec.Ciphered{}, nas)
+      +m = Sec.Nas.Protected.msg(p)
+      Lw.renew_put(st, key, ue, ue1, Sec.Nas.Protected.ctx(p), nh, S.Challenge{av}, nas, m, p0, eg, ep, hp, ec, ek, eh1, PF.Fs.protected_any(c, Sec.Ciphered{}, nas), PF.Fs.okay_of(PF.Fs.ctx(st, key), Some{Sec.Nas.Protected.ctx(p)}, None{}, [m], PF.Fs.told_any(PF.Fs.ctx(st, key), c, Sec.Ciphered{}, nas, ev, hr)))
+    case False{}:
+      +m = Sec.Nas.Protected.msg(Sec.Nas.protect(c, Sec.Ciphered{}, nas))
+      +x : N.Act = Gmm.Gmm.dl(key, ue1, m)
+      +cause = N.Ngap.nas_cause(G.CauseNas.unspecified())
+      +ex = PF.Fs.dl_carries(S.Ue.assoc(ue1), S.Ue.stream(ue1), key, S.Ue.ran_id(ue1), m, PF.Fs.protected_any(c, Sec.Ciphered{}, nas))
+      Lv.prepend_n(st, x, Gmm.Gmm.release(st, key, ue1, cause), Lv.held_live(st, key, ek), Lw.release(st, key, ue1, cause, ek, eh1), {==}, PF.Fs.ok_of(st, N.Out.tx(Gmm.Gmm.release(st, key, ue1, cause)), x <> N.Out.acts(Gmm.Gmm.release(st, key, ue1, cause)), PF.Fs.release_front(st, key, ue1, cause, x, m, ex, PF.Fs.gone_any(PF.Fs.ctx(st, key), c, Sec.Ciphered{}, nas, ev, hr), Lv.p_phase(ue1, S.Releasing{S.Guard{0}}))))
+
+def Lw.renew_if(+st: S.State, +key: U32, +ue: S.Ue, +ue1: S.Ue, +nas: B.Bytes(), +av: Au.Av, +nh: S.Nh, +c: Sec.Nas.Ctx, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +eh1: {Lv.home(st, ue1) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{c}) : Maybe<&2, PF.Fs.KD()>}, +b: Bool, +eb: {N.Out.room(c) == b : Bool}) -> {Lv.okf(st, Gmm.Gmm.renewed(st, key, ue1, nas, av, nh, N.Out.seal_if(c, Sec.Ciphered{}, nas, m => Gmm.Gmm.dl(key, ue1, m), b))) == True{} : Bool}:
+  match b:
+    case True{}:
+      Lw.renew_left(st, key, ue, ue1, nas, av, nh, c, p0, eg, ep, hp, ec, ek, eh1, ev, eb, N.Out.room(Sec.Nas.Protected.ctx(Sec.Nas.protect(c, Sec.Ciphered{}, nas))))
+    case False{}:
+      (%Equal.sym(Bool, N.Out.room(c), False{}, eb) : {Lv.okf(st, Gmm.Gmm.renewed_if(st, key, ue1, nas, av, nh, c, [], _)) == True{} : Bool}; Lw.release(st, key, ue1, N.Ngap.nas_cause(G.CauseNas.unspecified()), ek, eh1))
+
+def Lw.rechallenge(+st: S.State, +key: U32, +ue: S.Ue, +sub: Au.Subscriber, +snn: B.Bytes(), +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.rechallenge(st, key, ue, sub, snn, entropy, ctx, nh)) == True{} : Bool}:
+  +sub2 = Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub)))
+  +av = Au.Av.make(sub2, snn, List.take(&2, U32, entropy, 16n))
+  +ue1 = S.Ue.with_ngksi(ue, U32.xor(S.Ue.ngksi(ue), 1))
+  +nas = Gmm.Gmm.auth_request(S.Ue.ngksi(ue1), av)
+  +a = Gmm.Gmm.renewed(st, key, ue1, nas, av, nh, N.Out.seal(ctx, Sec.Ciphered{}, nas, m => Gmm.Gmm.dl(key, ue1, m)))
+  +tx : S.Tx = S.Subs{Au.Subscribers.update(sub2, S.State.subs(st))}
+  Lv.join(st, a, (tx, []), Lw.renew_if(st, key, ue, ue1, nas, av, nh, ctx, p0, eg, ep, hp, ec, ek, Lv.home_ngksi(st, ue, U32.xor(S.Ue.ngksi(ue), 1), ehome), ev, N.Out.room(ctx), {==}), Lv.leaf(st, tx, [], {==}, {==}, {==}, {==}, {==}), P.Bool.or_r(PF.Fs.mute(N.Out.tx(a), N.Out.acts(a)), PF.Fs.mute(tx, []), {==}))
+
+def Lw.renew_sub(+st: S.State, +key: U32, +ue: S.Ue, +snn: B.Bytes(), +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +m: Maybe<&2, Au.Subscriber>, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.renew_sub(st, key, ue, snn, entropy, ctx, nh, m)) == True{} : Bool}:
+  match m:
+    case None{}:
+      Lw.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), ek, ehome)
+    case Some{+sub}:
+      Lw.rechallenge(st, key, ue, sub, snn, entropy, ctx, nh, p0, eg, ep, hp, ec, ek, ehome, ev)
+
+def Lw.renew(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +cfg: Maybe<&2, S.Cfg>, +supi: Maybe<&2, B.Digits()>, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.renew(st, key, ue, entropy, ctx, nh, cfg, supi)) == True{} : Bool}:
+  match cfg supi:
+    case Some{+c} Some{+s}:
+      Lw.renew_sub(st, key, ue, Au.Ausf.snn(S.Cfg.plmn(c)), entropy, ctx, nh, Au.Subscribers.find(s, S.State.subs(st)), p0, eg, ep, hp, ec, ek, ehome, ev)
+    case Some{c} None{}:
+      Lw.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), ek, ehome)
+    case None{} Some{s}:
+      Lw.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), ek, ehome)
+    case None{} None{}:
+      Lw.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), ek, ehome)
+
+def Lw.ul_if(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +fields: List<&2, I.Field>, +opts: List<&2, I.Ie>, +due: Bool, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}, +ecp: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(ue))) == True{} : Bool}) -> {Lv.ok(st, Gmm.Gmm.ul_if(st, key, ue, entropy, ctx, nh, fields, opts, due)) == True{} : Bool}:
+  match due:
+    case False{}:
+      Lw.ul_transport(st, key, ue, ctx, fields, opts, entropy, eg, ecp, ev)
+    case True{}:
+      Lv.ok_of(st, Gmm.Gmm.renew(st, key, ue, entropy, ctx, nh, S.State.config(st), S.Ue.supi(ue)), Lw.renew(st, key, ue, entropy, ctx, nh, S.State.config(st), S.Ue.supi(ue), p0, eg, ep, hp, ec, ek, ehome, ev))
+
+def Lw.ul(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +fields: List<&2, I.Field>, +opts: List<&2, I.Ie>, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}, +ecp: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(ue))) == True{} : Bool}) -> {Lv.ok(st, Gmm.Gmm.ul(st, key, ue, entropy, ctx, nh, fields, opts)) == True{} : Bool}:
+  Lw.ul_if(st, key, ue, entropy, ctx, nh, fields, opts, Sec.Nas.Ctx.due(ctx), p0, eg, ep, hp, ec, ek, ehome, ev, ecp)
+
+# Security Mode Command under the new keys ka from COUNT 0, the context in
+# force kept, retired.
+def Lw.rekey_told(+st: S.State, +key: U32, +ue: S.Ue, +kr: Sec.Nas.Keys, +dr: Sec.Nas.Count, +ur: Maybe<&2, Sec.Nas.Count>, +nh: S.Nh, +ka: Sec.Nas.Keys, +smc: B.Bytes(), +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == Some{(kr, dr)} : Maybe<&2, PF.Fs.KD()>}, +hn: {Sec.Nas.Keys.same(kr, ka) == False{} : Bool}) -> {Lv.okf(st, Gmm.Gmm.rekey_told(st, key, ue, Sec.Ctx{kr, dr, ur}, nh, smc, N.Out.seal(Sec.Ctx{ka, Sec.Nas.Count.zero(), None{}}, Sec.IntegrityNew{}, smc, m => Gmm.Gmm.dl(key, ue, m)))) == True{} : Bool}:
+  +new : Sec.Nas.Ctx = Sec.Ctx{ka, Sec.Nas.Count.zero(), None{}}
+  +p = Sec.Nas.protect(new, Sec.IntegrityNew{}, smc)
+  +m = Sec.Nas.Protected.msg(p)
+  +n0 = Sec.Nas.Count.next(Sec.Nas.Count.zero())
+  +b = PF.Fs.ctx(st, key)
+  +old : Sec.Nas.Ctx = Sec.Ctx{kr, dr, ur}
+  +hw = P.Bool.or_r(N.Fresh.into(b, ka, n0, [m]), N.Fresh.renews(b, Some{old}, ka, n0, None{}, [m]), PF.Fs.renew_holds(b, kr, dr, ur, ka, smc, ev, hn))
+  Lw.renew_put(st, key, ue, ue, Sec.Nas.Protected.ctx(p), nh, S.Rekey{old}, smc, m, p0, eg, ep, hp, ec, ek, ehome, PF.Fs.protected_any(new, Sec.IntegrityNew{}, smc), hw)
+
+def Lw.rekey_if(+st: S.State, +key: U32, +ue: S.Ue, +kr: Sec.Nas.Keys, +dr: Sec.Nas.Count, +ur: Maybe<&2, Sec.Nas.Count>, +nh: S.Nh, +ea: Sec.Nas.Ea, +ia: Sec.Nas.Ia, +ka: Sec.Nas.Keys, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == Some{(kr, dr)} : Maybe<&2, PF.Fs.KD()>}, +same: Bool, +es: {Sec.Nas.Keys.same(kr, ka) == same : Bool}) -> {Lv.okf(st, Gmm.Gmm.rekey_if(st, key, ue, Sec.Ctx{kr, dr, ur}, nh, ea, ia, Sec.Ctx{ka, Sec.Nas.Count.zero(), None{}}, same)) == True{} : Bool}:
+  match same:
+    case True{}:
+      Lw.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), ek, ehome)
+    case False{}:
+      Lw.rekey_told(st, key, ue, kr, dr, ur, nh, ka, Gmm.Gmm.security_mode_command(Gmm.Gmm.alg(ea, ia), S.Ue.ngksi(ue), N.Ue.caps(ue)), p0, eg, ep, hp, ec, ek, ehome, ev, es)
+
+def Lw.rekey(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +k_amf: B.Bytes(), +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.rekey(st, key, ue, ctx, nh, k_amf)) == True{} : Bool}:
+  match ctx:
+    case Sec.Ctx{+kr, +dr, +ur}:
+      +ea = Sec.Nas.Keys.ea(kr)
+      +ia = Sec.Nas.Keys.ia(kr)
+      +ka : Sec.Nas.Keys = Sec.Keys{Kd.kdf.k_nas_int(k_amf, Sec.Nas.Ia.id(ia)), Kd.kdf.k_nas_enc(k_amf, Sec.Nas.Ea.id(ea)), ea, ia, 1}
+      Lw.rekey_if(st, key, ue, kr, dr, ur, nh, ea, ia, ka, p0, eg, ep, hp, ec, ek, ehome, ev, Sec.Nas.Keys.same(kr, ka), {==})
+
+def Lw.renew_keys(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +av: Au.Av, +cfg: Maybe<&2, S.Cfg>, +supi: Maybe<&2, B.Digits()>, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.renew_keys(st, key, ue, ctx, nh, av, cfg, supi)) == True{} : Bool}:
+  match cfg supi:
+    case Some{+c} Some{+s}:
+      Lw.rekey(st, key, ue, ctx, nh, Au.Ausf.k_amf(av, Au.Ausf.snn(S.Cfg.plmn(c)), s), p0, eg, ep, hp, ec, ek, ehome, ev)
+    case Some{c} None{}:
+      Lw.auth_reject(st, key, ue, ek, ehome)
+    case None{} Some{s}:
+      Lw.auth_reject(st, key, ue, ek, ehome)
+    case None{} None{}:
+      Lw.auth_reject(st, key, ue, ek, ehome)
+
+def Lw.renew_verified(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +av: Au.Av, +ok: Bool, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.renew_verified(st, key, ue, ctx, nh, av, ok)) == True{} : Bool}:
+  match ok:
+    case True{}:
+      Lw.renew_keys(st, key, ue, ctx, nh, av, S.State.config(st), S.Ue.supi(ue), p0, eg, ep, hp, ec, ek, ehome, ev)
+    case False{}:
+      Lw.auth_reject(st, key, ue, ek, ehome)
+
+def Lw.renew_response(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +av: Au.Av, +res: Maybe<&2, B.Bytes()>, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.renew_response(st, key, ue, ctx, nh, av, res)) == True{} : Bool}:
+  match res:
+    case None{}:
+      Lw.auth_reject(st, key, ue, ek, ehome)
+    case Some{+r}:
+      Lw.renew_verified(st, key, ue, ctx, nh, av, Au.Ausf.verify(av, r), p0, eg, ep, hp, ec, ek, ehome, ev)
+
+def Lw.renew_answer(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +step: S.Renewal, +res: Maybe<&2, B.Bytes()>, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}, +ecp: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(ue))) == True{} : Bool}) -> {Lv.ok(st, Gmm.Gmm.renew_answer(st, key, ue, ctx, nh, step, res)) == True{} : Bool}:
+  match step:
+    case S.Challenge{+av}:
+      Lv.ok_of(st, Gmm.Gmm.renew_response(st, key, ue, ctx, nh, av, res), Lw.renew_response(st, key, ue, ctx, nh, av, res, p0, eg, ep, hp, ec, ek, ehome, ev))
+    case S.Rekey{old}:
+      Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ecp, eg, ev)
+
+# Security Mode Complete under the new keys: registered again under them.
+def Lw.rekeyed(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +step: S.Renewal, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}, +ecp: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(ue))) == True{} : Bool}) -> {Lv.ok(st, Gmm.Gmm.rekeyed(key, ue, ctx, nh, step)) == True{} : Bool}:
+  match step:
+    case S.Challenge{av}:
+      Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ecp, eg, ev)
+    case S.Rekey{old}:
+      +n : N.Act = N.Note{F.Info{}, "5GMM: NAS keys renewed"}
+      +q : S.Phase = S.Registered{ctx, nh, None{}}
+      +tx : S.Tx = S.Rephase{key, q}
+      Lv.ok_of(st, (tx, [N.TimerCancel{key}, n]), Lv.does_intro(st, tx, [N.TimerCancel{key}, n], Lv.free(st, tx), Lv.stops_cons(tx, N.TimerCancel{key}, [n], Lv.idles_rephase(key, q, {==}), {==}), {==}, Lv.cons(st, N.TimerCancel{key}, [n], Lv.get_has(S.State.ues(st), key, ue, eg), {==}), {==}, P.Bool.and_intro(Lv.chain(st, key, Some{nh}), True{}, ec, {==}), PF.Fs.ok_of(st, tx, [N.TimerCancel{key}, n], PF.Fs.kept_rephase(st, key, q, ctx, [N.TimerCancel{key}, n], {==}, ev, {==}))))
+
 # A verified 5GMM message: the UL NAS Transport of a registered UE may put a session.
 def Lw.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Sec.Nas.Count, +ctx: Sec.Nas.Ctx, +mt: Mm.Mm.Type, +fields: List<&2, I.Field>, +opts: List<&2, I.Ie>, +p: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ec: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(ue))) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ep: {S.Ue.phase(ue) == p : S.Phase}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.ok(st, Gmm.Gmm.sphase(st, key, ue, entropy, count, ctx, mt, fields, opts, p)) == True{} : Bool}:
   match mt:
@@ -3400,6 +3582,8 @@ def Lw.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: S
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
         case S.Handover{old, nh, source, leg, owed}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Renewing{guard, old, nh, step}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
         case S.Releasing{guard}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
     case Mm.RegistrationReject{}:
@@ -3422,6 +3606,8 @@ def Lw.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: S
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
         case S.Handover{old, nh, source, leg, owed}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Renewing{guard, old, nh, step}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
         case S.Releasing{guard}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
     case Mm.DeregistrationAcceptUe{}:
@@ -3431,11 +3617,51 @@ def Lw.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: S
     case Mm.AuthenticationRequest{}:
       Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
     case Mm.AuthenticationResponse{}:
-      Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+      match p:
+        case S.Created{}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Identifying{guard}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Authenticating{guard, av, resynced, supi}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.SecurityMode{guard, old, k_amf}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.ContextSetup{guard, old, nh, response, complete}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Registered{old, nh, released}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Switching{guard, old, nh, released}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Handover{old, nh, source, leg, owed}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Renewing{+guard, +old, +nh, +step}:
+          Lw.renew_answer(st, key, ue, ctx, nh, step, I.Opts.find(I.Iei.authentication_response_parameter(), opts), S.Renewing{guard, old, nh, step}, eg, ep, {==}, Lv.chain_at(st, key, ue, S.Renewing{guard, old, nh, step}, eg, ep, Some{nh}, Lv.chains_same(nh)), Lv.has_held(st, key, Lv.get_has(S.State.ues(st), key, ue, eg)), ehome, ev, ec)
+        case S.Releasing{guard}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
     case Mm.AuthenticationReject{}:
       Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
     case Mm.AuthenticationFailure{}:
-      Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+      match p:
+        case S.Created{}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Identifying{guard}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Authenticating{guard, av, resynced, supi}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.SecurityMode{guard, old, k_amf}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.ContextSetup{guard, old, nh, response, complete}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Registered{old, nh, released}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Switching{guard, old, nh, released}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Handover{old, nh, source, leg, owed}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Renewing{guard, old, nh, step}:
+          Lv.ok_of(st, Gmm.Gmm.auth_reject(st, key, ue), Lw.auth_reject(st, key, ue, Lv.has_held(st, key, Lv.get_has(S.State.ues(st), key, ue, eg)), ehome))
+        case S.Releasing{guard}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
     case Mm.IdentityRequest{}:
       Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
     case Mm.IdentityResponse{}:
@@ -3460,6 +3686,8 @@ def Lw.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: S
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
         case S.Handover{old, nh, source, leg, owed}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Renewing{+guard, +old, +nh, +step}:
+          Lw.rekeyed(st, key, ue, ctx, nh, step, eg, Lv.chain_at(st, key, ue, S.Renewing{guard, old, nh, step}, eg, ep, Some{nh}, Lv.chains_same(nh)), ev, ec)
         case S.Releasing{guard}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
     case Mm.SecurityModeReject{}:
@@ -3480,6 +3708,8 @@ def Lw.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: S
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
         case S.Handover{old, nh, source, leg, owed}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Renewing{guard, old, nh, step}:
+          Lv.ok_of(st, Gmm.Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified())), Lw.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), Lv.has_held(st, key, Lv.get_has(S.State.ues(st), key, ue, eg)), ehome))
         case S.Releasing{guard}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
     case Mm.Status{}:
@@ -3496,11 +3726,13 @@ def Lw.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: S
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
         case S.ContextSetup{guard, old, nh, response, complete}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
-        case S.Registered{old, nh, released}:
-          Lw.ul_transport(st, key, ue, ctx, fields, opts, entropy, eg, ec, ev)
+        case S.Registered{+old, +nh, +released}:
+          Lw.ul(st, key, ue, entropy, ctx, nh, fields, opts, S.Registered{old, nh, released}, eg, ep, {==}, Lv.chain_at(st, key, ue, S.Registered{old, nh, released}, eg, ep, Some{nh}, Lv.chains_same(nh)), Lv.has_held(st, key, Lv.get_has(S.State.ues(st), key, ue, eg)), ehome, ev, ec)
         case S.Switching{guard, old, nh, released}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
         case S.Handover{old, nh, source, leg, owed}:
+          Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
+        case S.Renewing{guard, old, nh, step}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
         case S.Releasing{guard}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
@@ -3580,6 +3812,8 @@ def Lw.setup_phase(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +eg: {Tb.Tab
     case S.Switching{guard, old, nh, released}:
       {==}
     case S.Handover{old, nh, source, leg, owed}:
+      {==}
+    case S.Renewing{guard, old, nh, step}:
       {==}
     case S.Releasing{guard}:
       {==}
@@ -3706,6 +3940,8 @@ def Lv.free_with_ctx(+st: S.State, +key: U32, +q: S.Phase, +c: Sec.Nas.Ctx, +ef:
     case S.Switching{guard, ctx, nh, released}:
       ef
     case S.Handover{ctx, nh, source, leg, owed}:
+      ef
+    case S.Renewing{guard, ctx, nh, step}:
       ef
     case S.Releasing{guard}:
       ef
@@ -3841,6 +4077,8 @@ def Lw.expired(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {Lv.held(st
       Lw.release(st, key, ue, N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified()), ek, ehome)
     case S.Handover{+ctx, +nh, +source, +leg, +owed}:
       Lw.ho_expired(st, key, ue, ctx, nh, source, owed, leg, ek, eg, ep)
+    case S.Renewing{+guard, +ctx, +nh, +step}:
+      Lw.retry_if(st, key, ue, guard, S.Renewing{guard, ctx, nh, step}, U32.is_lt(S.Guard.retries(guard), Gmm.Gmm.max_retries()), ek, P.Bool.and_intro(Lv.chain(st, key, Some{nh}), True{}, Lv.chain_at(st, key, ue, S.Renewing{guard, ctx, nh, step}, eg, ep, Some{nh}, Lv.chains_same(nh)), {==}), ehome, {==}, PF.Fs.view_at(st, key, ue, S.Renewing{guard, ctx, nh, step}, eg, ep))
     case S.Releasing{guard}:
       Lv.also(st, Gmm.Gmm.forget(st, key), [N.Note{F.Warn{}, "NGAP: no UE Context Release Complete; UE context released"}], Lw.forget(st, key), {==}, {==}, {==})
 
@@ -3973,6 +4211,8 @@ def Lw.switch_ue(+st: S.State, +skey: U32, +s: S.Session, +ok: Bool, +ue: S.Ue, 
       +psi = S.Session.psi(s)
       Lw.switch_next(st, key, ue, guard, ctx, nh, Gsm.Gsm.psi_if(psi, released, Bool.not(ok)), Gsm.Gsm.psi_if(psi, Gsm.Gsm.active_psis(key, S.State.sessions(st)), ok), Gsm.Gsm.waits(key, skey, S.State.sessions(st)), Lv.get_has(S.State.ues(st), key, ue, eg), Lv.chain_at(st, key, ue, S.Switching{guard, ctx, nh, released}, eg, ep, Some{nh}, Lv.chains_same(nh)), PF.Fs.view_at(st, key, ue, S.Switching{guard, ctx, nh, released}, eg, ep))
     case S.Handover{ctx, nh, source, leg, owed}:
+      {==}
+    case S.Renewing{guard, ctx, nh, step}:
       {==}
     case S.Releasing{guard}:
       {==}
@@ -4710,6 +4950,8 @@ def Lw.ho_down_row(+st: S.State, +assoc: U32, +k: U32, +u: S.Ue, +p: S.Phase, +e
     case S.ContextSetup{guard, ctx, nh, response, complete}:
       {==}
     case S.Switching{guard, ctx, nh, released}:
+      {==}
+    case S.Renewing{guard, ctx, nh, step}:
       {==}
     case S.Releasing{guard}:
       {==}

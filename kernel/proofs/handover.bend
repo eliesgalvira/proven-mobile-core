@@ -440,6 +440,8 @@ def Hp.expired_calm(+st: S.State, +k: U32, +u: S.Ue, +t: U32, +p: S.Phase, +e: {
       Empty.absurd({Hp.calm(Gmm.Gmm.expired(st, k, u, S.Registered{ctx, nh, released})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
     case S.Switching{guard, ctx, nh, released}:
       Empty.absurd({Hp.calm(Gmm.Gmm.expired(st, k, u, S.Switching{guard, ctx, nh, released})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
+    case S.Renewing{guard, ctx, nh, step}:
+      Empty.absurd({Hp.calm(Gmm.Gmm.expired(st, k, u, S.Renewing{guard, ctx, nh, step})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
     case S.Releasing{guard}:
       Empty.absurd({Hp.calm(Gmm.Gmm.expired(st, k, u, S.Releasing{guard})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
 
@@ -529,6 +531,8 @@ def Hp.timed_p(+p: S.Phase) -> {Bool.or(S.Phase.idle(p), Tb.Table.present(S.Guar
       {==}
     case S.Handover{ctx, nh, source, leg, owed}:
       {==}
+    case S.Renewing{guard, ctx, nh, step}:
+      {==}
     case S.Releasing{guard}:
       {==}
 
@@ -561,6 +565,8 @@ def Hp.g_guard(+p: S.Phase, +t: U32, +e: {S.Phase.pending(p) == Some{t} : Maybe<
       Empty.absurd({Tb.Table.present(S.Guard, S.Phase.guard(S.Registered{ctx, nh, released})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
     case S.Switching{guard, ctx, nh, released}:
       Empty.absurd({Tb.Table.present(S.Guard, S.Phase.guard(S.Switching{guard, ctx, nh, released})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
+    case S.Renewing{guard, ctx, nh, step}:
+      Empty.absurd({Tb.Table.present(S.Guard, S.Phase.guard(S.Renewing{guard, ctx, nh, step})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
     case S.Releasing{guard}:
       Empty.absurd({Tb.Table.present(S.Guard, S.Phase.guard(S.Releasing{guard})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
 
@@ -660,6 +666,8 @@ def Hp.expired_ends(+st: S.State, +k: U32, +u: S.Ue, +t: U32, +p: S.Phase, +eg: 
       Empty.absurd({S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, u, S.Registered{ctx, nh, released})))))) == None{} : Maybe<&2, U32>}, P.Refute.none_some(U32, t, e))
     case S.Switching{guard, ctx, nh, released}:
       Empty.absurd({S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, u, S.Switching{guard, ctx, nh, released})))))) == None{} : Maybe<&2, U32>}, P.Refute.none_some(U32, t, e))
+    case S.Renewing{guard, ctx, nh, step}:
+      Empty.absurd({S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, u, S.Renewing{guard, ctx, nh, step})))))) == None{} : Maybe<&2, U32>}, P.Refute.none_some(U32, t, e))
     case S.Releasing{guard}:
       Empty.absurd({S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, u, S.Releasing{guard})))))) == None{} : Maybe<&2, U32>}, P.Refute.none_some(U32, t, e))
 
@@ -681,7 +689,7 @@ def Hp.fired_ends(+st: S.State, +k: U32, +t: U32, +m: Maybe<&2, S.Ue>, +em: {Tb.
 # context m held before the step chains to (PL.Lv.chains), or, where m held
 # none, the first pair the actions send key's KgNB for (PL.Lv.firsts); a
 # NAS context the messages msgs leave, sealed in turn from what b held
-# (N.Fresh.holds); or the release of psi owed, unless no handover is pending.
+# (N.Fresh.okay); or the release of psi owed, unless no handover is pending.
 type Rw is Data:
   Idle{}
   From{m: Maybe<&2, S.Ue>, key: U32, acts: List<&2, N.Act>}
@@ -695,7 +703,7 @@ def Hs.holds(+r: Rw, +p: S.Phase) -> Bool:
     case From{+m, +key, +acts}:
       Bool.or(PL.Lv.chains(S.Phase.nh(p), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(p), S.Ue.mode_k_amf(m), key, acts)))
     case Fresh{+b, +msgs}:
-      N.Fresh.holds(b, S.Phase.nas(p), msgs)
+      N.Fresh.okay(b, S.Phase.nas(p), S.Phase.retired(p), msgs)
     case Owes{+psi}:
       Bool.or(S.Phase.owes(p, psi), S.Phase.idle(p))
 
@@ -839,7 +847,7 @@ def Hs.owe_phase(+r: Rw, +p: S.Phase, +psi: U32, +h: {Hs.holds(r, p) == True{} :
       +f = PT.Owe.blind(+q => Bool.or(PL.Lv.chains(S.Phase.nh(q), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(q), S.Ue.mode_k_amf(m), key, acts))), psi, c => n => so => l => o => {==}, p)
       (%Equal.sym(Bool, Bool.or(PL.Lv.chains(S.Phase.nh(S.Phase.owe(p, psi)), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(S.Phase.owe(p, psi)), S.Ue.mode_k_amf(m), key, acts))), Bool.or(PL.Lv.chains(S.Phase.nh(p), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(p), S.Ue.mode_k_amf(m), key, acts))), f) : {_ == True{} : Bool}; h)
     case Fresh{+b, +msgs}:
-      (%Equal.sym(Bool, N.Fresh.holds(b, S.Phase.nas(S.Phase.owe(p, psi)), msgs), N.Fresh.holds(b, S.Phase.nas(p), msgs), PT.Owe.blind(+q => N.Fresh.holds(b, S.Phase.nas(q), msgs), psi, c => n => so => l => o => {==}, p)) : {_ == True{} : Bool}; h)
+      (%Equal.sym(Bool, N.Fresh.okay(b, S.Phase.nas(S.Phase.owe(p, psi)), S.Phase.retired(S.Phase.owe(p, psi)), msgs), N.Fresh.okay(b, S.Phase.nas(p), S.Phase.retired(p), msgs), PT.Owe.blind(+q => N.Fresh.okay(b, S.Phase.nas(q), S.Phase.retired(q), msgs), psi, c => n => so => l => o => {==}, p)) : {_ == True{} : Bool}; h)
     case Owes{+x}:
       h2 : {Bool.or(S.Phase.owes(p, x), S.Phase.idle(S.Phase.owe(p, psi))) == True{} : Bool} = (%Equal.sym(Bool, Tb.Table.present(U32, S.Phase.pending(S.Phase.owe(p, psi))), Tb.Table.present(U32, S.Phase.pending(p)), POw.Ow.phase_pend(p, psi)) : {Bool.or(S.Phase.owes(p, x), Bool.not(_)) == True{} : Bool}; h)
       P.Bool.or_mono_l(S.Phase.owes(p, x), S.Phase.owes(S.Phase.owe(p, psi), x), S.Phase.idle(S.Phase.owe(p, psi)), h2, e => POw.Ow.phase_keep(p, x, psi, e))
@@ -1232,7 +1240,8 @@ def Hs.self(+s: Rk, +u: S.Ue) -> {Hs.holds(Hs.from(s, Some{u}), S.Ue.phase(u)) =
       +n = S.Phase.nh(S.Ue.phase(u))
       P.Bool.or_l(PL.Lv.chains(n, n), Bool.and(Bool.not(Tb.Table.present(S.Nh, n)), PL.Lv.firsts(n, S.Phase.mode_k_amf(S.Ue.phase(u)), key, acts)), PL.Lv.chains_self(n))
     case Kept{}:
-      PF.Fs.holds_self(S.Phase.nas(S.Ue.phase(u)))
+      +b = S.Phase.nas(S.Ue.phase(u))
+      PF.Fs.okay_of(b, b, S.Phase.retired(S.Ue.phase(u)), [], PF.Fs.holds_self(b))
 
 def Nc.base_row(+k: U32, +k0: U32, +u0: S.Ue, +more: Tb.Table(S.Ue), +s: Rk, +b: Bool, +eb: {U32.is_eq(k0, k) == b : Bool}, +hc: {S.Ues.clear(k0, u0, more) == True{} : Bool}, ih: {Hs.rows(k, Hs.from(s, Tb.Table.get(S.Ue, k, more)), more) == True{} : Bool}) -> {Hs.rows(k, Hs.from(s, Tb.Table.hit(S.Ue, u0, Tb.Table.get(S.Ue, k, more), b)), (k0, u0) <> more) == True{} : Bool}:
   match b:

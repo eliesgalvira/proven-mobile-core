@@ -641,21 +641,41 @@ def Fresh.holds(b: Maybe<&2, Sec.Nas.Ctx>, a: Maybe<&2, Sec.Nas.Ctx>, +msgs: Lis
       Fresh.gone(b, msgs)
 
 # nas_sec.downlink_fresh for one key, between the context b it held before the
-# step and the context a it holds after: a holds what Fresh.into says. With
+# step and the context a it holds after: a holds what Fresh.into says, or a
+# renewal took it into use (Fresh.renews). With
 # no context after, the messages are sealed in turn from where b leaves off,
-# under b's keys; where the key held no context either, under the keys of
+# under b's keys, or, had a renewal taken keys other than b's into use, from
+# 0 under those; where the key held no context either, under the keys of
 # one taken into use from 0.
 def Fresh.Left(b: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>) -> Data:
   match b:
     case None{}:
       Sigma<&2, &2, Sec.Nas.Keys, x => {Tb.Table.present(Sec.Nas.Count, Fresh.run(msgs, x, Sec.Nas.Count.zero())) == True{} : Bool}>
     case Some{Sec.Ctx{kb, db, ub}}:
-      {Tb.Table.present(Sec.Nas.Count, Fresh.run(msgs, kb, db)) == True{} : Bool}
+      Either<&2, &2, {Tb.Table.present(Sec.Nas.Count, Fresh.run(msgs, kb, db)) == True{} : Bool}, Sigma<&2, &2, Sec.Nas.Keys, x => {Bool.and(Bool.not(Sec.Nas.Keys.same(kb, x)), Tb.Table.present(Sec.Nas.Count, Fresh.run(msgs, x, Sec.Nas.Count.zero()))) == True{} : Bool}>>
 
-def Fresh.Law(b: Maybe<&2, Sec.Nas.Ctx>, a: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>) -> Type:
+# A renewal takes new keys into use (Gmm.rekey): the context b held before
+# stays as it was, retired (r), the new keys ka are not b's, and the
+# messages run from 0 under them to da, with no uplink COUNT yet.
+def Fresh.renews(b: Maybe<&2, Sec.Nas.Ctx>, r: Maybe<&2, Sec.Nas.Ctx>, +ka: Sec.Nas.Keys, +da: Sec.Nas.Count, ua: Maybe<&2, Sec.Nas.Count>, +msgs: List<&2, B.Bytes()>) -> Bool:
+  match b r:
+    case Some{Sec.Ctx{+kb, +db, ub}} Some{Sec.Ctx{kr, dr, ur}}:
+      Bool.and(Sec.Nas.Keys.same(kb, kr), Bool.and(Sec.Nas.Count.same(db, dr), Bool.and(Bool.not(Sec.Nas.Keys.same(kb, ka)), Bool.and(Bool.not(Tb.Table.present(Sec.Nas.Count, ua)), Fresh.at(Fresh.run(msgs, ka, Sec.Nas.Count.zero()), da)))))
+    case _ _:
+      False{}
+
+# Fresh.holds, or the renewal's new keys with the context retired r.
+def Fresh.okay(+b: Maybe<&2, Sec.Nas.Ctx>, a: Maybe<&2, Sec.Nas.Ctx>, r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>) -> Bool:
+  match a:
+    case Some{Sec.Ctx{+ka, +da, ua}}:
+      Bool.or(Fresh.into(b, ka, da, msgs), Fresh.renews(b, r, ka, da, ua, msgs))
+    case None{}:
+      Fresh.gone(b, msgs)
+
+def Fresh.Law(+b: Maybe<&2, Sec.Nas.Ctx>, a: Maybe<&2, Sec.Nas.Ctx>, r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>) -> Type:
   match a:
     case Some{Sec.Ctx{ka, da, ua}}:
-      {Fresh.into(b, ka, da, msgs) == True{} : Bool}
+      {Bool.or(Fresh.into(b, ka, da, msgs), Fresh.renews(b, r, ka, da, ua, msgs)) == True{} : Bool}
     case None{}:
       Fresh.Left(b, msgs)
 

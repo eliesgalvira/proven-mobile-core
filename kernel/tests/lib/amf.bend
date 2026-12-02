@@ -251,6 +251,8 @@ def phase_of(p: S.Phase) -> String:
       "switching"
     case S.Handover{ctx, nh, source, leg, owed}:
       "handover"
+    case S.Renewing{g, ctx, nh, step}:
+      "renewing"
     case S.Created{}:
       "created"
     case S.Releasing{g}:
@@ -301,6 +303,11 @@ def registered(msgs: List<&2, V.Vec>) -> S.State:
 # NAS context after it.
 def fresh(+st: S.State, +k: U32, +o: N.Step()) -> Bool:
   N.Fresh.holds(S.Ue.nas(Tb.Table.get(S.Ue, k, S.State.ues(st))), S.Ue.nas(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o)))), N.Acts.nas(k, K.Kernel.actions(o)))
+
+# The same, a renewal's new keys taken too (N.Fresh.okay).
+def okay(+st: S.State, +k: U32, +o: N.Step()) -> Bool:
+  +after = Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o)))
+  N.Fresh.okay(S.Ue.nas(Tb.Table.get(S.Ue, k, S.State.ues(st))), S.Ue.nas(after), S.Ue.retired(after), N.Acts.nas(k, K.Kernel.actions(o)))
 
 def head_or(bs: B.Bytes()) -> U32:
   match bs:

@@ -636,6 +636,8 @@ def Pw.phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf
       fail(Ps.Ps.unknown())
     case S.Handover{ctx, nh, source, leg, owed}:
       fail(Ps.Ps.unknown())
+    case S.Renewing{guard, ctx, nh, step}:
+      fail(Ps.Ps.unknown())
     case S.Releasing{guard}:
       fail(Ps.Ps.unknown())
 
@@ -708,6 +710,8 @@ def Hw.required_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.B
       fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), ek, eo)
     case S.Switching{guard, ctx, nh, released}:
       fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), ek, eo)
+    case S.Renewing{guard, ctx, nh, step}:
+      fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), ek, eo)
     case S.Releasing{guard}:
       fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), ek, eo)
     case S.Handover{ctx, nh, source, leg, owed}:
@@ -754,6 +758,8 @@ def Hw.cancel_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Byt
       idle(key, ue, ek, eo, Hw.idle(ue, S.Registered{ctx, nh, released}, eph, {==}))
     case S.Switching{guard, ctx, nh, released}:
       idle(key, ue, ek, eo, Hw.idle(ue, S.Switching{guard, ctx, nh, released}, eph, {==}))
+    case S.Renewing{guard, ctx, nh, step}:
+      idle(key, ue, ek, eo, Hw.idle(ue, S.Renewing{guard, ctx, nh, step}, eph, {==}))
     case S.Releasing{guard}:
       idle(key, ue, ek, eo, Hw.idle(ue, S.Releasing{guard}, eph, {==}))
 
@@ -797,6 +803,8 @@ def Hw.status_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Byt
       warn
     case S.Switching{guard, ctx, nh, released}:
       warn
+    case S.Renewing{guard, ctx, nh, step}:
+      warn
     case S.Releasing{guard}:
       warn
 
@@ -837,6 +845,8 @@ def Hw.ack_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, 
       none
     case S.Switching{guard, ctx, nh, released}:
       none
+    case S.Renewing{guard, ctx, nh, step}:
+      none
     case S.Releasing{guard}:
       none
 
@@ -876,6 +886,8 @@ def Hw.failure_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.By
     case S.Registered{ctx, nh, released}:
       none
     case S.Switching{guard, ctx, nh, released}:
+      none
+    case S.Renewing{guard, ctx, nh, step}:
       none
     case S.Releasing{guard}:
       none
@@ -949,6 +961,8 @@ def Hw.notify_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Byt
     case S.Registered{ctx, nh, released}:
       none
     case S.Switching{guard, ctx, nh, released}:
+      none
+    case S.Renewing{guard, ctx, nh, step}:
       none
     case S.Releasing{guard}:
       none

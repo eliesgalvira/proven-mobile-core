@@ -101,6 +101,20 @@ def Nas.Count.room(c: Nas.Count) -> Bool:
     case Count{+overflow, +sqn}:
       Bool.and(U32.is_lt(sqn, 256), Bool.or(U32.is_lt(overflow, 65535), Bool.and(U32.is_eq(overflow, 65535), U32.is_lt(sqn, 255))))
 
+# A COUNT at or past the renewal threshold, 0xFFFF00: its context is due for
+# new keys while 255 COUNTs are left to run the renewal under it.
+def Nas.Count.due(c: Nas.Count) -> Bool:
+  match c:
+    case Count{overflow, sqn}:
+      Bool.not(U32.is_lt(overflow, 65535))
+
+def Nas.Count.due_ul(m: Maybe<&2, Nas.Count>) -> Bool:
+  match m:
+    case None{}:
+      False{}
+    case Some{c}:
+      Nas.Count.due(c)
+
 # c moved forward from last: same overflow and a larger sequence number, or the
 # next overflow (which did not wrap, as last's overflow was below 65535).
 def Nas.Count.advanced(last: Nas.Count, c: Nas.Count) -> Bool:
@@ -165,6 +179,11 @@ def Nas.Keys.k_int(k: Nas.Keys) -> B.Bytes():
   match k:
     case Keys{k_int, k_enc, ea, ia, bearer}:
       k_int
+
+def Nas.Keys.ea(k: Nas.Keys) -> Nas.Ea:
+  match k:
+    case Keys{k_int, k_enc, ea, ia, bearer}:
+      ea
 
 def Nas.Keys.ia(k: Nas.Keys) -> Nas.Ia:
   match k:
@@ -314,6 +333,12 @@ def Nas.Ctx.ul(ctx: Nas.Ctx) -> Maybe<&2, Nas.Count>:
   match ctx:
     case Ctx{keys, dl, ul}:
       ul
+
+# Either COUNT has reached the renewal threshold.
+def Nas.Ctx.due(ctx: Nas.Ctx) -> Bool:
+  match ctx:
+    case Ctx{keys, dl, ul}:
+      Bool.or(Nas.Count.due(dl), Nas.Count.due_ul(ul))
 
 type Nas.Protected is Data:
   Protected{msg: B.Bytes(), ctx: Nas.Ctx}

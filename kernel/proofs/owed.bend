@@ -79,6 +79,8 @@ def Ow.phase_keep(+p: S.Phase, +psi: U32, +q: U32, +h: {S.Phase.owes(p, psi) == 
       h
     case S.Switching{guard, ctx, nh, released}:
       h
+    case S.Renewing{guard, ctx, nh, step}:
+      h
     case S.Releasing{guard}:
       h
 
@@ -99,6 +101,8 @@ def Ow.phase_add(+p: S.Phase, +q: U32, +h: {Tb.Table.present(U32, S.Phase.pendin
     case S.Registered{ctx, nh, released}:
       h
     case S.Switching{guard, ctx, nh, released}:
+      h
+    case S.Renewing{guard, ctx, nh, step}:
       h
     case S.Releasing{guard}:
       h

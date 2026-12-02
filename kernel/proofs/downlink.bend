@@ -88,7 +88,7 @@ def Fq.nil_wit(+b: Maybe<&2, Sec.Nas.Ctx>) -> N.Fresh.Left(b, []):
     case None{}:
       (Fq.keys0(), {==})
     case Some{Sec.Ctx{kb, db, ub}}:
-      {==}
+      Inl{{==}}
 
 def Fq.at_present(m: Maybe<&2, Sec.Nas.Count>, +d: Sec.Nas.Count, +h: {N.Fresh.at(m, d) == True{} : Bool}) -> {Tb.Table.present(Sec.Nas.Count, m) == True{} : Bool}:
   match m:
@@ -102,7 +102,7 @@ def Fq.from_wit(+b: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +h: {N.F
     case None{}:
       Empty.absurd(N.Fresh.Left(None{}, msgs), P.Refute.bool(h))
     case Some{Sec.Ctx{kb, db, ub}}:
-      h
+      Inl{h}
 
 def Fq.gone_wit(+b: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +h: {N.Fresh.gone(b, msgs) == True{} : Bool}) -> N.Fresh.Left(b, msgs):
   match msgs:
@@ -116,7 +116,7 @@ def Fq.into_wit(+b: Maybe<&2, Sec.Nas.Ctx>, +ka: Sec.Nas.Keys, +da: Sec.Nas.Coun
     case None{}:
       (ka, Fq.at_present(N.Fresh.run(msgs, ka, Sec.Nas.Count.zero()), da, h))
     case Some{Sec.Ctx{+kb, +db, ub}}:
-      Fq.at_present(N.Fresh.run(msgs, kb, db), da, P.Bool.and_true_r(Sec.Nas.Keys.same(kb, ka), N.Fresh.at(N.Fresh.run(msgs, kb, db), da), h))
+      Inl{Fq.at_present(N.Fresh.run(msgs, kb, db), da, P.Bool.and_true_r(Sec.Nas.Keys.same(kb, ka), N.Fresh.at(N.Fresh.run(msgs, kb, db), da), h))}
 
 def Fq.wit_of(+b: Maybe<&2, Sec.Nas.Ctx>, +c: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +h: {N.Fresh.holds(b, c, msgs) == True{} : Bool}) -> N.Fresh.Left(b, msgs):
   match c:
@@ -125,36 +125,72 @@ def Fq.wit_of(+b: Maybe<&2, Sec.Nas.Ctx>, +c: Maybe<&2, Sec.Nas.Ctx>, +msgs: Lis
     case None{}:
       Fq.gone_wit(b, msgs, h)
 
+# A renewal's messages run from 0 under keys other than b's.
+def Fq.renews_wit(+b: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +ka: Sec.Nas.Keys, +da: Sec.Nas.Count, +ua: Maybe<&2, Sec.Nas.Count>, +msgs: List<&2, B.Bytes()>, +h: {N.Fresh.renews(b, r, ka, da, ua, msgs) == True{} : Bool}) -> N.Fresh.Left(b, msgs):
+  match b r:
+    case Some{Sec.Ctx{+kb, +db, +ub}} Some{Sec.Ctx{+kr, +dr, +ur}}:
+      +run = N.Fresh.run(msgs, ka, Sec.Nas.Count.zero())
+      +x3 = Bool.not(Tb.Table.present(Sec.Nas.Count, ua))
+      +x2 = Bool.and(x3, N.Fresh.at(run, da))
+      +x1 = Bool.and(Bool.not(Sec.Nas.Keys.same(kb, ka)), x2)
+      +h1 = P.Bool.and_true_r(Sec.Nas.Count.same(db, dr), x1, P.Bool.and_true_r(Sec.Nas.Keys.same(kb, kr), Bool.and(Sec.Nas.Count.same(db, dr), x1), h))
+      +hn = P.Bool.and_true_l(Bool.not(Sec.Nas.Keys.same(kb, ka)), x2, h1)
+      +hp = Fq.at_present(run, da, P.Bool.and_true_r(x3, N.Fresh.at(run, da), P.Bool.and_true_r(Bool.not(Sec.Nas.Keys.same(kb, ka)), x2, h1)))
+      Inr{(ka, P.Bool.and_intro(Bool.not(Sec.Nas.Keys.same(kb, ka)), Tb.Table.present(Sec.Nas.Count, run), hn, hp))}
+    case Some{Sec.Ctx{kb, db, ub}} None{}:
+      Empty.absurd(N.Fresh.Left(Some{Sec.Ctx{kb, db, ub}}, msgs), P.Refute.bool(h))
+    case None{} Some{c}:
+      Empty.absurd(N.Fresh.Left(None{}, msgs), P.Refute.bool(h))
+    case None{} None{}:
+      Empty.absurd(N.Fresh.Left(None{}, msgs), P.Refute.bool(h))
+
+def Fq.or_wit(+b: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +ka: Sec.Nas.Keys, +da: Sec.Nas.Count, +ua: Maybe<&2, Sec.Nas.Count>, +msgs: List<&2, B.Bytes()>, +x: Bool, +ex: {N.Fresh.into(b, ka, da, msgs) == x : Bool}, +h: {Bool.or(x, N.Fresh.renews(b, r, ka, da, ua, msgs)) == True{} : Bool}) -> N.Fresh.Left(b, msgs):
+  match x:
+    case True{}:
+      Fq.into_wit(b, ka, da, msgs, ex)
+    case False{}:
+      Fq.renews_wit(b, r, ka, da, ua, msgs, h)
+
+def Fq.okay_wit(+b: Maybe<&2, Sec.Nas.Ctx>, +c: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +h: {N.Fresh.okay(b, c, r, msgs) == True{} : Bool}) -> N.Fresh.Left(b, msgs):
+  match c:
+    case Some{Sec.Ctx{+ka, +da, +ua}}:
+      Fq.or_wit(b, r, ka, da, ua, msgs, N.Fresh.into(b, ka, da, msgs), {==}, h)
+    case None{}:
+      Fq.gone_wit(b, msgs, h)
+
 # What the law asks of a context a row holds.
-def Fq.law_holds(+b: Maybe<&2, Sec.Nas.Ctx>, +a: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +h: {N.Fresh.holds(b, a, msgs) == True{} : Bool}) -> N.Fresh.Law(b, a, msgs):
+def Fq.law_okay(+b: Maybe<&2, Sec.Nas.Ctx>, +a: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +h: {N.Fresh.okay(b, a, r, msgs) == True{} : Bool}) -> N.Fresh.Law(b, a, r, msgs):
   match a:
-    case Some{Sec.Ctx{+ka, +da, ua}}:
+    case Some{Sec.Ctx{+ka, +da, +ua}}:
       h
     case None{}:
       Fq.gone_wit(b, msgs, h)
 
+def Fq.law_holds(+b: Maybe<&2, Sec.Nas.Ctx>, +a: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +h: {N.Fresh.holds(b, a, msgs) == True{} : Bool}) -> N.Fresh.Law(b, a, r, msgs):
+  Fq.law_okay(b, a, r, msgs, PF.Fs.okay_of(b, a, r, msgs, h))
+
 # The transaction in order
 # ------------------------
 
-def Fq.rephase(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +key: U32, +p: S.Phase, +ues: Tb.Table(S.Ue), +w: Bool, +x: Bool, +ex: {U32.is_eq(key, k) == x : Bool}, +hs: {PF.Fs.write(st, key, S.Phase.nas(p), acts) == True{} : Bool}, +e: {PH.Hs.rows(k, PH.Fresh{PF.Fs.ctx(st, k), Fq.msgs_if(w, N.Acts.nas(k, acts))}, ues) == True{} : Bool}, +wi: Fq.WitIf(w, PF.Fs.ctx(st, k), N.Acts.nas(k, acts))) -> Fq.Now(k, PF.Fs.ctx(st, k), N.Acts.nas(k, acts), Bool.or(x, w), S.Ues.rephase(key, p, ues)):
+def Fq.rephase(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +key: U32, +p: S.Phase, +ues: Tb.Table(S.Ue), +w: Bool, +x: Bool, +ex: {U32.is_eq(key, k) == x : Bool}, +hs: {PF.Fs.wrote(st, key, p, acts) == True{} : Bool}, +e: {PH.Hs.rows(k, PH.Fresh{PF.Fs.ctx(st, k), Fq.msgs_if(w, N.Acts.nas(k, acts))}, ues) == True{} : Bool}, +wi: Fq.WitIf(w, PF.Fs.ctx(st, k), N.Acts.nas(k, acts))) -> Fq.Now(k, PF.Fs.ctx(st, k), N.Acts.nas(k, acts), Bool.or(x, w), S.Ues.rephase(key, p, ues)):
   match x:
     case True{}:
       +ek = P.U32.eq_of_is_eq(key, k, ex)
-      +hk : {PF.Fs.write(st, k, S.Phase.nas(p), acts) == True{} : Bool} = (%ek : {PF.Fs.write(st, _, S.Phase.nas(p), acts) == True{} : Bool}; hs)
+      +hk : {PF.Fs.wrote(st, k, p, acts) == True{} : Bool} = (%ek : {PF.Fs.wrote(st, _, p, acts) == True{} : Bool}; hs)
       +r : PH.Rw = PH.Fresh{PF.Fs.ctx(st, k), N.Acts.nas(k, acts)}
-      ((%Equal.sym(U32, key, k, ek) : {PH.Hs.rows(k, r, S.Ues.rephase(_, p, ues)) == True{} : Bool}; PH.Hs.rephase_on(k, r, p, ues, hk)), Fq.wit_of(PF.Fs.ctx(st, k), S.Phase.nas(p), N.Acts.nas(k, acts), hk))
+      ((%Equal.sym(U32, key, k, ek) : {PH.Hs.rows(k, r, S.Ues.rephase(_, p, ues)) == True{} : Bool}; PH.Hs.rephase_on(k, r, p, ues, hk)), Fq.okay_wit(PF.Fs.ctx(st, k), S.Phase.nas(p), S.Phase.retired(p), N.Acts.nas(k, acts), hk))
     case False{}:
       (PH.Hs.rephase_other(k, PH.Fresh{PF.Fs.ctx(st, k), Fq.msgs_if(w, N.Acts.nas(k, acts))}, key, p, ues, ex, e), wi)
 
-def Fq.put(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +key: U32, +u: S.Ue, +ues: Tb.Table(S.Ue), +w: Bool, +x: Bool, +ex: {U32.is_eq(key, k) == x : Bool}, +hs: {PF.Fs.write(st, key, S.Phase.nas(S.Ue.phase(u)), acts) == True{} : Bool}, +e: {PH.Hs.rows(k, PH.Fresh{PF.Fs.ctx(st, k), Fq.msgs_if(w, N.Acts.nas(k, acts))}, ues) == True{} : Bool}, +wi: Fq.WitIf(w, PF.Fs.ctx(st, k), N.Acts.nas(k, acts))) -> Fq.Now(k, PF.Fs.ctx(st, k), N.Acts.nas(k, acts), Bool.or(x, w), S.Ues.put(key, u, ues)):
+def Fq.put(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +key: U32, +u: S.Ue, +ues: Tb.Table(S.Ue), +w: Bool, +x: Bool, +ex: {U32.is_eq(key, k) == x : Bool}, +hs: {PF.Fs.wrote(st, key, S.Ue.phase(u), acts) == True{} : Bool}, +e: {PH.Hs.rows(k, PH.Fresh{PF.Fs.ctx(st, k), Fq.msgs_if(w, N.Acts.nas(k, acts))}, ues) == True{} : Bool}, +wi: Fq.WitIf(w, PF.Fs.ctx(st, k), N.Acts.nas(k, acts))) -> Fq.Now(k, PF.Fs.ctx(st, k), N.Acts.nas(k, acts), Bool.or(x, w), S.Ues.put(key, u, ues)):
   match x:
     case True{}:
       +ek = P.U32.eq_of_is_eq(key, k, ex)
-      +hk : {PF.Fs.write(st, k, S.Phase.nas(S.Ue.phase(u)), acts) == True{} : Bool} = (%ek : {PF.Fs.write(st, _, S.Phase.nas(S.Ue.phase(u)), acts) == True{} : Bool}; hs)
+      +hk : {PF.Fs.wrote(st, k, S.Ue.phase(u), acts) == True{} : Bool} = (%ek : {PF.Fs.wrote(st, _, S.Ue.phase(u), acts) == True{} : Bool}; hs)
       +r : PH.Rw = PH.Fresh{PF.Fs.ctx(st, k), N.Acts.nas(k, acts)}
       +hc : {PH.Hs.rows(k, r, S.Ues.sift(S.Clear{key, u}, ues)) == True{} : Bool} = (%Equal.sym(U32, key, k, ek) : {PH.Hs.rows(k, r, S.Ues.sift(S.Clear{_, u}, ues)) == True{} : Bool}; PH.Hs.clear(k, r, u, ues))
       +hh = P.Bool.or_r(Bool.not(U32.is_eq(key, k)), PH.Hs.holds(r, S.Ue.phase(u)), hk)
-      (P.Bool.and_intro(Bool.or(Bool.not(U32.is_eq(key, k)), PH.Hs.holds(r, S.Ue.phase(u))), PH.Hs.rows(k, r, S.Ues.sift(S.Clear{key, u}, ues)), hh, hc), Fq.wit_of(PF.Fs.ctx(st, k), S.Phase.nas(S.Ue.phase(u)), N.Acts.nas(k, acts), hk))
+      (P.Bool.and_intro(Bool.or(Bool.not(U32.is_eq(key, k)), PH.Hs.holds(r, S.Ue.phase(u))), PH.Hs.rows(k, r, S.Ues.sift(S.Clear{key, u}, ues)), hh, hc), Fq.okay_wit(PF.Fs.ctx(st, k), S.Phase.nas(S.Ue.phase(u)), S.Phase.retired(S.Ue.phase(u)), N.Acts.nas(k, acts), hk))
     case False{}:
       +r : PH.Rw = PH.Fresh{PF.Fs.ctx(st, k), Fq.msgs_if(w, N.Acts.nas(k, acts))}
       +hh = P.Bool.or_l(Bool.not(U32.is_eq(key, k)), PH.Hs.holds(r, S.Ue.phase(u)), (%Equal.sym(Bool, U32.is_eq(key, k), False{}, ex) : {Bool.not(_) == True{} : Bool}; {==}))
@@ -399,7 +435,7 @@ def Fq.spare_nas(+k: U32, +acts: List<&2, N.Act>, +h: {N.Acts.spare(k, acts) == 
 # --------------------------
 
 def Fq.Law(+st: S.State, +k: U32, +o: N.Step()) -> Type:
-  N.Fresh.Law(PF.Fs.ctx(st, k), S.Ue.nas(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o)))), N.Acts.nas(k, K.Kernel.actions(o)))
+  N.Fresh.Law(PF.Fs.ctx(st, k), S.Ue.nas(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o)))), S.Ue.retired(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o)))), N.Acts.nas(k, K.Kernel.actions(o)))
 
 def Fq.fin_nil(+k: U32, +b: Maybe<&2, Sec.Nas.Ctx>, +ms: List<&2, B.Bytes()>, +ues: Tb.Table(S.Ue), +e: {PH.Hs.rows(k, PH.Fresh{b, []}, ues) == True{} : Bool}, +en: {ms == [] : List<&2, B.Bytes()>}) -> Fq.Fin(k, b, ms, ues):
   +sn = Equal.sym(List<&2, B.Bytes()>, ms, [], en)
@@ -434,14 +470,14 @@ def Fq.fin_out(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == Tru
     case (+tx, +acts):
       Fq.fin_of(st, k, eu, tx, acts, Fq.unique_nas(st, tx, acts, eu, PL.Lv.does_fs(st, tx, acts, PL.Lv.homed(st, tx, S.State.ues(st)), h)))
 
-def Fq.law_rows(+k: U32, +b: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +ues: Tb.Table(S.Ue), +e: {PH.Hs.rows(k, PH.Fresh{b, msgs}, ues) == True{} : Bool}, +wt: N.Fresh.Left(b, msgs), +m: Maybe<&2, S.Ue>, +em: {Tb.Table.get(S.Ue, k, ues) == m : Maybe<&2, S.Ue>}) -> N.Fresh.Law(b, S.Ue.nas(m), msgs):
+def Fq.law_rows(+k: U32, +b: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +ues: Tb.Table(S.Ue), +e: {PH.Hs.rows(k, PH.Fresh{b, msgs}, ues) == True{} : Bool}, +wt: N.Fresh.Left(b, msgs), +m: Maybe<&2, S.Ue>, +em: {Tb.Table.get(S.Ue, k, ues) == m : Maybe<&2, S.Ue>}) -> N.Fresh.Law(b, S.Ue.nas(m), S.Ue.retired(m), msgs):
   match m:
     case None{}:
       wt
     case Some{+v}:
-      Fq.law_holds(b, S.Phase.nas(S.Ue.phase(v)), msgs, PH.Nc.found(k, PH.Fresh{b, msgs}, ues, e, v, em))
+      Fq.law_okay(b, S.Phase.nas(S.Ue.phase(v)), S.Phase.retired(S.Ue.phase(v)), msgs, PH.Nc.found(k, PH.Fresh{b, msgs}, ues, e, v, em))
 
-def Fq.law_fin(+k: U32, +b: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +ues: Tb.Table(S.Ue), +f: Fq.Fin(k, b, msgs, ues)) -> N.Fresh.Law(b, S.Ue.nas(Tb.Table.get(S.Ue, k, ues)), msgs):
+def Fq.law_fin(+k: U32, +b: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +ues: Tb.Table(S.Ue), +f: Fq.Fin(k, b, msgs, ues)) -> N.Fresh.Law(b, S.Ue.nas(Tb.Table.get(S.Ue, k, ues)), S.Ue.retired(Tb.Table.get(S.Ue, k, ues)), msgs):
   match f:
     case (+e, +wt):
       Fq.law_rows(k, b, msgs, ues, e, wt, Tb.Table.get(S.Ue, k, ues), {==})
@@ -465,12 +501,13 @@ def Fq.sx(+st: S.State, +k: U32, +o: N.GOut(), +hx: {PW.Sx.only(N.Out.tx(o)) == 
       +en = PF.Fs.amute_nas(k, xs, PF.Fs.amute_app(acts, g, hm, Fq.gone_mute(S.Tx.keeps_sessions(tx), S.State.sessions(st), S.State.sessions(S.Tx.apply(tx, st)))))
       +after = S.State.ues(K.Kernel.state(N.Step.of(st, (tx, acts))))
       +er = Equal.trans(Tb.Table(S.Ue), after, PT.Tk.ues(tx, S.State.ues(st)), S.State.ues(st), PT.Tk.render(st, (tx, acts)), PT.Tk.ues_sx(tx, S.State.ues(st), hx))
-      (%Equal.sym(Tb.Table(S.Ue), after, S.State.ues(st), er) : N.Fresh.Law(b, S.Ue.nas(Tb.Table.get(S.Ue, k, _)), N.Acts.nas(k, xs)); (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, xs), [], en) : N.Fresh.Law(b, b, _); Fq.law_holds(b, b, [], PF.Fs.holds_self(b))))
+      (%Equal.sym(Tb.Table(S.Ue), after, S.State.ues(st), er) : N.Fresh.Law(b, S.Ue.nas(Tb.Table.get(S.Ue, k, _)), S.Ue.retired(Tb.Table.get(S.Ue, k, _)), N.Acts.nas(k, xs)); (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, xs), [], en) : N.Fresh.Law(b, b, S.Ue.retired(Tb.Table.get(S.Ue, k, S.State.ues(st))), _); Fq.law_holds(b, b, S.Ue.retired(Tb.Table.get(S.Ue, k, S.State.ues(st))), [], PF.Fs.holds_self(b))))
 
 # Nothing written, nothing sent to k.
 def Fq.keep(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +h: {N.Acts.spare(k, acts) == True{} : Bool}) -> Fq.Law(st, k, (st, acts)):
   +b = PF.Fs.ctx(st, k)
-  (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, acts), [], Fq.spare_nas(k, acts, h)) : N.Fresh.Law(b, b, _); Fq.law_holds(b, b, [], PF.Fs.holds_self(b)))
+  +r = S.Ue.retired(Tb.Table.get(S.Ue, k, S.State.ues(st)))
+  (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, acts), [], Fq.spare_nas(k, acts, h)) : N.Fresh.Law(b, b, r, _); Fq.law_holds(b, b, r, [], PF.Fs.holds_self(b)))
 
 # An association's contexts re-initialised: the handovers it takes part in
 # end (an outcome), then its contexts go, with no NAS message.
@@ -506,7 +543,7 @@ def Fq.ready(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{
   +e2 : {List.append(&2, B.Bytes(), ms, N.Acts.nas(k, acts)) == ms : List<&2, B.Bytes()>} = (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, acts), [], Fq.spare_nas(k, acts, sp)) : {List.append(&2, B.Bytes(), ms, _) == ms : List<&2, B.Bytes()>}; PF.Fs.app_nil(ms))
   +en = Equal.trans(List<&2, B.Bytes()>, N.Acts.nas(k, List.append(&2, N.Act, N.Step.acts(rs), acts)), List.append(&2, B.Bytes(), ms, N.Acts.nas(k, acts)), ms, PF.Fs.nas_app(k, N.Step.acts(rs), acts), e2)
   h = Fq.law_fin(k, b, ms, S.State.ues(x2), Fq.assocs_fin(k, b, ms, x, S.Assocs.set(assoc, id, S.State.assocs(x), ok), Fq.reset(st, k, eu, assoc)))
-  (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, List.append(&2, N.Act, N.Step.acts(rs), acts)), ms, en) : N.Fresh.Law(b, S.Ue.nas(Tb.Table.get(S.Ue, k, S.State.ues(x2))), _); h)
+  (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, List.append(&2, N.Act, N.Step.acts(rs), acts)), ms, en) : N.Fresh.Law(b, S.Ue.nas(Tb.Table.get(S.Ue, k, S.State.ues(x2))), S.Ue.retired(Tb.Table.get(S.Ue, k, S.State.ues(x2))), _); h)
 
 # Configuration writes no context; what it asks the UPF is mute.
 def Fq.step_nas(+s: S.State, +o: N.GOut(), +k: U32, +hm: {PF.Fs.amute(N.Out.acts(o)) == True{} : Bool}) -> {N.Acts.nas(k, K.Kernel.actions(N.Step.of(s, o))) == [] : List<&2, B.Bytes()>}:

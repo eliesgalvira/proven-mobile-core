@@ -250,7 +250,10 @@ def Side.unanswered(m: Maybe<&2, Side>, +a: U32) -> Bool:
 # is a context the InitialUEMessage has just made, before its first procedure
 # places it; no stored context is in it (amf.contexts.guarded). The SUPI a
 # SUCI de-conceals to stays in Authenticating, out of the SUPI index, until
-# 5G-AKA verifies it.
+# 5G-AKA verifies it. A registered UE whose NAS COUNT nears its end renews
+# its keys (Renewing, under T3560): its context stays in force through the
+# new challenge, and the context Security Mode takes into use replaces it
+# while the old one is kept, retired, until the UE completes.
 type Phase is Data:
   Created{}
   Identifying{guard: Guard}
@@ -260,7 +263,23 @@ type Phase is Data:
   Registered{ctx: N.Nas.Ctx, nh: Nh, released: Maybe<&2, Side>}
   Switching{guard: Guard, ctx: N.Nas.Ctx, nh: Nh, released: List<&2, U32>}
   Handover{ctx: N.Nas.Ctx, nh: Nh, source: U32, leg: Leg, owed: List<&2, U32>}
+  Renewing{guard: Guard, ctx: N.Nas.Ctx, nh: Nh, step: Renewal}
   Releasing{guard: Guard}
+
+# A renewal's step: the Authentication Request out under the context in
+# force, or the Security Mode Command out under the new one, the old context
+# kept.
+type Renewal is Data:
+  Challenge{av: Au.Av}
+  Rekey{old: N.Nas.Ctx}
+
+# The context a renewal retired, kept until Security Mode completes.
+def Renewal.retired(r: Renewal) -> Maybe<&2, N.Nas.Ctx>:
+  match r:
+    case Challenge{av}:
+      None{}
+    case Rekey{old}:
+      Some{old}
 
 def Phase.guard(p: Phase) -> Maybe<&2, Guard>:
   match p:
@@ -280,6 +299,8 @@ def Phase.guard(p: Phase) -> Maybe<&2, Guard>:
       Some{guard}
     case Handover{ctx, nh, source, leg, owed}:
       Some{Guard{0}}
+    case Renewing{guard, ctx, nh, step}:
+      Some{guard}
     case Releasing{guard}:
       Some{guard}
 
@@ -305,6 +326,8 @@ def Phase.with_guard(p: Phase, g: Guard) -> Phase:
       ContextSetup{g, ctx, nh, response, complete}
     case Switching{guard, ctx, nh, released}:
       Switching{g, ctx, nh, released}
+    case Renewing{guard, ctx, nh, step}:
+      Renewing{g, ctx, nh, step}
     case Releasing{guard}:
       Releasing{g}
     case other:
@@ -320,6 +343,8 @@ def Phase.ctx(p: Phase) -> Maybe<&2, N.Nas.Ctx>:
     case Registered{ctx, nh, released}:
       Some{ctx}
     case Switching{guard, ctx, nh, released}:
+      Some{ctx}
+    case Renewing{guard, ctx, nh, step}:
       Some{ctx}
     case _:
       None{}
@@ -344,6 +369,8 @@ def Phase.with_ctx(p: Phase, c: N.Nas.Ctx) -> Phase:
       Registered{c, nh, released}
     case Switching{guard, ctx, nh, released}:
       Switching{guard, c, nh, released}
+    case Renewing{guard, ctx, nh, step}:
+      Renewing{guard, c, nh, step}
     case other:
       other
 
@@ -412,6 +439,16 @@ def Phase.nh(p: Phase) -> Maybe<&2, Nh>:
       Some{nh}
     case Handover{ctx, nh, source, leg, owed}:
       Some{nh}
+    case Renewing{guard, ctx, nh, step}:
+      Some{nh}
+    case _:
+      None{}
+
+# The context a renewal retired, while its new one is not yet complete.
+def Phase.retired(p: Phase) -> Maybe<&2, N.Nas.Ctx>:
+  match p:
+    case Renewing{guard, ctx, nh, step}:
+      Renewal.retired(step)
     case _:
       None{}
 
@@ -530,6 +567,11 @@ def Ue.with_tmsi(u: Ue, t: U32) -> Ue:
     case Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
       Ue{assoc, ran_id, stream, supi, Some{t}, reg, ngksi, phase, last_dl}
 
+def Ue.with_ngksi(u: Ue, k: U32) -> Ue:
+  match u:
+    case Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
+      Ue{assoc, ran_id, stream, supi, tmsi, reg, k, phase, last_dl}
+
 def Ue.with_reg(u: Ue, r: B.Bytes()) -> Ue:
   match u:
     case Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
@@ -573,6 +615,13 @@ def Ue.nas(m: Maybe<&2, Ue>) -> Maybe<&2, N.Nas.Ctx>:
       None{}
     case Some{u}:
       Phase.nas(Ue.phase(u))
+
+def Ue.retired(m: Maybe<&2, Ue>) -> Maybe<&2, N.Nas.Ctx>:
+  match m:
+    case None{}:
+      None{}
+    case Some{u}:
+      Phase.retired(Ue.phase(u))
 
 def Ue.owes(m: Maybe<&2, Ue>, +psi: U32) -> Bool:
   match m:
