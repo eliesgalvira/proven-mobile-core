@@ -133,12 +133,21 @@ def Route.of_ies(st: S.State, +assoc: U32, stream: U32, kind: Nat, code: Nat, en
     case Done{(ies, c)}:
       Route.dispatch(st, assoc, stream, kind, code, ies, entropy)
 
+# An Error Indication is only logged, whatever is wrong with it: one answered
+# with another would go back and forth for ever (TS 38.413 §10.5).
+def Route.of_kind(st: S.State, +assoc: U32, stream: U32, kind: Nat, code: Nat, entropy: B.Bytes(), value: B.Bytes(), indication: Bool) -> N.Step():
+  match indication:
+    case True{}:
+      (st, [N.Note{F.Warn{}, "NGAP: Error Indication received"}])
+    case False{}:
+      Route.of_ies(st, assoc, stream, kind, code, entropy, Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}))
+
 def Route.of_pdu(st: S.State, +assoc: U32, stream: U32, entropy: B.Bytes(), r: Result<&2, &2, B.Err, Fr.Pdu>) -> N.Step():
   match r:
     case Fail{e}:
       (st, N.Ngap.bad_pdu(assoc))
-    case Done{Fr.Pdu{kind, code, crit, value}}:
-      Route.of_ies(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), entropy, Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}))
+    case Done{Fr.Pdu{+kind, +code, crit, value}}:
+      Route.of_kind(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), entropy, value, N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)))
 
 def Route.data(st: S.State, +assoc: U32, stream: U32, bytes: B.Bytes(), entropy: B.Bytes()) -> N.Step():
   Route.of_pdu(st, assoc, stream, entropy, Fr.Pdu.read(bytes))

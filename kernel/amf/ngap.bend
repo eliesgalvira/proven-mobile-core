@@ -105,6 +105,9 @@ def Ngap.is_procedure(kind: Nat, code: Nat, k: U32, c: U32) -> Bool:
 def Ngap.is_ng_setup(+kind: Nat, +code: Nat) -> Bool:
   Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.NGSetup())
 
+def Ngap.is_error_indication(+kind: Nat, +code: Nat) -> Bool:
+  Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.ErrorIndication())
+
 def Ngap.is_initial_ue_message(+kind: Nat, +code: Nat) -> Bool:
   Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.InitialUEMessage())
 
@@ -536,9 +539,10 @@ def Acts.seeds(+k_amf: B.Bytes(), +k: U32, +n: S.Nh, acts: List<&2, Act>) -> Boo
       Bool.or(Act.seeds(k_amf, k, n, a), Acts.seeds(k_amf, k, n, more))
 
 # The messages a gNB sends the AMF, by PDU kind and procedure code (TS 38.413
-# §9.4.3), whose errors have no answer but Error Indication (§10.3.5, §10.4):
-# class 2 messages, responses, and Handover Cancel, which has no unsuccessful
-# outcome.
+# §9.4.3), whose errors the AMF answers with Error Indication: class 2 messages
+# and Handover Cancel, which has no unsuccessful outcome, as §10.3.5 and §10.4
+# want; and responses, where they want the procedure ended by local error
+# handling, which is left to the procedure's guard.
 type Plain is Data:
   InitialUe{}
   UplinkNas{}
@@ -648,7 +652,7 @@ def Ngap.numbered(kind: Nat, code: Nat, k: Nat, c: Nat) -> Bool:
 # The messages of the implemented procedures: those above, Path Switch Request
 # (0, 25), Handover Required (0, 12) and NG Setup Request (0, 21).
 def Ngap.implemented(+kind: Nat, +code: Nat) -> Bool:
-  Bool.or(Ngap.numbered(kind, code, 0n, 21n), Bool.or(Ngap.numbered(kind, code, 0n, 15n), Bool.or(Ngap.numbered(kind, code, 0n, 46n), Bool.or(Ngap.numbered(kind, code, 1n, 14n), Bool.or(Ngap.numbered(kind, code, 0n, 42n), Bool.or(Ngap.numbered(kind, code, 1n, 41n), Bool.or(Ngap.numbered(kind, code, 1n, 29n), Bool.or(Ngap.numbered(kind, code, 0n, 25n), Bool.or(Ngap.numbered(kind, code, 1n, 28n), Bool.or(Ngap.numbered(kind, code, 0n, 12n), Bool.or(Ngap.numbered(kind, code, 1n, 13n), Bool.or(Ngap.numbered(kind, code, 2n, 13n), Bool.or(Ngap.numbered(kind, code, 0n, 11n), Bool.or(Ngap.numbered(kind, code, 0n, 10n), Ngap.numbered(kind, code, 0n, 49n)))))))))))))))
+  Bool.or(Ngap.numbered(kind, code, 0n, 21n), Bool.or(Ngap.numbered(kind, code, 0n, 9n), Bool.or(Ngap.numbered(kind, code, 0n, 15n), Bool.or(Ngap.numbered(kind, code, 0n, 46n), Bool.or(Ngap.numbered(kind, code, 1n, 14n), Bool.or(Ngap.numbered(kind, code, 0n, 42n), Bool.or(Ngap.numbered(kind, code, 1n, 41n), Bool.or(Ngap.numbered(kind, code, 1n, 29n), Bool.or(Ngap.numbered(kind, code, 0n, 25n), Bool.or(Ngap.numbered(kind, code, 1n, 28n), Bool.or(Ngap.numbered(kind, code, 0n, 12n), Bool.or(Ngap.numbered(kind, code, 1n, 13n), Bool.or(Ngap.numbered(kind, code, 2n, 13n), Bool.or(Ngap.numbered(kind, code, 0n, 11n), Bool.or(Ngap.numbered(kind, code, 0n, 10n), Ngap.numbered(kind, code, 0n, 49n))))))))))))))))
 
 # One refusal and a log line: Error Indication, or a Path Switch Request
 # Failure that names no UE context.

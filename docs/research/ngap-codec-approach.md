@@ -107,7 +107,7 @@ The free5GC and asn1c runtimes interpret their descriptors at run time; that par
    - Constrained, normally-small, semi-constrained and unconstrained whole numbers.
    - Length determinants.
    - Open types and `CONTAINING` octet strings.
-   - Lengths of 16K or more, which need fragmentation, are rejected and the rejection is stated as a law. VUPER makes the same cut, and the subset does not need longer lengths.
+   - Lengths of 16K or more go in fragments (X.691 §11.9.3.8), read and written. VUPER leaves them out, and the first cut here did too, but the subset needs them: an UL PDCP SN18 receive status goes up to 131072 bits, and an open type or a container has no bound of its own.
 2. **Generator.** It lives outside the kernel and its language is open. It reads `38413-*.asn` at a pinned release and a list of IEs to understand, and emits:
    - Bend datatypes. Integers too large for U32 become `Nat`.
    - First-order `decode`, `encode` and `valid` per type, plus proof terms.
