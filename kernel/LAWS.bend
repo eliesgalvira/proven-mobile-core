@@ -1392,6 +1392,16 @@ law ngap.view.duplicate_rejected:
   for +e: {Fr.View.prelude(known, ies) == Done{ies2} : Result<&2, &2, B.Err, List<&2, Fr.Ie>>}
   {Fr.Ies.no_dups(ies) == True{} : Bool}
 
+# Telling that no id repeats costs the square of the IEs' number, and a peer
+# without NG Setup may send 52000 in a message. No message of §9.2 has 64 IEs: one
+# of more than 256 fails its view, whatever they are, and what a failed view's
+# answer reads of it (Ng.Ngap.single) is nothing.
+law ngap.view.many_rejected:
+  for +known: List<&2, U32>
+  for +ies: List<&2, Fr.Ie>
+  ({Nat.is_lt(256n, List.length(&2, Fr.Ie, ies)) == True{} : Bool} -> {Fr.View.prelude(known, ies) == Fail{B.Invalid{0}} : Result<&2, &2, B.Err, List<&2, Fr.Ie>>} & {Ng.Ngap.single(ies, Fr.Ies.once(ies)) == [] : List<&2, Fr.Ie>})
+  & ({Nat.is_lt(256n, List.length(&2, Fr.Ie, ies)) == False{} : Bool} -> {Fr.Ies.once(ies) == Fr.Ies.no_dups(ies) : Bool})
+
 # GHSA-cfp8-93x2-6h9x: the InitialUEMessage view succeeds only when
 # RAN-UE-NGAP-ID (85), NAS-PDU (38), UserLocationInformation (121) and
 # RRCEstablishmentCause (90) are each present exactly once.
@@ -1733,6 +1743,7 @@ law amf.path_switch.syntax:
   for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
   for +ev: {GV.PathSwitchRequest.view(ies) == Fail{err} : Result<&2, &2, B.Err, GV.PathSwitchRequest.View>}
   for +ed: {Fr.Ies.no_dups(ies) == True{} : Bool}
+  for +en: {Nat.is_lt(256n, List.length(&2, Fr.Ie, ies)) == False{} : Bool}
   for +ela: {Fr.Ies.lookup(100, ies) == Some{va} : Maybe<&2, B.Bytes()>}
   for +era: {Fr.View.exact(G.AMF_UE_NGAP_ID(), G.AMF_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(va)})) == Done{amf} : Result<&2, &2, B.Err, B.Bytes()>}
   for +elr: {Fr.Ies.lookup(85, ies) == Some{vr} : Maybe<&2, B.Bytes()>}
@@ -1790,6 +1801,7 @@ law amf.handover.required_syntax:
   for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
   for +ev: {GV.HandoverRequired.view(ies) == Fail{err} : Result<&2, &2, B.Err, GV.HandoverRequired.View>}
   for +ed: {Fr.Ies.no_dups(ies) == True{} : Bool}
+  for +en: {Nat.is_lt(256n, List.length(&2, Fr.Ie, ies)) == False{} : Bool}
   for +ela: {Fr.Ies.lookup(10, ies) == Some{va} : Maybe<&2, B.Bytes()>}
   for +era: {Fr.View.exact(G.AMF_UE_NGAP_ID(), G.AMF_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(va)})) == Done{amf} : Result<&2, &2, B.Err, B.Bytes()>}
   for +elr: {Fr.Ies.lookup(85, ies) == Some{vr} : Maybe<&2, B.Bytes()>}

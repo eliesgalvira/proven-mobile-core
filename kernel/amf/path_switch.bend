@@ -169,7 +169,7 @@ def Ps.unread_in(assoc: U32, stream: U32, +ies: List<&2, Fr.Ie>) -> N.GOut():
   Ps.unread_as(assoc, stream, N.Ngap.amf_id_in(Fr.Ies.lookup(G.Id.SourceAMF_UE_NGAP_ID(), ies)), N.Ngap.ran_id_in(Fr.Ies.lookup(G.Id.RAN_UE_NGAP_ID(), ies)), Ps.items_in(Fr.Ies.lookup(G.Id.PDUSessionResourceToBeSwitchedDLList(), ies)))
 
 def Ps.unread(assoc: U32, stream: U32, +ies: List<&2, Fr.Ie>) -> N.GOut():
-  Ps.unread_in(assoc, stream, N.Ngap.single(ies, Fr.Ies.no_dups(ies)))
+  Ps.unread_in(assoc, stream, N.Ngap.single(ies, Fr.Ies.once(ies)))
 
 def Ps.of_view(+st: S.State, +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, r: Result<&2, &2, B.Err, V.PathSwitchRequest.View>) -> N.GOut():
   match r:

@@ -17,6 +17,7 @@ import ../smf/gsm.bend as Gsm
 import ../LAWS.bend as L
 import ./lib.bend as P
 import ./walk.bend as PW
+import ./ngap_frame.bend as PNf
 
 # Error handling, the syntax of a message first (TS 38.413 §10)
 # -------------------------------------------------------------
@@ -188,8 +189,8 @@ def L.amf.ng_setup.syntax(st, entropy, assoc, stream, len, bytes, crit, value, i
   %Equal.sym(Result<&2, &2, B.Err, V.NGSetupRequest.View>, V.NGSetupRequest.view(ies), Fail{err}, ev) : {R.Route.setup(st, assoc, _) == (st, acts) : N.Step()}
   {==}
 
-def Er.listed(+ies: List<&2, Fr.Ie>, +id: U32, +v: B.Bytes(), +ed: {Fr.Ies.no_dups(ies) == True{} : Bool}, el: {Fr.Ies.lookup(id, ies) == Some{v} : Maybe<&2, B.Bytes()>}) -> {Fr.Ies.lookup(id, N.Ngap.single(ies, Fr.Ies.no_dups(ies))) == Some{v} : Maybe<&2, B.Bytes()>}:
-  %Equal.sym(Bool, Fr.Ies.no_dups(ies), True{}, ed) : {Fr.Ies.lookup(id, N.Ngap.single(ies, _)) == Some{v} : Maybe<&2, B.Bytes()>}
+def Er.listed(+ies: List<&2, Fr.Ie>, +id: U32, +v: B.Bytes(), +ed: {Fr.Ies.once(ies) == True{} : Bool}, el: {Fr.Ies.lookup(id, ies) == Some{v} : Maybe<&2, B.Bytes()>}) -> {Fr.Ies.lookup(id, N.Ngap.single(ies, Fr.Ies.once(ies))) == Some{v} : Maybe<&2, B.Bytes()>}:
+  %Equal.sym(Bool, Fr.Ies.once(ies), True{}, ed) : {Fr.Ies.lookup(id, N.Ngap.single(ies, _)) == Some{v} : Maybe<&2, B.Bytes()>}
   el
 
 def Er.given(-A: Data, -f: Maybe<&2, B.Bytes()> -> Maybe<&2, A>, -g: Result<&2, &2, B.Err, A> -> Maybe<&2, A>, +m: Maybe<&2, B.Bytes()>, +r: Result<&2, &2, B.Err, A>, +v: B.Bytes(), +a: A, em: {m == Some{v} : Maybe<&2, B.Bytes()>}, er: {r == Done{a} : Result<&2, &2, B.Err, A>}, efg: {g(r) == f(Some{v}) : Maybe<&2, A>}, eg: {g(Done{a}) == Some{a} : Maybe<&2, A>}) -> {f(m) == Some{a} : Maybe<&2, A>}:
@@ -198,14 +199,14 @@ def Er.given(-A: Data, -f: Maybe<&2, B.Bytes()> -> Maybe<&2, A>, -g: Result<&2, 
   %Equal.sym(Result<&2, &2, B.Err, A>, r, Done{a}, er) : {g(_) == Some{a} : Maybe<&2, A>}
   eg
 
-def Er.amf(+ies: List<&2, Fr.Ie>, +id: U32, +v: B.Bytes(), +a: B.Bytes(), +ed: {Fr.Ies.no_dups(ies) == True{} : Bool}, el: {Fr.Ies.lookup(id, ies) == Some{v} : Maybe<&2, B.Bytes()>}, er: {Fr.View.exact(G.AMF_UE_NGAP_ID(), G.AMF_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(v)})) == Done{a} : Result<&2, &2, B.Err, B.Bytes()>}) -> {N.Ngap.amf_id_in(Fr.Ies.lookup(id, N.Ngap.single(ies, Fr.Ies.no_dups(ies)))) == Some{a} : Maybe<&2, B.Bytes()>}:
-  Er.given(B.Bytes(), m => N.Ngap.amf_id_in(m), r => N.Ngap.bytes_of(r), Fr.Ies.lookup(id, N.Ngap.single(ies, Fr.Ies.no_dups(ies))), Fr.View.exact(G.AMF_UE_NGAP_ID(), G.AMF_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(v)})), v, a, Er.listed(ies, id, v, ed, el), er, {==}, {==})
+def Er.amf(+ies: List<&2, Fr.Ie>, +id: U32, +v: B.Bytes(), +a: B.Bytes(), +ed: {Fr.Ies.once(ies) == True{} : Bool}, el: {Fr.Ies.lookup(id, ies) == Some{v} : Maybe<&2, B.Bytes()>}, er: {Fr.View.exact(G.AMF_UE_NGAP_ID(), G.AMF_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(v)})) == Done{a} : Result<&2, &2, B.Err, B.Bytes()>}) -> {N.Ngap.amf_id_in(Fr.Ies.lookup(id, N.Ngap.single(ies, Fr.Ies.once(ies)))) == Some{a} : Maybe<&2, B.Bytes()>}:
+  Er.given(B.Bytes(), m => N.Ngap.amf_id_in(m), r => N.Ngap.bytes_of(r), Fr.Ies.lookup(id, N.Ngap.single(ies, Fr.Ies.once(ies))), Fr.View.exact(G.AMF_UE_NGAP_ID(), G.AMF_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(v)})), v, a, Er.listed(ies, id, v, ed, el), er, {==}, {==})
 
-def Er.ran(+ies: List<&2, Fr.Ie>, +id: U32, +v: B.Bytes(), +a: B.Bytes(), +ed: {Fr.Ies.no_dups(ies) == True{} : Bool}, el: {Fr.Ies.lookup(id, ies) == Some{v} : Maybe<&2, B.Bytes()>}, er: {Fr.View.exact(G.RAN_UE_NGAP_ID(), G.RAN_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(v)})) == Done{a} : Result<&2, &2, B.Err, B.Bytes()>}) -> {N.Ngap.ran_id_in(Fr.Ies.lookup(id, N.Ngap.single(ies, Fr.Ies.no_dups(ies)))) == Some{a} : Maybe<&2, B.Bytes()>}:
-  Er.given(B.Bytes(), m => N.Ngap.ran_id_in(m), r => N.Ngap.bytes_of(r), Fr.Ies.lookup(id, N.Ngap.single(ies, Fr.Ies.no_dups(ies))), Fr.View.exact(G.RAN_UE_NGAP_ID(), G.RAN_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(v)})), v, a, Er.listed(ies, id, v, ed, el), er, {==}, {==})
+def Er.ran(+ies: List<&2, Fr.Ie>, +id: U32, +v: B.Bytes(), +a: B.Bytes(), +ed: {Fr.Ies.once(ies) == True{} : Bool}, el: {Fr.Ies.lookup(id, ies) == Some{v} : Maybe<&2, B.Bytes()>}, er: {Fr.View.exact(G.RAN_UE_NGAP_ID(), G.RAN_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(v)})) == Done{a} : Result<&2, &2, B.Err, B.Bytes()>}) -> {N.Ngap.ran_id_in(Fr.Ies.lookup(id, N.Ngap.single(ies, Fr.Ies.once(ies)))) == Some{a} : Maybe<&2, B.Bytes()>}:
+  Er.given(B.Bytes(), m => N.Ngap.ran_id_in(m), r => N.Ngap.bytes_of(r), Fr.Ies.lookup(id, N.Ngap.single(ies, Fr.Ies.once(ies))), Fr.View.exact(G.RAN_UE_NGAP_ID(), G.RAN_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(v)})), v, a, Er.listed(ies, id, v, ed, el), er, {==}, {==})
 
-def Er.items(+ies: List<&2, Fr.Ie>, +v: B.Bytes(), +a: G.PDUSessionResourceToBeSwitchedDLList(), +ed: {Fr.Ies.no_dups(ies) == True{} : Bool}, el: {Fr.Ies.lookup(76, ies) == Some{v} : Maybe<&2, B.Bytes()>}, er: {Fr.View.exact(G.PDUSessionResourceToBeSwitchedDLList(), G.PDUSessionResourceToBeSwitchedDLList.read(Ap.Cur{0n, Ap.unpack(v)})) == Done{a} : Result<&2, &2, B.Err, G.PDUSessionResourceToBeSwitchedDLList()>}) -> {Ps.Ps.items_in(Fr.Ies.lookup(76, N.Ngap.single(ies, Fr.Ies.no_dups(ies)))) == Some{a} : Maybe<&2, G.PDUSessionResourceToBeSwitchedDLList()>}:
-  Er.given(G.PDUSessionResourceToBeSwitchedDLList(), m => Ps.Ps.items_in(m), r => Ps.Ps.items_of(r), Fr.Ies.lookup(76, N.Ngap.single(ies, Fr.Ies.no_dups(ies))), Fr.View.exact(G.PDUSessionResourceToBeSwitchedDLList(), G.PDUSessionResourceToBeSwitchedDLList.read(Ap.Cur{0n, Ap.unpack(v)})), v, a, Er.listed(ies, 76, v, ed, el), er, {==}, {==})
+def Er.items(+ies: List<&2, Fr.Ie>, +v: B.Bytes(), +a: G.PDUSessionResourceToBeSwitchedDLList(), +ed: {Fr.Ies.once(ies) == True{} : Bool}, el: {Fr.Ies.lookup(76, ies) == Some{v} : Maybe<&2, B.Bytes()>}, er: {Fr.View.exact(G.PDUSessionResourceToBeSwitchedDLList(), G.PDUSessionResourceToBeSwitchedDLList.read(Ap.Cur{0n, Ap.unpack(v)})) == Done{a} : Result<&2, &2, B.Err, G.PDUSessionResourceToBeSwitchedDLList()>}) -> {Ps.Ps.items_in(Fr.Ies.lookup(76, N.Ngap.single(ies, Fr.Ies.once(ies)))) == Some{a} : Maybe<&2, G.PDUSessionResourceToBeSwitchedDLList()>}:
+  Er.given(G.PDUSessionResourceToBeSwitchedDLList(), m => Ps.Ps.items_in(m), r => Ps.Ps.items_of(r), Fr.Ies.lookup(76, N.Ngap.single(ies, Fr.Ies.once(ies))), Fr.View.exact(G.PDUSessionResourceToBeSwitchedDLList(), G.PDUSessionResourceToBeSwitchedDLList.read(Ap.Cur{0n, Ap.unpack(v)})), v, a, Er.listed(ies, 76, v, ed, el), er, {==}, {==})
 
 def Er.switch_if(+st: S.State, +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, +err: B.Err, +b: Bool) -> {Ps.Ps.unread(assoc, stream, ies) == Ps.Ps.once_set_up(b, st, assoc, stream, ies, Fail{err}) : N.GOut()}:
   match b:
@@ -214,9 +215,9 @@ def Er.switch_if(+st: S.State, +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>,
     case False{}:
       {==}
 
-def Er.switch(+st: S.State, +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, +err: B.Err, +b: Bool, +amf: B.Bytes(), +ran: B.Bytes(), +items: G.PDUSessionResourceToBeSwitchedDLList(), ev: {V.PathSwitchRequest.view(ies) == Fail{err} : Result<&2, &2, B.Err, V.PathSwitchRequest.View>}, ea: {N.Ngap.amf_id_in(Fr.Ies.lookup(100, N.Ngap.single(ies, Fr.Ies.no_dups(ies)))) == Some{amf} : Maybe<&2, B.Bytes()>}, er: {N.Ngap.ran_id_in(Fr.Ies.lookup(85, N.Ngap.single(ies, Fr.Ies.no_dups(ies)))) == Some{ran} : Maybe<&2, B.Bytes()>}, el: {Ps.Ps.items_in(Fr.Ies.lookup(76, N.Ngap.single(ies, Fr.Ies.no_dups(ies)))) == Some{items} : Maybe<&2, G.PDUSessionResourceToBeSwitchedDLList()>}) -> {Ps.Ps.once_set_up(b, st, assoc, stream, ies, V.PathSwitchRequest.view(ies)) == Ps.Ps.fail(assoc, stream, amf, ran, items, N.Ngap.abstract()) : N.GOut()}:
+def Er.switch(+st: S.State, +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, +err: B.Err, +b: Bool, +amf: B.Bytes(), +ran: B.Bytes(), +items: G.PDUSessionResourceToBeSwitchedDLList(), ev: {V.PathSwitchRequest.view(ies) == Fail{err} : Result<&2, &2, B.Err, V.PathSwitchRequest.View>}, ea: {N.Ngap.amf_id_in(Fr.Ies.lookup(100, N.Ngap.single(ies, Fr.Ies.once(ies)))) == Some{amf} : Maybe<&2, B.Bytes()>}, er: {N.Ngap.ran_id_in(Fr.Ies.lookup(85, N.Ngap.single(ies, Fr.Ies.once(ies)))) == Some{ran} : Maybe<&2, B.Bytes()>}, el: {Ps.Ps.items_in(Fr.Ies.lookup(76, N.Ngap.single(ies, Fr.Ies.once(ies)))) == Some{items} : Maybe<&2, G.PDUSessionResourceToBeSwitchedDLList()>}) -> {Ps.Ps.once_set_up(b, st, assoc, stream, ies, V.PathSwitchRequest.view(ies)) == Ps.Ps.fail(assoc, stream, amf, ran, items, N.Ngap.abstract()) : N.GOut()}:
   +T = Ps.Ps.fail(assoc, stream, amf, ran, items, N.Ngap.abstract())
-  +once = N.Ngap.single(ies, Fr.Ies.no_dups(ies))
+  +once = N.Ngap.single(ies, Fr.Ies.once(ies))
   %Equal.sym(Result<&2, &2, B.Err, V.PathSwitchRequest.View>, V.PathSwitchRequest.view(ies), Fail{err}, ev) : {Ps.Ps.once_set_up(b, st, assoc, stream, ies, _) == T : N.GOut()}
   %Er.switch_if(st, assoc, stream, ies, err, b) : {_ == T : N.GOut()}
   %Equal.sym(Maybe<&2, B.Bytes()>, N.Ngap.amf_id_in(Fr.Ies.lookup(100, once)), Some{amf}, ea) : {Ps.Ps.unread_as(assoc, stream, _, N.Ngap.ran_id_in(Fr.Ies.lookup(85, once)), Ps.Ps.items_in(Fr.Ies.lookup(76, once))) == T : N.GOut()}
@@ -224,21 +225,23 @@ def Er.switch(+st: S.State, +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, +e
   %Equal.sym(Maybe<&2, G.PDUSessionResourceToBeSwitchedDLList()>, Ps.Ps.items_in(Fr.Ies.lookup(76, once)), Some{items}, el) : {Ps.Ps.unread_as(assoc, stream, Some{amf}, Some{ran}, _) == T : N.GOut()}
   {==}
 
-def L.amf.path_switch.syntax(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, err, va, vr, amf, ran, vl, items, ep, ei, ev, ed, ela, era, elr, erv, ell, erl):
+def L.amf.path_switch.syntax(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, err, va, vr, amf, ran, vl, items, ep, ei, ev, ed, en, ela, era, elr, erv, ell, erl):
+  +eo1 = Equal.trans(Bool, Fr.Ies.once(ies), Fr.Ies.no_dups(ies), True{}, PNf.Once.is(ies, en), ed)
   +b = S.Assocs.has(assoc, S.State.assocs(st))
-  Er.step(st, entropy, assoc, stream, len, bytes, 0, 25, crit, value, ies, c, N.SwitchFail{assoc, stream, None{}, amf, ran, S.Owed.add_all(Ps.Ps.psis(items), []), N.Ngap.abstract()}, N.Note{F.Warn{}, "NGAP: Path Switch Request refused"}, b, ep, ei, {==}, {==}, Er.switch(st, assoc, stream, ies, err, b, amf, ran, items, ev, Er.amf(ies, 100, va, amf, ed, ela, era), Er.ran(ies, 85, vr, ran, ed, elr, erv), Er.items(ies, vl, items, ed, ell, erl)))
+  Er.step(st, entropy, assoc, stream, len, bytes, 0, 25, crit, value, ies, c, N.SwitchFail{assoc, stream, None{}, amf, ran, S.Owed.add_all(Ps.Ps.psis(items), []), N.Ngap.abstract()}, N.Note{F.Warn{}, "NGAP: Path Switch Request refused"}, b, ep, ei, {==}, {==}, Er.switch(st, assoc, stream, ies, err, b, amf, ran, items, ev, Er.amf(ies, 100, va, amf, eo1, ela, era), Er.ran(ies, 85, vr, ran, eo1, elr, erv), Er.items(ies, vl, items, eo1, ell, erl)))
 
 def L.amf.path_switch.before_setup(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, ran, amf, uli, caps, items, failed, rrc, ep, ei, ev, ea):
   +v : V.PathSwitchRequest.View = V.PathSwitchRequest.View{ran, amf, uli, caps, items, failed, rrc}
   Er.step(st, entropy, assoc, stream, len, bytes, 0, 25, crit, value, ies, c, N.SwitchFail{assoc, stream, None{}, amf, ran, S.Owed.add_all(Ps.Ps.psis(items), []), N.Ngap.incompatible()}, N.Note{F.Warn{}, "NGAP: Path Switch Request refused"}, False{}, ep, ei, {==}, ea, (%Equal.sym(Result<&2, &2, B.Err, V.PathSwitchRequest.View>, V.PathSwitchRequest.view(ies), Done{v}, ev) : {Ps.Ps.early(assoc, stream, ies, _) == Ps.Ps.fail(assoc, stream, amf, ran, items, N.Ngap.incompatible()) : N.GOut()}; {==}))
 
-def Er.required(+st: S.State, +assoc: U32, +ies: List<&2, Fr.Ie>, +err: B.Err, +amf: B.Bytes(), +ran: B.Bytes(), +k: U32, +u: S.Ue, ev: {V.HandoverRequired.view(ies) == Fail{err} : Result<&2, &2, B.Err, V.HandoverRequired.View>}, ea: {N.Ngap.amf_id_in(Fr.Ies.lookup(10, N.Ngap.single(ies, Fr.Ies.no_dups(ies)))) == Some{amf} : Maybe<&2, B.Bytes()>}, er: {N.Ngap.ran_id_in(Fr.Ies.lookup(85, N.Ngap.single(ies, Fr.Ies.no_dups(ies)))) == Some{ran} : Maybe<&2, B.Bytes()>}, ek: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, eo: {N.Owner.of(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran) == Some{u} : Maybe<&2, S.Ue>}) -> {Ho.Ho.required_of_view(st, assoc, ies, V.HandoverRequired.view(ies)) == Ho.Ho.fail(k, u, N.Ngap.abstract()) : N.GOut()}:
+def Er.required(+st: S.State, +assoc: U32, +ies: List<&2, Fr.Ie>, +err: B.Err, +amf: B.Bytes(), +ran: B.Bytes(), +k: U32, +u: S.Ue, ev: {V.HandoverRequired.view(ies) == Fail{err} : Result<&2, &2, B.Err, V.HandoverRequired.View>}, ea: {N.Ngap.amf_id_in(Fr.Ies.lookup(10, N.Ngap.single(ies, Fr.Ies.once(ies)))) == Some{amf} : Maybe<&2, B.Bytes()>}, er: {N.Ngap.ran_id_in(Fr.Ies.lookup(85, N.Ngap.single(ies, Fr.Ies.once(ies)))) == Some{ran} : Maybe<&2, B.Bytes()>}, ek: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, eo: {N.Owner.of(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran) == Some{u} : Maybe<&2, S.Ue>}) -> {Ho.Ho.required_of_view(st, assoc, ies, V.HandoverRequired.view(ies)) == Ho.Ho.fail(k, u, N.Ngap.abstract()) : N.GOut()}:
   +T = Ho.Ho.fail(k, u, N.Ngap.abstract())
-  +once = N.Ngap.single(ies, Fr.Ies.no_dups(ies))
+  +once = N.Ngap.single(ies, Fr.Ies.once(ies))
   %Equal.sym(Result<&2, &2, B.Err, V.HandoverRequired.View>, V.HandoverRequired.view(ies), Fail{err}, ev) : {Ho.Ho.required_of_view(st, assoc, ies, _) == T : N.GOut()}
   %Equal.sym(Maybe<&2, B.Bytes()>, N.Ngap.amf_id_in(Fr.Ies.lookup(10, once)), Some{amf}, ea) : {Ho.Ho.unread_as(st, assoc, _, N.Ngap.ran_id_in(Fr.Ies.lookup(85, once))) == T : N.GOut()}
   %Equal.sym(Maybe<&2, B.Bytes()>, N.Ngap.ran_id_in(Fr.Ies.lookup(85, once)), Some{ran}, er) : {Ho.Ho.unread_as(st, assoc, Some{amf}, _) == T : N.GOut()}
   PW.Walk.keyed_eq(N.Ngap.ue_key(amf), x => N.Owner.of(Tb.Table.get(S.Ue, x, S.State.ues(st)), assoc, ran), k, u, (S.Keep{}, N.Ngap.bad_view(assoc)), +key => +ue => Ho.Ho.fail(key, ue, N.Ngap.abstract()), ek, eo)
 
-def L.amf.handover.required_syntax(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, err, va, vr, amf, ran, k, u, ep, ei, ev, ed, ela, era, elr, erv, ek, eo, eup):
-  Er.step(st, entropy, assoc, stream, len, bytes, 0, 12, crit, value, ies, c, Ho.Ho.preparation_failure(k, u, N.Ngap.abstract()), N.Note{F.Warn{}, "NGAP: Handover Required refused"}, True{}, ep, ei, {==}, eup, Er.required(st, assoc, ies, err, amf, ran, k, u, ev, Er.amf(ies, 10, va, amf, ed, ela, era), Er.ran(ies, 85, vr, ran, ed, elr, erv), ek, eo))
+def L.amf.handover.required_syntax(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, err, va, vr, amf, ran, k, u, ep, ei, ev, ed, en, ela, era, elr, erv, ek, eo, eup):
+  +eo1 = Equal.trans(Bool, Fr.Ies.once(ies), Fr.Ies.no_dups(ies), True{}, PNf.Once.is(ies, en), ed)
+  Er.step(st, entropy, assoc, stream, len, bytes, 0, 12, crit, value, ies, c, Ho.Ho.preparation_failure(k, u, N.Ngap.abstract()), N.Note{F.Warn{}, "NGAP: Handover Required refused"}, True{}, ep, ei, {==}, eup, Er.required(st, assoc, ies, err, amf, ran, k, u, ev, Er.amf(ies, 10, va, amf, eo1, ela, era), Er.ran(ies, 85, vr, ran, eo1, elr, erv), ek, eo))

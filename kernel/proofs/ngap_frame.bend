@@ -2,6 +2,7 @@ import Base
 import ../bytes.bend as B
 import ../aper.bend as Ap
 import ../ngap/frame.bend as Fr
+import ../amf/ngap.bend as N
 import ../LAWS.bend as L
 import ./lib.bend as P
 import ./aper.bend as PA
@@ -440,15 +441,50 @@ def Exts.sx(+rem: Nat, +bits: Ap.Bits(), +ies: List<&2, Fr.Ie>, +rem2: Nat, +bit
 def View.absurd(-A: Data, -G: Type, err: B.Err, v: A, e: {Fail{err} == Done{v} : Result<&2, &2, B.Err, A>}) -> G:
   Empty.absurd(G, P.Refute.fail_done(B.Err, A, err, v, e))
 
-def Prelude.dv(+known: List<&2, U32>, +ies: List<&2, Fr.Ie>, ok: Bool, eok: {Bool.and(Fr.Ies.no_dups(ies), Fr.Ies.comprehended(known, ies)) == ok : Bool}, +ies2: List<&2, Fr.Ie>, +e: {Fr.View.gate(ies, ok) == Done{ies2} : Result<&2, &2, B.Err, List<&2, Fr.Ie>>}) -> {Fr.Ies.no_dups(ies) == True{} : Bool}:
+def Once.no_dups(+ies: List<&2, Fr.Ie>, +few: Bool, +e: {Fr.Ies.once_if(ies, few) == True{} : Bool}) -> {Fr.Ies.no_dups(ies) == True{} : Bool}:
+  match few:
+    case True{}:
+      e
+    case False{}:
+      Empty.absurd({Fr.Ies.no_dups(ies) == True{} : Bool}, P.Refute.bool(e))
+
+def Few.is(n: Nat, ies: List<&2, Fr.Ie>) -> {Fr.Ies.few(n, ies) == Bool.not(Nat.is_lt(n, List.length(&2, Fr.Ie, ies))) : Bool}:
+  match n ies:
+    case 0n Nil{}:
+      {==}
+    case 1n+p Nil{}:
+      {==}
+    case 0n ie <> more:
+      {==}
+    case 1n+p ie <> more:
+      Few.is(p, more)
+
+def Once.many(+ies: List<&2, Fr.Ie>, +h: {Nat.is_lt(256n, List.length(&2, Fr.Ie, ies)) == True{} : Bool}) -> {Fr.Ies.once(ies) == False{} : Bool}:
+  %Equal.sym(Bool, Fr.Ies.few(256n, ies), Bool.not(Nat.is_lt(256n, List.length(&2, Fr.Ie, ies))), Few.is(256n, ies)) : {Fr.Ies.once_if(ies, _) == False{} : Bool}
+  %Equal.sym(Bool, Nat.is_lt(256n, List.length(&2, Fr.Ie, ies)), True{}, h) : {Fr.Ies.once_if(ies, Bool.not(_)) == False{} : Bool}
+  {==}
+
+def Once.is(+ies: List<&2, Fr.Ie>, +h: {Nat.is_lt(256n, List.length(&2, Fr.Ie, ies)) == False{} : Bool}) -> {Fr.Ies.once(ies) == Fr.Ies.no_dups(ies) : Bool}:
+  %Equal.sym(Bool, Fr.Ies.few(256n, ies), Bool.not(Nat.is_lt(256n, List.length(&2, Fr.Ie, ies))), Few.is(256n, ies)) : {Fr.Ies.once_if(ies, _) == Fr.Ies.no_dups(ies) : Bool}
+  %Equal.sym(Bool, Nat.is_lt(256n, List.length(&2, Fr.Ie, ies)), False{}, h) : {Fr.Ies.once_if(ies, Bool.not(_)) == Fr.Ies.no_dups(ies) : Bool}
+  {==}
+
+def Once.fails(+known: List<&2, U32>, +ies: List<&2, Fr.Ie>, +h: {Fr.Ies.once(ies) == False{} : Bool}) -> {Fr.View.prelude(known, ies) == Fail{B.Invalid{0}} : Result<&2, &2, B.Err, List<&2, Fr.Ie>>} & {N.Ngap.single(ies, Fr.Ies.once(ies)) == [] : List<&2, Fr.Ie>}:
+  +s = Equal.sym(Bool, Fr.Ies.once(ies), False{}, h)
+  ((%s : {Fr.View.gate(ies, Bool.and(_, Fr.Ies.comprehended(known, ies))) == Fail{B.Invalid{0}} : Result<&2, &2, B.Err, List<&2, Fr.Ie>>}; {==}), (%s : {N.Ngap.single(ies, _) == [] : List<&2, Fr.Ie>}; {==}))
+
+def L.ngap.view.many_rejected(known, ies):
+  (h => Once.fails(known, ies, Once.many(ies, h)), h => Once.is(ies, h))
+
+def Prelude.dv(+known: List<&2, U32>, +ies: List<&2, Fr.Ie>, ok: Bool, eok: {Bool.and(Fr.Ies.once(ies), Fr.Ies.comprehended(known, ies)) == ok : Bool}, +ies2: List<&2, Fr.Ie>, +e: {Fr.View.gate(ies, ok) == Done{ies2} : Result<&2, &2, B.Err, List<&2, Fr.Ie>>}) -> {Fr.Ies.no_dups(ies) == True{} : Bool}:
   match ok:
     case False{}:
       View.absurd(List<&2, Fr.Ie>, {Fr.Ies.no_dups(ies) == True{} : Bool}, B.Invalid{0}, ies2, e)
     case True{}:
-      P.Bool.and_true_l(Fr.Ies.no_dups(ies), Fr.Ies.comprehended(known, ies), eok)
+      Once.no_dups(ies, Fr.Ies.few(256n, ies), P.Bool.and_true_l(Fr.Ies.once(ies), Fr.Ies.comprehended(known, ies), eok))
 
 def L.ngap.view.duplicate_rejected(known, ies, ies2, e):
-  Prelude.dv(known, ies, Bool.and(Fr.Ies.no_dups(ies), Fr.Ies.comprehended(known, ies)), {==}, ies2, e)
+  Prelude.dv(known, ies, Bool.and(Fr.Ies.once(ies), Fr.Ies.comprehended(known, ies)), {==}, ies2, e)
 
 def Prelude.gate(+ies: List<&2, Fr.Ie>, ok: Bool, +ies2: List<&2, Fr.Ie>, +e: {Fr.View.gate(ies, ok) == Done{ies2} : Result<&2, &2, B.Err, List<&2, Fr.Ie>>}) -> {ies == ies2 : List<&2, Fr.Ie>}:
   match ok:
@@ -459,7 +495,7 @@ def Prelude.gate(+ies: List<&2, Fr.Ie>, ok: Bool, +ies2: List<&2, Fr.Ie>, +e: {F
 
 # What a view's prelude passes on is the container it was given, so without duplicate ids.
 def Prelude.same(+known: List<&2, U32>, +ies: List<&2, Fr.Ie>, +ies2: List<&2, Fr.Ie>, +e: {Fr.View.prelude(known, ies) == Done{ies2} : Result<&2, &2, B.Err, List<&2, Fr.Ie>>}) -> {ies == ies2 : List<&2, Fr.Ie>}:
-  Prelude.gate(ies, Bool.and(Fr.Ies.no_dups(ies), Fr.Ies.comprehended(known, ies)), ies2, e)
+  Prelude.gate(ies, Bool.and(Fr.Ies.once(ies), Fr.Ies.comprehended(known, ies)), ies2, e)
 
 def Prelude.nd(+known: List<&2, U32>, +ies: List<&2, Fr.Ie>, +ies2: List<&2, Fr.Ie>, +e: {Fr.View.prelude(known, ies) == Done{ies2} : Result<&2, &2, B.Err, List<&2, Fr.Ie>>}) -> {Fr.Ies.no_dups(ies2) == True{} : Bool}:
   +same = Prelude.same(known, ies, ies2, e)

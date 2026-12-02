@@ -206,7 +206,7 @@ def Walk.unread_as(-Q: N.GOut() -> Type, +assoc: U32, +stream: U32, +amf: Maybe<
       bad
 
 def Walk.unread(-Q: N.GOut() -> Type, +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, bad: Q((S.Keep{}, N.Ngap.bad_view(assoc))), fail: @a:B.Bytes() -> @r:B.Bytes() -> @listed:G.PDUSessionResourceToBeSwitchedDLList() -> Q(Ps.Ps.fail(assoc, stream, a, r, listed, N.Ngap.abstract()))) -> Q(Ps.Ps.unread(assoc, stream, ies)):
-  +once = N.Ngap.single(ies, Fr.Ies.no_dups(ies))
+  +once = N.Ngap.single(ies, Fr.Ies.once(ies))
   Walk.unread_as(Q, assoc, stream, N.Ngap.amf_id_in(Fr.Ies.lookup(G.Id.SourceAMF_UE_NGAP_ID(), once)), N.Ngap.ran_id_in(Fr.Ies.lookup(G.Id.RAN_UE_NGAP_ID(), once)), Ps.Ps.items_in(Fr.Ies.lookup(G.Id.PDUSessionResourceToBeSwitchedDLList(), once)), bad, fail)
 
 def Walk.early_switch(+st: S.State, +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, +k: U32, +r: Result<&2, &2, B.Err, V.PathSwitchRequest.View>) -> Walk.Muted(assoc, k, Ps.Ps.once_set_up(False{}, st, assoc, stream, ies, r)):
@@ -833,7 +833,7 @@ def Hw.unread(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: Maybe<&2, B
 def Hw.required(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +ies: List<&2, Fr.Ie>, +r: Result<&2, &2, B.Err, V.HandoverRequired.View>, bad: Hw.Bad(Q, assoc), none: Hw.Unknown(Q, assoc), fail: @amf:B.Bytes() -> @ran:B.Bytes() -> Hw.RFail(Q, st, assoc, amf, ran), go: @amf:B.Bytes() -> @ran:B.Bytes() -> Hw.RGo(Q, st, assoc, amf, ran)) -> Q(Ho.Ho.required_of_view(st, assoc, ies, r)):
   match r:
     case Fail{e}:
-      +once = N.Ngap.single(ies, Fr.Ies.no_dups(ies))
+      +once = N.Ngap.single(ies, Fr.Ies.once(ies))
       Hw.unread(Q, st, assoc, N.Ngap.amf_id_in(Fr.Ies.lookup(G.Id.AMF_UE_NGAP_ID(), once)), N.Ngap.ran_id_in(Fr.Ies.lookup(G.Id.RAN_UE_NGAP_ID(), once)), bad, fail)
     case Done{V.HandoverRequired.View{+amf, +ran, +kind, +cause, +id, direct, +items, +container}}:
       Hw.required_found(Q, st, assoc, amf, ran, kind, cause, id, items, container, none, fail(amf, ran), go(amf, ran))

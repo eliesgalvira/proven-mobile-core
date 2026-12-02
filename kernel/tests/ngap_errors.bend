@@ -1,6 +1,7 @@
 import Base
 import ../bytes.bend as B
 import ../aper.bend as Ap
+import ../ngap/frame.bend as Fr
 import ../ngap/gen/types.bend as G
 import ../frame.bend as F
 import ../state.bend as S
@@ -40,6 +41,17 @@ def answered(+st: S.State, +a: U32, +o: N.Step(), +kind: U32, +code: U32, c: G.C
 def switch_failed(+st: S.State, +a: U32, +o: N.Step(), c: G.Cause) -> Bool:
   Bool.and(answers(st, a, o, 2, 25), B.bytes_eq(H.ie(69, H.sent_on(a, K.Kernel.frames(o))), Ap.pack(G.PDUSessionResourceReleasedListPSFail.write(N.Ngap.released_fail([1], c), 0n, []))))
 
+# The PDU with n more IEs that no release defines, each to be ignored.
+def more_ies(n: Nat, ies: List<&2, Fr.Ie>) -> List<&2, Fr.Ie>:
+  match n:
+    case 0n:
+      ies
+    case 1n++p:
+      Fr.Ie{U32.add(1000, U32.from_nat(p)), Fr.Criticality.ignore(), [0]} <> more_ies(p, ies)
+
+def flooded(+n: Nat, +pdu: B.Bytes()) -> B.Bytes():
+  H.rebuilt(pdu, ies => more_ies(n, ies), Fr.Pdu.read(pdu))
+
 def main() -> IO(Unit):
   do IO<Unit>:
     +msgs : List<&2, V.Vec> = V.Vec.items(V.Vec.field(Capture.data(), "messages"))
@@ -59,3 +71,5 @@ def main() -> IO(Unit):
     C.Check.report("Uplink NAS Transport from a gNB without NG Setup: Error Indication, message not compatible with receiver state", answered(st, 3, H.step(st, H.on(3, ul)), 0, 9, state_cause()))
     C.Check.report("one with no NAS-PDU: Error Indication, abstract syntax error", answered(st, 3, H.step(st, H.on(3, H.without_ie(38, ul))), 0, 9, abstract()))
     C.Check.report("NG Setup Request with no supported TA list: NG Setup Failure, abstract syntax error, nothing re-initialised", answered(st, 1, H.step(st, H.on(1, H.without_ie(102, H.hex(msgs, 8n)))), 2, 21, abstract()))
+    C.Check.report("a Path Switch Request with 200 IEs no release defines beside its own: the UE switched, as without them", A.phase_is(K.Kernel.state(H.step(st, H.on(2, flooded(200n, psr)))), "switching"))
+    C.Check.report("one with 40000 from a gNB without NG Setup: Error Indication, abstract syntax error, its IEs never compared one with another", answered(st, 3, H.step(st, H.on(3, flooded(40000n, psr))), 0, 9, abstract()))
