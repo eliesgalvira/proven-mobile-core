@@ -7,22 +7,25 @@
 # million-element lists where the binary does not (Bend WONTFIX, #798). Each
 # run builds under its own name and then renames it to
 # build/kernel-tests/<stem>, so two runs never execute each other's binary.
+# The limits only end a hung phase: the largest tests build in about 135 s on
+# an idle core and several times that on a loaded machine.
 
-const LIMIT = 300
+const BUILD_LIMIT = 1200
+const RUN_LIMIT = 300
 
-def phase [name: string, r: record]: nothing -> list<string> {
-  if $r.exit_code == 124 { [$"($name) timed out after ($LIMIT) s"] } else if $r.exit_code != 0 { [$"($name) failed \(exit ($r.exit_code)\)"] } else { [] }
+def phase [name: string, limit: int, r: record]: nothing -> list<string> {
+  if $r.exit_code == 124 { [$"($name) timed out after ($limit) s"] } else if $r.exit_code != 0 { [$"($name) failed \(exit ($r.exit_code)\)"] } else { [] }
 }
 
 def one [file: string, bin: string, strict: bool]: nothing -> record {
   let stem = $file | path parse | get stem
   let exe = $bin | path join $"($stem).(random chars --length 12)"
-  let built = do { ^timeout $LIMIT bend $file -o $exe } | complete
-  let ran = if $built.exit_code == 0 { do { ^timeout $LIMIT $exe } | complete } else { {exit_code: 0, stdout: "", stderr: ""} }
+  let built = do { ^timeout $BUILD_LIMIT bend $file -o $exe } | complete
+  let ran = if $built.exit_code == 0 { do { ^timeout $RUN_LIMIT $exe } | complete } else { {exit_code: 0, stdout: "", stderr: ""} }
   if ($exe | path exists) { mv -f $exe ($bin | path join $stem) }
   let out = ($ran.stdout | lines) ++ ($ran.stderr | lines)
   let shown = if $built.exit_code == 0 { $out } else { ($built.stdout | lines) ++ ($built.stderr | lines) }
-  let errors = (phase build $built) ++ (phase run $ran) ++ (
+  let errors = (phase build $BUILD_LIMIT $built) ++ (phase run $RUN_LIMIT $ran) ++ (
     if ($built.exit_code != 0) or ($ran.exit_code != 0) { [] }
     else if ($out | any {|l| $l starts-with FAIL }) { ["a check failed"] }
     else if not ($out | any {|l| ($l starts-with PASS) or ($l starts-with SKIP) }) { ["no PASS or SKIP line"] }
