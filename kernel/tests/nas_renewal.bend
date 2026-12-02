@@ -126,6 +126,10 @@ def main() -> IO(Unit):
     +sm : B.Bytes() = [126, 0, 103, 1, 0, 6, 46, 2, 4, 193, 255, 255, 18, 2, 129]
     +st0 : S.State = K.Kernel.state(step(A.registered(msgs), A.data(1, A.hex_of(A.entry(30n, msgs), "hex"))))
     C.Check.report("the captured registration and PDU Session Establishment Request: UE 1 registered, one session", Bool.and(A.phase_is(st0, "registered"), Nat.is_eq(Pc.session_count(st0), 1n)))
+    +last : Sec.Nas.Count = Sec.Count{65535, 255}
+    +m_last : B.Bytes() = Sec.Nas.seal(keys(), Sec.Ciphered{}, Sec.Nas.downlink(), last, [126, 0, 104])
+    C.Check.report("nas_sec.downlink_fresh refuses a message sealed at the last COUNT, 0xFFFFFF, whose successor 0x01000000 leaves the 24 bits", Bool.not(N.Fresh.holds(Some{Sec.Ctx{keys(), last, None{}}}, Some{Sec.Ctx{keys(), Sec.Nas.Count.next(last), None{}}}, [m_last])))
+    C.Check.report("the COUNT after 0xFFFFFE is 0xFFFFFF, still inside the 24 bits", U32.is_eq(Sec.Nas.Count.value(Sec.Nas.Count.next(Sec.Count{65535, 254})), 16777215))
     +st_d : S.State = registered_at(st0, Sec.Count{65535, 0}, Some{Sec.Count{0, 9}})
     +o_d : N.Step() = step(st_d, A.data(1, A.uplink(ran, uli, ue_at(keys(), Sec.Count{0, 10}, sm))))
     +req : B.Bytes() = dl(o_d)
