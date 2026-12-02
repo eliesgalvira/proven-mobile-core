@@ -253,7 +253,9 @@ def Side.unanswered(m: Maybe<&2, Side>, +a: U32) -> Bool:
 # 5G-AKA verifies it. A registered UE whose NAS COUNT nears its end renews
 # its keys (Renewing, under T3560): its context stays in force through the
 # new challenge, and the context Security Mode takes into use replaces it
-# while the old one is kept, retired, until the UE completes.
+# while the old one is kept, retired, until the UE completes. Until then no
+# NAS message may go to the UE (TS 33.501 §6.7.2), so, as in N2 handover,
+# St.Phase.ctx gives no context and a session's release is owed.
 type Phase is Data:
   Created{}
   Identifying{guard: Guard}
@@ -267,19 +269,28 @@ type Phase is Data:
   Releasing{guard: Guard}
 
 # A renewal's step: the Authentication Request out under the context in
-# force, or the Security Mode Command out under the new one, the old context
-# kept.
+# force, re-synchronised already or not; or the Security Mode Command out
+# under the new one, the old context kept and the releases owed meanwhile.
 type Renewal is Data:
-  Challenge{av: Au.Av}
-  Rekey{old: N.Nas.Ctx}
+  Challenge{av: Au.Av, resynced: Bool}
+  Rekey{old: N.Nas.Ctx, owed: List<&2, U32>}
 
 # The context a renewal retired, kept until Security Mode completes.
 def Renewal.retired(r: Renewal) -> Maybe<&2, N.Nas.Ctx>:
   match r:
-    case Challenge{av}:
+    case Challenge{av, resynced}:
       None{}
-    case Rekey{old}:
+    case Rekey{old, owed}:
       Some{old}
+
+# The context in force at a renewal's step, c: none while its Security
+# Mode is pending.
+def Renewal.ctx(r: Renewal, c: N.Nas.Ctx) -> Maybe<&2, N.Nas.Ctx>:
+  match r:
+    case Challenge{av, resynced}:
+      Some{c}
+    case Rekey{old, owed}:
+      None{}
 
 def Phase.guard(p: Phase) -> Maybe<&2, Guard>:
   match p:
@@ -345,16 +356,19 @@ def Phase.ctx(p: Phase) -> Maybe<&2, N.Nas.Ctx>:
     case Switching{guard, ctx, nh, released}:
       Some{ctx}
     case Renewing{guard, ctx, nh, step}:
-      Some{ctx}
+      Renewal.ctx(step, ctx)
     case _:
       None{}
 
 # The NAS security context a phase holds, in force or not: a UE in N2
-# handover holds the one it goes back to, which Phase.ctx does not give, as
-# no NAS message goes to it while its handover is pending.
+# handover holds the one it goes back to, and one whose renewal's Security
+# Mode is pending the new one, which Phase.ctx does not give, as no NAS
+# message goes to it meanwhile.
 def Phase.nas(p: Phase) -> Maybe<&2, N.Nas.Ctx>:
   match p:
     case Handover{ctx, nh, source, leg, owed}:
+      Some{ctx}
+    case Renewing{guard, ctx, nh, step}:
       Some{ctx}
     case other:
       Phase.ctx(other)
@@ -377,8 +391,10 @@ def Phase.with_ctx(p: Phase, c: N.Nas.Ctx) -> Phase:
 # A session dropped after its Accept while the UE's N2 handover is pending is
 # owed to the UE, once: its PDU Session Release Command goes when the
 # handover's route is fixed (TS 23.502 §4.9.1.3.1), not through a source the
-# target may already have taken the UE from. Any other phase owes nothing,
-# as the UE is told at once or has no context left to tell.
+# target may already have taken the UE from; while its renewal's Security
+# Mode is pending, once Security Mode completes (TS 33.501 §6.7.2). Any
+# other phase owes nothing, as the UE is told at once or has no context left
+# to tell.
 def Owed.has(+psi: U32, owed: List<&2, U32>) -> Bool:
   match owed:
     case Nil{}:
@@ -409,6 +425,8 @@ def Phase.owe(p: Phase, +psi: U32) -> Phase:
   match p:
     case Handover{ctx, nh, source, leg, +owed}:
       Handover{ctx, nh, source, leg, Owed.add(psi, owed)}
+    case Renewing{guard, ctx, nh, Rekey{old, +owed}}:
+      Renewing{guard, ctx, nh, Rekey{old, Owed.add(psi, owed)}}
     case other:
       other
 
@@ -416,6 +434,8 @@ def Phase.owe(p: Phase, +psi: U32) -> Phase:
 def Phase.owes(p: Phase, +psi: U32) -> Bool:
   match p:
     case Handover{ctx, nh, source, leg, owed}:
+      Owed.has(psi, owed)
+    case Renewing{guard, ctx, nh, Rekey{old, owed}}:
       Owed.has(psi, owed)
     case _:
       False{}
@@ -472,14 +492,10 @@ def Phase.released(p: Phase, +a: U32, +r: B.Bytes()) -> Bool:
 def Phase.idle(p: Phase) -> Bool:
   Bool.not(Tb.Table.present(U32, Phase.pending(p)))
 
-# A UE in N2 handover keeps its NAS security context, but no NAS message is
-# read while the target takes it over.
+# A UE in N2 handover, or whose renewal's Security Mode is pending, keeps
+# its NAS security context, though no NAS message goes to it meanwhile.
 def Phase.secured(p: Phase) -> Bool:
-  match p:
-    case Handover{ctx, nh, source, leg, owed}:
-      True{}
-    case other:
-      Tb.Table.present(N.Nas.Ctx, Phase.ctx(other))
+  Tb.Table.present(N.Nas.Ctx, Phase.nas(p))
 
 # A pending handover belongs to association a when a is the source it started
 # from and not its target.

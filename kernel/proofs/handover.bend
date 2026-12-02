@@ -842,12 +842,12 @@ def Hs.keeps_rephase(+t: U32, +key: U32, +p: S.Phase, +ues: Tb.Table(S.Ue), +x: 
 def Hs.owe_phase(+r: Rw, +p: S.Phase, +psi: U32, +h: {Hs.holds(r, p) == True{} : Bool}) -> {Hs.holds(r, S.Phase.owe(p, psi)) == True{} : Bool}:
   match r:
     case Idle{}:
-      (%Equal.sym(Bool, S.Phase.idle(S.Phase.owe(p, psi)), S.Phase.idle(p), PT.Owe.blind(+q => S.Phase.idle(q), psi, c => n => so => l => o => {==}, p)) : {_ == True{} : Bool}; h)
+      (%Equal.sym(Bool, S.Phase.idle(S.Phase.owe(p, psi)), S.Phase.idle(p), PT.Owe.blind(+q => S.Phase.idle(q), psi, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)) : {_ == True{} : Bool}; h)
     case From{+m, +key, +acts}:
-      +f = PT.Owe.blind(+q => Bool.or(PL.Lv.chains(S.Phase.nh(q), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(q), S.Ue.mode_k_amf(m), key, acts))), psi, c => n => so => l => o => {==}, p)
+      +f = PT.Owe.blind(+q => Bool.or(PL.Lv.chains(S.Phase.nh(q), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(q), S.Ue.mode_k_amf(m), key, acts))), psi, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)
       (%Equal.sym(Bool, Bool.or(PL.Lv.chains(S.Phase.nh(S.Phase.owe(p, psi)), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(S.Phase.owe(p, psi)), S.Ue.mode_k_amf(m), key, acts))), Bool.or(PL.Lv.chains(S.Phase.nh(p), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(p), S.Ue.mode_k_amf(m), key, acts))), f) : {_ == True{} : Bool}; h)
     case Fresh{+b, +msgs}:
-      (%Equal.sym(Bool, N.Fresh.okay(b, S.Phase.nas(S.Phase.owe(p, psi)), S.Phase.retired(S.Phase.owe(p, psi)), msgs), N.Fresh.okay(b, S.Phase.nas(p), S.Phase.retired(p), msgs), PT.Owe.blind(+q => N.Fresh.okay(b, S.Phase.nas(q), S.Phase.retired(q), msgs), psi, c => n => so => l => o => {==}, p)) : {_ == True{} : Bool}; h)
+      (%Equal.sym(Bool, N.Fresh.okay(b, S.Phase.nas(S.Phase.owe(p, psi)), S.Phase.retired(S.Phase.owe(p, psi)), msgs), N.Fresh.okay(b, S.Phase.nas(p), S.Phase.retired(p), msgs), PT.Owe.blind(+q => N.Fresh.okay(b, S.Phase.nas(q), S.Phase.retired(q), msgs), psi, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)) : {_ == True{} : Bool}; h)
     case Owes{+x}:
       h2 : {Bool.or(S.Phase.owes(p, x), S.Phase.idle(S.Phase.owe(p, psi))) == True{} : Bool} = (%Equal.sym(Bool, Tb.Table.present(U32, S.Phase.pending(S.Phase.owe(p, psi))), Tb.Table.present(U32, S.Phase.pending(p)), POw.Ow.phase_pend(p, psi)) : {Bool.or(S.Phase.owes(p, x), Bool.not(_)) == True{} : Bool}; h)
       P.Bool.or_mono_l(S.Phase.owes(p, x), S.Phase.owes(S.Phase.owe(p, psi), x), S.Phase.idle(S.Phase.owe(p, psi)), h2, e => POw.Ow.phase_keep(p, x, psi, e))

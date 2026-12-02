@@ -367,17 +367,19 @@ law nas_sec.downlink_count_never_reused:
 # TS 33.501 §6.4.3.1, §6.9.4: a NAS COUNT never wraps under one key. Either
 # COUNT of a registered UE's context at or past 0xFFFF00 (N.Nas.Ctx.due)
 # leaves 255 COUNTs to renew the keys before it runs out: the UE's next
-# verified UL NAS Transport starts a primary authentication under the context
-# in force instead of being read (Gm.Gmm.renew; a COUNT that crosses on the
-# downlink waits for it, as no other step has fresh entropy for a RAND).
-# The challenge is sealed only at a COUNT with room, and a context left with
-# none releases the UE (Gm.Gmm.placed); a COUNT with no room seals
-# nothing (Ng.Out.seal). A verified response takes keys from the new K_AMF
-# into use under the algorithms in force, from downlink COUNT 0 with no
-# uplink COUNT (Gm.Gmm.nas_ctx), unless they equal the keys in force, which
-# releases the UE (Gm.Gmm.rekey_if); Security Mode Complete under them
-# registers the UE again (Gm.Gmm.rekeyed). nas_sec.downlink_fresh states
-# the COUNTs either context uses; the UE keeps its sessions throughout.
+# verified UL NAS Transport, its 5GSM message left unread, starts a primary
+# authentication under the context in force (a COUNT that crosses on the
+# downlink waits for it, as no other step has fresh entropy for a RAND). The
+# step is stated by what it does: the context is put again, renewing, under
+# a guard at no retry, its downlink COUNT one past the Authentication
+# Request sealed at the COUNT it held, ciphered under its keys, with the
+# vector from the subscriber's next SQN and the RAND the step's entropy
+# gives, and the next ngKSI; that request in DL NAS Transport and T3560 are
+# the actions, and the subscriber's SQN moves on. Where the COUNT has no room
+# nothing is sealed (Ng.Out.seal). The kernel definitions named are pinned by
+# their unfoldings; nas_sec.renewal_rekeys and nas_sec.renewal_completes
+# state the renewal's next steps, nas_sec.downlink_fresh the COUNTs each
+# context uses.
 law nas_sec.count_exhaustion:
   for +st: St.State
   for +entropy: B.Bytes()
@@ -394,57 +396,188 @@ law nas_sec.count_exhaustion:
   for +ran: B.Bytes()
   for +nas: B.Bytes()
   for +uli: G.UserLocationInformation
-  for +ue: St.Ue
-  for +ctx: N.Nas.Ctx
+  for +a: U32
+  for +r: B.Bytes()
+  for +sm: U32
+  for +s: B.Digits()
+  for +tm: Maybe<&2, U32>
+  for +rg: B.Bytes()
+  for +n: U32
+  for +ld: B.Bytes()
+  for +nh: St.Nh
   for +prot: N.Nas.Protection
   for +plain: B.Bytes()
   for +count: N.Nas.Count
-  for +ctx2: N.Nas.Ctx
-  for +old: N.Nas.Ctx
-  for +nh: St.Nh
-  for +released: Maybe<&2, St.Side>
-  for +fields: List<&2, I.Field>
-  for +opts: List<&2, I.Ie>
-  for +o: U32
-  for +s: U32
   for +keys: N.Nas.Keys
   for +d: N.Nas.Count
   for +ul: Maybe<&2, N.Nas.Count>
+  for +fields: List<&2, I.Field>
+  for +opts: List<&2, I.Ie>
+  for +old: N.Nas.Ctx
+  for +released: Maybe<&2, St.Side>
+  for +cf: St.Cfg
+  for +sub: Au.Subscriber
+  for +o: U32
+  for +q: U32
   for +key: U32
   for +u: St.Ue
-  for +u2: St.Ue
   for +msg: B.Bytes()
+  for +x: U32
   for +av: Au.Av
-  for +cx: N.Nas.Ctx
-  for +acts: List<&2, Ng.Act>
-  for +ka: B.Bytes()
-  for +ea: N.Nas.Ea
-  for +ia: N.Nas.Ia
   for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 46, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
   for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
   for +ev: {GV.UplinkNASTransport.view(ies) == Done{GV.UplinkNASTransport.View{amf, ran, nas, uli}} : Result<&2, &2, B.Err, GV.UplinkNASTransport.View>}
   for +eid: {Ng.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}
-  for +eo: {Gm.Gmm.owner(st, assoc, k, ran) == Some{ue} : Maybe<&2, St.Ue>}
-  for +ec: {St.Phase.ctx(St.Ue.phase(ue)) == Some{ctx} : Maybe<&2, N.Nas.Ctx>}
-  for +eu: {N.Nas.unprotect(ctx, nas) == Done{N.Unprotected{prot, plain, count, ctx2}} : Result<&2, &2, B.Err, N.Nas.Unprotected>}
-  for +em: {Mm.Mm.read(plain) == Done{Mm.Mm{Mm.UlNasTransport{}, fields, opts}} : Result<&2, &2, B.Err, Mm.Mm>}
-  for +er: {St.Ue.phase(ue) == St.Registered{old, nh, released} : St.Phase}
-  for +dd: {N.Nas.Ctx.due(ctx2) == True{} : Bool}
   for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
-  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Gm.Gmm.renew(st, k, ue, entropy, ctx2, nh, St.State.config(st), St.Ue.supi(ue))) : Ng.Step()}
-  & {N.Nas.Count.due(N.Count{o, s}) == Bool.not(U32.is_lt(o, 65535)) : Bool}
+  for +eo: {Gm.Gmm.owner(st, assoc, k, ran) == Some{St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Registered{old, nh, released}, ld}} : Maybe<&2, St.Ue>}
+  for +eu: {N.Nas.unprotect(old, nas) == Done{N.Unprotected{prot, plain, count, N.Ctx{keys, d, ul}}} : Result<&2, &2, B.Err, N.Nas.Unprotected>}
+  for +em: {Mm.Mm.read(plain) == Done{Mm.Mm{Mm.UlNasTransport{}, fields, opts}} : Result<&2, &2, B.Err, Mm.Mm>}
+  for +dd: {N.Nas.Ctx.due(N.Ctx{keys, d, ul}) == True{} : Bool}
+  for +ecf: {St.State.config(st) == Some{cf} : Maybe<&2, St.Cfg>}
+  for +esb: {Au.Subscribers.find(s, St.State.subs(st)) == Some{sub} : Maybe<&2, Au.Subscriber>}
+  for +er1: {N.Nas.Count.room(d) == True{} : Bool}
+  for +er2: {N.Nas.Count.room(N.Nas.Count.next(d)) == True{} : Bool}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.join(Ng.Out.also(Gm.Gmm.place(st, k, St.Ue{a, r, sm, Some{s}, tm, rg, U32.xor(n, 1), St.Renewing{St.Guard{0}, N.Ctx{keys, N.Nas.Count.next(d), ul}, nh, St.Challenge{Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n)), False{}}}, Gm.Gmm.auth_request(U32.xor(n, 1), Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n)))}), [Ng.DlNas{a, sm, k, r, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), d, Gm.Gmm.auth_request(U32.xor(n, 1), Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n))))}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}]), (St.Subs{Au.Subscribers.update(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), St.State.subs(st))}, []))) : Ng.Step()}
+  & {N.Nas.Count.due(N.Count{o, q}) == Bool.not(U32.is_lt(o, 65535)) : Bool}
   & {N.Nas.Ctx.due(N.Ctx{keys, d, ul}) == Bool.or(N.Nas.Count.due(d), N.Nas.Count.due_ul(ul)) : Bool}
   & {N.Nas.Count.due_ul(Some{d}) == N.Nas.Count.due(d) : Bool}
   & {N.Nas.Count.due_ul(None{}) == False{} : Bool}
   & ({N.Nas.Count.room(d) == False{} : Bool} -> {Ng.Out.seal(N.Ctx{keys, d, ul}, prot, msg, m => Gm.Gmm.dl(key, u, m)) == (N.Ctx{keys, d, ul}, []) : Ng.Told()})
-  & {Gm.Gmm.placed(st, key, u, u2, acts, True{}) == Ng.Out.also(Gm.Gmm.place(st, key, u2), List.append(&2, Ng.Act, acts, [Ng.TimerStart{Some{key}, key, Ng.Ue.guard_ms()}])) : Ng.GOut()}
-  & {Gm.Gmm.placed(st, key, u, u2, acts, False{}) == Ng.Out.prepend_all(acts, Gm.Gmm.release(st, key, u, Ng.Ngap.nas_cause(G.CauseNas.unspecified()))) : Ng.GOut()}
-  & {Gm.Gmm.renewed(st, key, u, msg, av, nh, (cx, acts)) == Gm.Gmm.placed(st, key, u, St.Ue.with_dl(u, St.Renewing{St.Guard{0}, cx, nh, St.Challenge{av}}, msg), acts, Ng.Out.room(cx)) : Ng.GOut()}
-  & {Gm.Gmm.nas_ctx(ka, ea, ia) == N.Ctx{N.Keys{K.kdf.k_nas_int(ka, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(ka, N.Nas.Ea.id(ea)), ea, ia, 1}, N.Count{0, 0}, None{}} : N.Nas.Ctx}
-  & {Gm.Gmm.rekey_if(st, key, u, old, nh, ea, ia, cx, True{}) == Gm.Gmm.release(st, key, u, Ng.Ngap.nas_cause(G.CauseNas.unspecified())) : Ng.GOut()}
-  & {Gm.Gmm.rekey_told(st, key, u, old, nh, msg, (cx, acts)) == Gm.Gmm.placed(st, key, u, St.Ue.with_dl(u, St.Renewing{St.Guard{0}, cx, nh, St.Rekey{old}}, msg), acts, Ng.Out.room(cx)) : Ng.GOut()}
-  & {Gm.Gmm.rekeyed(key, u, cx, nh, St.Rekey{old}) == (St.Rephase{key, St.Registered{cx, nh, None{}}}, [Ng.TimerCancel{key}, Ng.Note{F.Info{}, "5GMM: NAS keys renewed"}]) : Ng.GOut()}
-  & {St.Phase.retired(St.Renewing{St.Guard{0}, cx, nh, St.Rekey{old}}) == Some{old} : Maybe<&2, N.Nas.Ctx>}
+  & {Gm.Gmm.place(st, key, u) == Ng.Out.join(Up.N4.deletions(Gm.Gmm.sessions(St.Ues.evicted(key, u, St.State.ues(st)), St.State.sessions(st)), St.State.pfcp_seq(st)), (St.Put{key, u}, Gm.Gmm.evict(St.Ues.evicted(key, u, St.State.ues(st))))) : Ng.GOut()}
+  & {Gm.Gmm.auth_request(x, av) == Mm.Mm.write(Mm.Mm{Mm.AuthenticationRequest{}, [I.FByte{x}, I.FLv{I.LenBody{2, [0, 0]}}], [I.Ie{33, I.Tv{16n}, 0, Au.Av.rand(av)}, I.Ie{32, I.Tlv{}, 16, Au.Av.autn(av)}]}) : B.Bytes()}
+
+# TS 33.501 §6.9.4, §6.7.2: the renewal's challenge answered with the RES*
+# its vector expects, under the context in force, takes keys from the new
+# K_AMF into use under the algorithms in force, unless they equal the keys
+# in force: the context is put again, under a guard at no retry, holding the
+# new keys at downlink COUNT 1 with no uplink COUNT, the context that
+# verified the answer retired, nothing owed; the actions are the Security
+# Mode Command sealed under the new keys at COUNT 0, integrity protected
+# only, and T3560. Keys equal to those in force release the UE instead
+# (Gm.Gmm.rekey_if). The kernel definitions named are pinned by their
+# unfoldings.
+law nas_sec.renewal_rekeys:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +amf: B.Bytes()
+  for +k: U32
+  for +ran: B.Bytes()
+  for +nas: B.Bytes()
+  for +uli: G.UserLocationInformation
+  for +a: U32
+  for +r: B.Bytes()
+  for +sm: U32
+  for +s: B.Digits()
+  for +tm: Maybe<&2, U32>
+  for +rg: B.Bytes()
+  for +n: U32
+  for +ld: B.Bytes()
+  for +nh: St.Nh
+  for +prot: N.Nas.Protection
+  for +plain: B.Bytes()
+  for +count: N.Nas.Count
+  for +keys: N.Nas.Keys
+  for +d: N.Nas.Count
+  for +ul: Maybe<&2, N.Nas.Count>
+  for +fields: List<&2, I.Field>
+  for +opts: List<&2, I.Ie>
+  for +g: St.Guard
+  for +cin: N.Nas.Ctx
+  for +av: Au.Av
+  for +rs: Bool
+  for +cf: St.Cfg
+  for +res: B.Bytes()
+  for +ki: B.Bytes()
+  for +ke: B.Bytes()
+  for +ea: N.Nas.Ea
+  for +ia: N.Nas.Ia
+  for +kx: U32
+  for +key: U32
+  for +u: St.Ue
+  for +old: N.Nas.Ctx
+  for +new: N.Nas.Ctx
+  for +y: U32
+  for +z: U32
+  for +caps: B.Bytes()
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 46, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +ev: {GV.UplinkNASTransport.view(ies) == Done{GV.UplinkNASTransport.View{amf, ran, nas, uli}} : Result<&2, &2, B.Err, GV.UplinkNASTransport.View>}
+  for +eid: {Ng.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}
+  for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
+  for +eo: {Gm.Gmm.owner(st, assoc, k, ran) == Some{St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cin, nh, St.Challenge{av, rs}}, ld}} : Maybe<&2, St.Ue>}
+  for +eu: {N.Nas.unprotect(cin, nas) == Done{N.Unprotected{prot, plain, count, N.Ctx{N.Keys{ki, ke, ea, ia, kx}, d, ul}}} : Result<&2, &2, B.Err, N.Nas.Unprotected>}
+  for +em: {Mm.Mm.read(plain) == Done{Mm.Mm{Mm.AuthenticationResponse{}, fields, opts}} : Result<&2, &2, B.Err, Mm.Mm>}
+  for +er: {I.Opts.find(I.Iei.authentication_response_parameter(), opts) == Some{res} : Maybe<&2, B.Bytes()>}
+  for +eok: {Au.Ausf.verify(av, res) == True{} : Bool}
+  for +ecf: {St.State.config(st) == Some{cf} : Maybe<&2, St.Cfg>}
+  for +es: {N.Nas.Keys.same(N.Keys{ki, ke, ea, ia, kx}, N.Keys{K.kdf.k_nas_int(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ea.id(ea)), ea, ia, 1}) == False{} : Bool}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Gm.Gmm.place(st, k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{St.Guard{0}, N.Ctx{N.Keys{K.kdf.k_nas_int(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ea.id(ea)), ea, ia, 1}, N.Nas.Count.next(N.Nas.Count.zero()), None{}}, nh, St.Rekey{N.Ctx{N.Keys{ki, ke, ea, ia, kx}, d, ul}, []}}, Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg)))}), [Ng.DlNas{a, sm, k, r, N.Nas.seal(N.Keys{K.kdf.k_nas_int(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ea.id(ea)), ea, ia, 1}, N.IntegrityNew{}, N.Nas.downlink(), N.Nas.Count.zero(), Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg))))}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}])) : Ng.Step()}
+  & {Gm.Gmm.rekey_if(st, key, u, old, nh, ea, ia, new, True{}) == Gm.Gmm.release(st, key, u, Ng.Ngap.nas_cause(G.CauseNas.unspecified())) : Ng.GOut()}
+  & {Gm.Gmm.security_mode_command(y, z, caps) == Mm.Mm.write(Mm.Mm{Mm.SecurityModeCommand{}, [I.FByte{y}, I.FByte{z}, I.FLv{I.LenBody{U32.from_nat(List.length(&2, U32, caps)), caps}}], [I.Ie{225, I.T1{}, 0, []}, I.Ie{54, I.Tlv{}, 1, [2]}]}) : B.Bytes()}
+  & {Gm.Gmm.alg(ea, ia) == U32.or(U32.shln(N.Nas.Ea.id(ea), 4n), N.Nas.Ia.id(ia)) : U32}
+
+# TS 33.501 §6.7.2: the AMF ciphers downlink under the new keys only once
+# Security Mode Complete verifies under them, and until then nothing goes to
+# the UE: a session's release owed meanwhile waits in the phase
+# (smf.establish.failure_releases). Security Mode Complete under the new
+# context registers the UE again under the context that verified it, the
+# retired one dropped, T3560 stopped, and sends the releases owed to the
+# UE's gNB, each sealed in turn under that context (Ho.Ho.paid, pinned by
+# smf.handover.release_obligation's unfoldings).
+law nas_sec.renewal_completes:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +amf: B.Bytes()
+  for +k: U32
+  for +ran: B.Bytes()
+  for +nas: B.Bytes()
+  for +uli: G.UserLocationInformation
+  for +a: U32
+  for +r: B.Bytes()
+  for +sm: U32
+  for +s: B.Digits()
+  for +tm: Maybe<&2, U32>
+  for +rg: B.Bytes()
+  for +n: U32
+  for +ld: B.Bytes()
+  for +nh: St.Nh
+  for +prot: N.Nas.Protection
+  for +plain: B.Bytes()
+  for +count: N.Nas.Count
+  for +keys: N.Nas.Keys
+  for +d: N.Nas.Count
+  for +ul: Maybe<&2, N.Nas.Count>
+  for +fields: List<&2, I.Field>
+  for +opts: List<&2, I.Ie>
+  for +g: St.Guard
+  for +cn: N.Nas.Ctx
+  for +old: N.Nas.Ctx
+  for +owed: List<&2, U32>
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 46, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +ev: {GV.UplinkNASTransport.view(ies) == Done{GV.UplinkNASTransport.View{amf, ran, nas, uli}} : Result<&2, &2, B.Err, GV.UplinkNASTransport.View>}
+  for +eid: {Ng.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}
+  for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
+  for +eo: {Gm.Gmm.owner(st, assoc, k, ran) == Some{St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cn, nh, St.Rekey{old, owed}}, ld}} : Maybe<&2, St.Ue>}
+  for +eu: {N.Nas.unprotect(cn, nas) == Done{N.Unprotected{prot, plain, count, N.Ctx{keys, d, ul}}} : Result<&2, &2, B.Err, N.Nas.Unprotected>}
+  for +em: {Mm.Mm.read(plain) == Done{Mm.Mm{Mm.SecurityModeComplete{}, fields, opts}} : Result<&2, &2, B.Err, Mm.Mm>}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, (St.Rephase{k, St.Registered{Gs.Gsm.Told.ctx(Ho.Ho.paid(k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cn, nh, St.Rekey{old, owed}}, ld}, owed, N.Ctx{keys, d, ul})), nh, None{}}}, Ng.TimerCancel{k} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Ho.Ho.paid(k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cn, nh, St.Rekey{old, owed}}, ld}, owed, N.Ctx{keys, d, ul})), [Ng.Note{F.Info{}, "5GMM: NAS keys renewed"}]))) : Ng.Step()}
 
 # TS 24.501 §4.4.3.1, TS 33.501 §6.4.3: a 5G NAS security context keeps one
 # downlink NAS COUNT, which the AMF increases by one after each new or

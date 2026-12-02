@@ -188,7 +188,9 @@ def Rb.phase_has(p: S.Phase, +psi: U32) -> {S.Phase.owes(p, psi) == S.Owed.has(p
       {==}
     case S.Switching{guard, ctx, nh, released}:
       {==}
-    case S.Renewing{guard, ctx, nh, step}:
+    case S.Renewing{guard, ctx, nh, S.Rekey{o, owed}}:
+      {==}
+    case S.Renewing{guard, ctx, nh, S.Challenge{av, rs}}:
       {==}
     case S.Releasing{guard}:
       {==}

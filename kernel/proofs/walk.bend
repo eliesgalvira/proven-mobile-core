@@ -976,3 +976,30 @@ def Hw.notify(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +r: Result<&2, &2
       bad
     case Done{V.HandoverNotify.View{+amf, +ran, uli}}:
       Hw.notify_found(Q, st, assoc, amf, ran, none, go(amf, ran))
+
+# With a context in force, an uplink NAS message is verified under it.
+def Ul.ctx(+st: S.State, +k: U32, +ue: S.Ue, +entropy: B.Bytes(), +nas: B.Bytes(), +p: S.Phase, +c: Sec.Nas.Ctx, +ec: {S.Phase.ctx(p) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}) -> {Gmm.Gmm.mm_in(st, k, ue, entropy, nas, p) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{c}) : N.GOut()}:
+  match p:
+    case S.Created{}:
+      Empty.absurd({Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Created{}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{c}) : N.GOut()}, P.Refute.none_some(Sec.Nas.Ctx, c, ec))
+    case S.Identifying{+g}:
+      Empty.absurd({Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Identifying{g}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{c}) : N.GOut()}, P.Refute.none_some(Sec.Nas.Ctx, c, ec))
+    case S.Authenticating{+g, +av, +rs, +supi}:
+      Empty.absurd({Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Authenticating{g, av, rs, supi}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{c}) : N.GOut()}, P.Refute.none_some(Sec.Nas.Ctx, c, ec))
+    case S.SecurityMode{+g, +x, +ka}:
+      (%P.Some.inj(Sec.Nas.Ctx, x, c, ec) : {Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.SecurityMode{g, x, ka}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{_}) : N.GOut()}; {==})
+    case S.ContextSetup{+g, +x, +nh, +rp, +cp}:
+      (%P.Some.inj(Sec.Nas.Ctx, x, c, ec) : {Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.ContextSetup{g, x, nh, rp, cp}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{_}) : N.GOut()}; {==})
+    case S.Registered{+x, +nh, +rl}:
+      (%P.Some.inj(Sec.Nas.Ctx, x, c, ec) : {Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Registered{x, nh, rl}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{_}) : N.GOut()}; {==})
+    case S.Switching{+g, +x, +nh, +rl}:
+      (%P.Some.inj(Sec.Nas.Ctx, x, c, ec) : {Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Switching{g, x, nh, rl}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{_}) : N.GOut()}; {==})
+    case S.Handover{+x, +nh, +so, +lg, +ow}:
+      Empty.absurd({Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Handover{x, nh, so, lg, ow}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{c}) : N.GOut()}, P.Refute.none_some(Sec.Nas.Ctx, c, ec))
+    case S.Renewing{+g, +x, +nh, S.Challenge{+av, +rs}}:
+      (%P.Some.inj(Sec.Nas.Ctx, x, c, ec) : {Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Renewing{g, x, nh, S.Challenge{av, rs}}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{_}) : N.GOut()}; {==})
+    case S.Renewing{+g, +x, +nh, S.Rekey{+o, +ow}}:
+      Empty.absurd({Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Renewing{g, x, nh, S.Rekey{o, ow}}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{c}) : N.GOut()}, P.Refute.none_some(Sec.Nas.Ctx, c, ec))
+    case S.Releasing{+g}:
+      Empty.absurd({Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Releasing{g}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{c}) : N.GOut()}, P.Refute.none_some(Sec.Nas.Ctx, c, ec))
+

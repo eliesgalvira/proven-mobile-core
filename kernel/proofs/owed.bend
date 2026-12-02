@@ -79,7 +79,9 @@ def Ow.phase_keep(+p: S.Phase, +psi: U32, +q: U32, +h: {S.Phase.owes(p, psi) == 
       h
     case S.Switching{guard, ctx, nh, released}:
       h
-    case S.Renewing{guard, ctx, nh, step}:
+    case S.Renewing{guard, ctx, nh, S.Rekey{o, +owed}}:
+      Ow.add_keep(psi, q, owed, h)
+    case S.Renewing{guard, ctx, nh, S.Challenge{av, rs}}:
       h
     case S.Releasing{guard}:
       h
@@ -102,13 +104,15 @@ def Ow.phase_add(+p: S.Phase, +q: U32, +h: {Tb.Table.present(U32, S.Phase.pendin
       h
     case S.Switching{guard, ctx, nh, released}:
       h
-    case S.Renewing{guard, ctx, nh, step}:
+    case S.Renewing{guard, ctx, nh, S.Rekey{o, +owed}}:
+      Ow.add_self(q, owed)
+    case S.Renewing{guard, ctx, nh, S.Challenge{av, rs}}:
       h
     case S.Releasing{guard}:
       h
 
 def Ow.phase_pend(+p: S.Phase, +q: U32) -> {Tb.Table.present(U32, S.Phase.pending(S.Phase.owe(p, q))) == Tb.Table.present(U32, S.Phase.pending(p)) : Bool}:
-  PT.Owe.blind(+x => Tb.Table.present(U32, S.Phase.pending(x)), q, c => n => so => l => o => {==}, p)
+  PT.Owe.blind(+x => Tb.Table.present(U32, S.Phase.pending(x)), q, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)
 
 # The row under k after a release owed under key: changed when key is k.
 def Ow.at(m: Maybe<&2, S.Ue>, +q: U32, +b: Bool) -> Maybe<&2, S.Ue>:

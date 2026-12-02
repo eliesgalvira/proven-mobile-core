@@ -27,3 +27,4 @@ import ./proofs/fresh.bend as PFs
 import ./proofs/downlink.bend as PDl
 import ./proofs/owed.bend as POw
 import ./proofs/release.bend as PRb
+import ./proofs/renewal.bend as PRn

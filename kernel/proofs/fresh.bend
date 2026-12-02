@@ -1121,8 +1121,10 @@ def Fs.nas_of_ctx(+q: S.Phase, +c: Sec.Nas.Ctx, +e: {S.Phase.ctx(q) == Some{c} :
       e
     case S.Switching{guard, ctx, nh, released}:
       e
-    case S.Renewing{guard, ctx, nh, step}:
+    case S.Renewing{guard, ctx, nh, S.Challenge{av, rs}}:
       e
+    case S.Renewing{guard, ctx, nh, S.Rekey{o, ow}}:
+      Empty.absurd({S.Phase.nas(S.Renewing{guard, ctx, nh, S.Rekey{o, ow}}) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}, P.Refute.none_some(Sec.Nas.Ctx, c, e))
     case S.Releasing{guard}:
       e
 
