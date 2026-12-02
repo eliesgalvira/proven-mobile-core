@@ -328,12 +328,20 @@ def owing(m: Maybe<&2, S.Ue>, owed: List<&2, U32>) -> S.Phase:
     case _:
       S.Created{}
 
+def swapped(m: Maybe<&2, S.Ue>) -> Maybe<&2, S.Ue>:
+  match m:
+    case Some{S.Ue{a, r, s, sp, t, rg, n, p, ld}}:
+      Some{S.Ue{a, r, s, sp, t, rg, n, p, [126, 0, 93]}}
+    case None{}:
+      None{}
+
 # What the laws over a pending Security Mode ask of a step.
 def judged(+st_k: S.State, +o_k2: N.Step()) -> IO(Unit):
   do IO<Unit>:
     +u : Maybe<&2, S.Ue> = A.ue1(K.Kernel.state(o_k2))
     +other : B.Bytes() = Sec.Nas.seal(keys_of(st_k), Sec.IntegrityNew{}, Sec.Nas.downlink(), Sec.Count{0, 2}, [126, 0, 104])
     C.Check.report("nas_sec.renewal_quiet takes the Security Mode Command again and refuses any other message", Bool.and(N.Fresh.commanded(u), Bool.and(N.Fresh.command_only(u, N.Acts.nas(1, K.Kernel.actions(o_k2))), Bool.not(N.Fresh.command_only(u, [other])))))
+    C.Check.report("it refuses a swapped command, and a plain message to the UE counts as one", Bool.and(N.Fresh.same_command(A.ue1(st_k), u), Bool.and(Bool.not(N.Fresh.same_command(swapped(A.ue1(st_k)), u)), Bool.and(Bool.not(N.Acts.plain(1, K.Kernel.actions(o_k2))), N.Acts.plain(1, [N.DlNas{1, 1, 1, [], [126, 0, 88]}])))))
     C.Check.report("amf.handover.owed_once refuses a pending Security Mode owing a release twice", Bool.and(S.Phase.owed_once(owing(u, [1])), Bool.not(S.Phase.owed_once(owing(u, [1, 1])))))
 
 def rekeyed_last_in(+st: S.State, m: Maybe<&2, S.Ue>) -> S.State:

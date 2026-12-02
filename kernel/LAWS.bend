@@ -624,13 +624,27 @@ law nas_sec.downlink_fresh:
   for +eu: {St.Ues.unique(St.State.ues(st)) == True{} : Bool}
   Ng.Fresh.Law(St.Ue.nas(Tb.Table.get(St.Ue, k, St.State.ues(st))), St.Ue.retired(Tb.Table.get(St.Ue, k, St.State.ues(st))), St.Ue.nas(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))))), St.Ue.retired(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))))), Ng.Acts.nas(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy))))
 
+# TS 24.501 §4.4.4.1: once a UE holds a NAS security context, every NAS message
+# to it is security protected: a step sends no plain one to a key whose
+# context held one before it (St.Phase.nas, in force, kept through an N2
+# handover or a renewal's). What the protected ones are sealed under is
+# nas_sec.downlink_fresh. Keys name one row each (amf.indexes.unique).
+law nas_sec.downlink_protected:
+  for +st: St.State
+  for +ev: F.Evt
+  for +entropy: B.Bytes()
+  for +k: U32
+  for +ec: {Tb.Table.present(N.Nas.Ctx, St.Ue.nas(Tb.Table.get(St.Ue, k, St.State.ues(st)))) == True{} : Bool}
+  {Ng.Acts.plain(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy))) == False{} : Bool}
+
 # TS 24.501 §5.4.2.4-5: while a renewal's Security Mode is pending, with the
-# context it retires kept beside the new one, the UE takes no NAS message
-# under the new context but the Security Mode Command that brings it, and
-# none under the old one any more. So the last message a context in that
-# state was sent is that command, every step keeps it so, and what a step
-# leaving it there sends its key is that command again, integrity protected
-# and not ciphered (Ng.Fresh.agains); its releases wait in the phase
+# context it retires kept beside the new one, the UE takes no NAS message under
+# the new context but the Security Mode Command that brings it, and none under
+# the old one any more. So the last message a context in that state was sent is
+# that command, every step keeps it so, and a step that leaves one already
+# there leaves it the same (Ng.Fresh.same_command). All a step leaving it there
+# sends its key is that command, integrity protected and not ciphered
+# (Ng.Fresh.agains), and no plain NAS message; its releases wait in the phase
 # (smf.releases.kept). Keys name one row each (amf.indexes.unique).
 law nas_sec.renewal_quiet:
   for +st: St.State
@@ -641,6 +655,8 @@ law nas_sec.renewal_quiet:
   for +ec: {Ng.Fresh.commanded(Tb.Table.get(St.Ue, k, St.State.ues(st))) == True{} : Bool}
   {Ng.Fresh.commanded(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))))) == True{} : Bool}
   & {Ng.Fresh.command_only(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy)))), Ng.Acts.nas(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy)))) == True{} : Bool}
+  & {Ng.Fresh.same_command(Tb.Table.get(St.Ue, k, St.State.ues(st)), Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))))) == True{} : Bool}
+  & ({Tb.Table.present(N.Nas.Ctx, St.Ue.retired(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy)))))) == True{} : Bool} -> {Ng.Acts.plain(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy))) == False{} : Bool})
 
 # A context whose downlink COUNT has no room seals nothing more, so the UE is
 # released by the step that leaves it so; where that step came from another

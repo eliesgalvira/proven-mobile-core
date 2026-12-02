@@ -148,11 +148,11 @@ def Wr.hushed(+u: S.Ue, +msgs: List<&2, B.Bytes()>) -> Bool:
   Bool.or(S.Phase.idle(S.Ue.phase(u)), List.is_empty(&2, B.Bytes(), msgs))
 
 # To one left in a renewal's pending Security Mode, only its command again.
-def Wr.heeds(+u: S.Ue, +msgs: List<&2, B.Bytes()>) -> Bool:
-  Bool.and(N.Fresh.commanded(Some{u}), N.Fresh.command_only(Some{u}, msgs))
+def Wr.heeds(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>) -> Bool:
+  Bool.and(N.Fresh.same_command(m0, Some{u}), Bool.and(N.Fresh.commanded(Some{u}), N.Fresh.command_only(Some{u}, msgs)))
 
 def Wr.kept(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>) -> Bool:
-  Bool.and(Bool.or(S.Ue.identified(Some{u}), Bool.not(S.Ue.identified(m0))), Bool.and(Bool.or(S.Phase.owed_once(S.Ue.phase(u)), Bool.not(S.Ue.owed_once(m0))), Bool.or(Wr.heeds(u, msgs), Bool.not(N.Fresh.commanded(m0)))))
+  Bool.and(Bool.or(S.Ue.identified(Some{u}), Bool.not(S.Ue.identified(m0))), Bool.and(Bool.or(S.Phase.owed_once(S.Ue.phase(u)), Bool.not(S.Ue.owed_once(m0))), Bool.or(Wr.heeds(m0, u, msgs), Bool.not(N.Fresh.commanded(m0)))))
 
 def Wr.row(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>) -> Bool:
   Bool.and(Wr.paid(S.Ue.owed(m0), S.Ue.phase(u), S.Ue.nas(m0), msgs), Bool.and(Wr.hushed(u, msgs), Wr.kept(m0, u, msgs)))
@@ -201,23 +201,23 @@ def Wr.then(+s: Bool, +k: Bool, +h: {Bool.or(k, Bool.not(s)) == True{} : Bool}, 
   P.Bool.or_true_l(k, Bool.not(s), (%Equal.sym(Bool, s, True{}, e) : {Bool.not(_) == False{} : Bool}; {==}), h)
 
 def Wr.identified(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>, +h: {Wr.kept(m0, u, msgs) == True{} : Bool}, +e: {S.Ue.identified(m0) == True{} : Bool}) -> {S.Ue.identified(Some{u}) == True{} : Bool}:
-  Wr.then(S.Ue.identified(m0), S.Ue.identified(Some{u}), P.Bool.and_true_l(Bool.or(S.Ue.identified(Some{u}), Bool.not(S.Ue.identified(m0))), Bool.and(Bool.or(S.Phase.owed_once(S.Ue.phase(u)), Bool.not(S.Ue.owed_once(m0))), Bool.or(Wr.heeds(u, msgs), Bool.not(N.Fresh.commanded(m0)))), h), e)
+  Wr.then(S.Ue.identified(m0), S.Ue.identified(Some{u}), P.Bool.and_true_l(Bool.or(S.Ue.identified(Some{u}), Bool.not(S.Ue.identified(m0))), Bool.and(Bool.or(S.Phase.owed_once(S.Ue.phase(u)), Bool.not(S.Ue.owed_once(m0))), Bool.or(Wr.heeds(m0, u, msgs), Bool.not(N.Fresh.commanded(m0)))), h), e)
 
 def Wr.once(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>, +h: {Wr.kept(m0, u, msgs) == True{} : Bool}, +e: {S.Ue.owed_once(m0) == True{} : Bool}) -> {S.Phase.owed_once(S.Ue.phase(u)) == True{} : Bool}:
   +o = Bool.or(S.Phase.owed_once(S.Ue.phase(u)), Bool.not(S.Ue.owed_once(m0)))
-  +c = Bool.or(Wr.heeds(u, msgs), Bool.not(N.Fresh.commanded(m0)))
+  +c = Bool.or(Wr.heeds(m0, u, msgs), Bool.not(N.Fresh.commanded(m0)))
   Wr.then(S.Ue.owed_once(m0), S.Phase.owed_once(S.Ue.phase(u)), P.Bool.and_true_l(o, c, P.Bool.and_true_r(Bool.or(S.Ue.identified(Some{u}), Bool.not(S.Ue.identified(m0))), Bool.and(o, c), h)), e)
 
-def Wr.heeded(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>, +h: {Wr.kept(m0, u, msgs) == True{} : Bool}, +e: {N.Fresh.commanded(m0) == True{} : Bool}) -> {Wr.heeds(u, msgs) == True{} : Bool}:
+def Wr.heeded(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>, +h: {Wr.kept(m0, u, msgs) == True{} : Bool}, +e: {N.Fresh.commanded(m0) == True{} : Bool}) -> {Wr.heeds(m0, u, msgs) == True{} : Bool}:
   +o = Bool.or(S.Phase.owed_once(S.Ue.phase(u)), Bool.not(S.Ue.owed_once(m0)))
-  +c = Bool.or(Wr.heeds(u, msgs), Bool.not(N.Fresh.commanded(m0)))
-  Wr.then(N.Fresh.commanded(m0), Wr.heeds(u, msgs), P.Bool.and_true_r(o, c, P.Bool.and_true_r(Bool.or(S.Ue.identified(Some{u}), Bool.not(S.Ue.identified(m0))), Bool.and(o, c), h)), e)
+  +c = Bool.or(Wr.heeds(m0, u, msgs), Bool.not(N.Fresh.commanded(m0)))
+  Wr.then(N.Fresh.commanded(m0), Wr.heeds(m0, u, msgs), P.Bool.and_true_r(o, c, P.Bool.and_true_r(Bool.or(S.Ue.identified(Some{u}), Bool.not(S.Ue.identified(m0))), Bool.and(o, c), h)), e)
 
-def Wr.row_intro(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>, +hp: {Wr.paid(S.Ue.owed(m0), S.Ue.phase(u), S.Ue.nas(m0), msgs) == True{} : Bool}, +hh: {Wr.hushed(u, msgs) == True{} : Bool}, hi: {S.Ue.identified(m0) == True{} : Bool} -> {S.Ue.identified(Some{u}) == True{} : Bool}, ho: {S.Ue.owed_once(m0) == True{} : Bool} -> {S.Phase.owed_once(S.Ue.phase(u)) == True{} : Bool}, hc: {N.Fresh.commanded(m0) == True{} : Bool} -> {Wr.heeds(u, msgs) == True{} : Bool}) -> {Wr.row(m0, u, msgs) == True{} : Bool}:
+def Wr.row_intro(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>, +hp: {Wr.paid(S.Ue.owed(m0), S.Ue.phase(u), S.Ue.nas(m0), msgs) == True{} : Bool}, +hh: {Wr.hushed(u, msgs) == True{} : Bool}, hi: {S.Ue.identified(m0) == True{} : Bool} -> {S.Ue.identified(Some{u}) == True{} : Bool}, ho: {S.Ue.owed_once(m0) == True{} : Bool} -> {S.Phase.owed_once(S.Ue.phase(u)) == True{} : Bool}, hc: {N.Fresh.commanded(m0) == True{} : Bool} -> {Wr.heeds(m0, u, msgs) == True{} : Bool}) -> {Wr.row(m0, u, msgs) == True{} : Bool}:
   +i = Bool.or(S.Ue.identified(Some{u}), Bool.not(S.Ue.identified(m0)))
   +o = Bool.or(S.Phase.owed_once(S.Ue.phase(u)), Bool.not(S.Ue.owed_once(m0)))
-  +c = Bool.or(Wr.heeds(u, msgs), Bool.not(N.Fresh.commanded(m0)))
-  P.Bool.and_intro(Wr.paid(S.Ue.owed(m0), S.Ue.phase(u), S.Ue.nas(m0), msgs), Bool.and(Wr.hushed(u, msgs), Wr.kept(m0, u, msgs)), hp, P.Bool.and_intro(Wr.hushed(u, msgs), Wr.kept(m0, u, msgs), hh, P.Bool.and_intro(i, Bool.and(o, c), Wr.given(S.Ue.identified(m0), S.Ue.identified(Some{u}), hi), P.Bool.and_intro(o, c, Wr.given(S.Ue.owed_once(m0), S.Phase.owed_once(S.Ue.phase(u)), ho), Wr.given(N.Fresh.commanded(m0), Wr.heeds(u, msgs), hc)))))
+  +c = Bool.or(Wr.heeds(m0, u, msgs), Bool.not(N.Fresh.commanded(m0)))
+  P.Bool.and_intro(Wr.paid(S.Ue.owed(m0), S.Ue.phase(u), S.Ue.nas(m0), msgs), Bool.and(Wr.hushed(u, msgs), Wr.kept(m0, u, msgs)), hp, P.Bool.and_intro(Wr.hushed(u, msgs), Wr.kept(m0, u, msgs), hh, P.Bool.and_intro(i, Bool.and(o, c), Wr.given(S.Ue.identified(m0), S.Ue.identified(Some{u}), hi), P.Bool.and_intro(o, c, Wr.given(S.Ue.owed_once(m0), S.Phase.owed_once(S.Ue.phase(u)), ho), Wr.given(N.Fresh.commanded(m0), Wr.heeds(m0, u, msgs), hc)))))
 
 # The releases owed before
 # ------------------------
@@ -314,11 +314,11 @@ def Wr.calm_idle(+p: S.Phase, +h: {Wr.calm(p) == True{} : Bool}) -> {S.Phase.idl
   +r = Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)))
   P.Bool.and_true_l(S.Phase.idle(p), r, P.Bool.and_true_r(List.is_empty(&2, U32, S.Phase.owed(p)), Bool.and(S.Phase.idle(p), r), h))
 
-def Wr.calm_heeds(+u: S.Ue, +msgs: List<&2, B.Bytes()>, +h: {Wr.calm(S.Ue.phase(u)) == True{} : Bool}) -> {Wr.heeds(u, msgs) == True{} : Bool}:
+def Wr.calm_heeds(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>, +h: {Wr.calm(S.Ue.phase(u)) == True{} : Bool}) -> {Wr.heeds(m0, u, msgs) == True{} : Bool}:
   +p = S.Ue.phase(u)
   +r = Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)))
   +er = P.Bool.and_true_r(S.Phase.idle(p), r, P.Bool.and_true_r(List.is_empty(&2, U32, S.Phase.owed(p)), Bool.and(S.Phase.idle(p), r), h))
-  P.Bool.and_intro(Bool.or(r, N.Fresh.command(S.Ue.last_dl(u))), Bool.or(r, N.Fresh.agains(S.Ue.last_dl(u), msgs)), P.Bool.or_l(r, N.Fresh.command(S.Ue.last_dl(u)), er), P.Bool.or_l(r, N.Fresh.agains(S.Ue.last_dl(u), msgs), er))
+  P.Bool.and_intro(N.Fresh.same_command(m0, Some{u}), Bool.and(N.Fresh.commanded(Some{u}), N.Fresh.command_only(Some{u}, msgs)), P.Bool.or_l(r, N.Fresh.sent_before(m0, S.Ue.last_dl(u)), er), P.Bool.and_intro(Bool.or(r, N.Fresh.command(S.Ue.last_dl(u))), Bool.or(r, N.Fresh.agains(S.Ue.last_dl(u), msgs)), P.Bool.or_l(r, N.Fresh.command(S.Ue.last_dl(u)), er), P.Bool.or_l(r, N.Fresh.agains(S.Ue.last_dl(u), msgs), er)))
 
 def Wr.empty_once(xs: List<&2, U32>, +e: {List.is_empty(&2, U32, xs) == True{} : Bool}) -> {S.Owed.distinct(xs) == True{} : Bool}:
   match xs:
@@ -330,7 +330,7 @@ def Wr.empty_once(xs: List<&2, U32>, +e: {List.is_empty(&2, U32, xs) == True{} :
 # A row left calm, its identity what hi says, where the releases owed before
 # are settled.
 def Wr.calmed(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>, +hp: {Wr.paid(S.Ue.owed(m0), S.Ue.phase(u), S.Ue.nas(m0), msgs) == True{} : Bool}, +hc: {Wr.calm(S.Ue.phase(u)) == True{} : Bool}, hi: {S.Ue.identified(m0) == True{} : Bool} -> {S.Ue.identified(Some{u}) == True{} : Bool}) -> {Wr.row(m0, u, msgs) == True{} : Bool}:
-  Wr.row_intro(m0, u, msgs, hp, P.Bool.or_l(S.Phase.idle(S.Ue.phase(u)), List.is_empty(&2, B.Bytes(), msgs), Wr.calm_idle(S.Ue.phase(u), hc)), hi, e => Wr.empty_once(S.Phase.owed(S.Ue.phase(u)), Wr.calm_empty(S.Ue.phase(u), hc)), e => Wr.calm_heeds(u, msgs, hc))
+  Wr.row_intro(m0, u, msgs, hp, P.Bool.or_l(S.Phase.idle(S.Ue.phase(u)), List.is_empty(&2, B.Bytes(), msgs), Wr.calm_idle(S.Ue.phase(u), hc)), hi, e => Wr.empty_once(S.Phase.owed(S.Ue.phase(u)), Wr.calm_empty(S.Ue.phase(u), hc)), e => Wr.calm_heeds(m0, u, msgs, hc))
 
 # A row left with no NAS security context, whatever the one before.
 def Wr.gone(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +p: S.Phase, +msgs: List<&2, B.Bytes()>, +ep: {S.Ue.phase(u) == p : S.Phase}, +hb: {Wr.bare(p) == True{} : Bool}) -> {Wr.row(m0, u, msgs) == True{} : Bool}:
@@ -357,6 +357,34 @@ def Wr.follows(+p0: S.Phase, +p: S.Phase) -> Bool:
 def Wr.waits(+p: S.Phase, +dl: B.Bytes(), +msgs: List<&2, B.Bytes()>) -> Bool:
   Bool.and(Bool.or(S.Phase.idle(p), List.is_empty(&2, B.Bytes(), msgs)), Bool.or(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p))), N.Fresh.agains(dl, msgs)))
 
+# A row whose renewal's Security Mode is pending holds a NAS security context.
+def Wr.retired_nas(p: S.Phase, +h: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)) == True{} : Bool}) -> {Tb.Table.present(Sec.Nas.Ctx, S.Phase.nas(p)) == True{} : Bool}:
+  match p:
+    case S.Created{}:
+      h
+    case S.Identifying{guard}:
+      h
+    case S.Authenticating{guard, av, resynced, supi}:
+      h
+    case S.SecurityMode{guard, ctx, k_amf}:
+      {==}
+    case S.ContextSetup{guard, ctx, nh, response, complete}:
+      {==}
+    case S.Registered{ctx, nh, released}:
+      {==}
+    case S.Switching{ctx, nh, released}:
+      {==}
+    case S.Handover{ctx, nh, source, leg, owed}:
+      {==}
+    case S.Renewing{guard, ctx, nh, step}:
+      {==}
+    case S.Releasing{guard}:
+      h
+
+def Wr.sent_still(+u: S.Ue, +h: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(u))) == True{} : Bool}) -> {N.Fresh.sent_before(Some{u}, S.Ue.last_dl(u)) == True{} : Bool}:
+  +r = Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(u))))
+  P.Bool.and_intro(Tb.Table.present(Sec.Nas.Ctx, S.Phase.nas(S.Ue.phase(u))), Bool.or(r, B.bytes_eq(S.Ue.last_dl(u), S.Ue.last_dl(u))), Wr.retired_nas(S.Ue.phase(u), h), P.Bool.or_r(r, B.bytes_eq(S.Ue.last_dl(u), S.Ue.last_dl(u)), P.Bytes.eq_refl(S.Ue.last_dl(u))))
+
 def Wr.turned(+p0: S.Phase, +a: U32, +r: B.Bytes(), +s: U32, +sp: Maybe<&2, B.Digits()>, +t: Maybe<&2, U32>, +rg: B.Bytes(), +k: U32, +d: B.Bytes(), +p: S.Phase, +msgs: List<&2, B.Bytes()>, +eo: {S.Phase.owed(p0) == S.Phase.owed(p) : List<&2, U32>}, +hf: {Wr.follows(p0, p) == True{} : Bool}, +hw: {Wr.waits(p, d, msgs) == True{} : Bool}) -> {Wr.row(Some{S.Ue{a, r, s, sp, t, rg, k, p0, d}}, S.Ue{a, r, s, sp, t, rg, k, p, d}, msgs) == True{} : Bool}:
   +u0 : S.Ue = S.Ue{a, r, s, sp, t, rg, k, p0, d}
   +u : S.Ue = S.Ue{a, r, s, sp, t, rg, k, p, d}
@@ -367,7 +395,7 @@ def Wr.turned(+p0: S.Phase, +a: U32, +r: B.Bytes(), +s: U32, +sp: Maybe<&2, B.Di
   +ag = Bool.or(nr, N.Fresh.agains(d, msgs))
   +hh = Bool.or(S.Phase.idle(p), List.is_empty(&2, B.Bytes(), msgs))
   +hp = Wr.paid_within(S.Phase.owed(p0), p, S.Phase.nas(p0), msgs, (%eo : {Wr.within(S.Phase.owed(p0), _) == True{} : Bool}; Wr.within_self(S.Phase.owed(p0))))
-  Wr.row_intro(Some{u0}, u, msgs, hp, P.Bool.and_true_l(hh, ag, hw), e => Wr.identity(u0, u, {==}, P.Bool.and_true_l(fs, Bool.or(nr, r0), hf), e), e => (%eo : {S.Owed.distinct(_) == True{} : Bool}; e), +e => P.Bool.and_intro(Bool.or(nr, cm), ag, P.Bool.or_mono(nr, r0, cm, P.Bool.and_true_r(fs, Bool.or(nr, r0), hf), e2 => P.Bool.or_true_r(Bool.not(r0), cm, (%Equal.sym(Bool, r0, True{}, e2) : {Bool.not(_) == False{} : Bool}; {==}), e)), P.Bool.and_true_r(hh, ag, hw)))
+  Wr.row_intro(Some{u0}, u, msgs, hp, P.Bool.and_true_l(hh, ag, hw), e => Wr.identity(u0, u, {==}, P.Bool.and_true_l(fs, Bool.or(nr, r0), hf), e), e => (%eo : {S.Owed.distinct(_) == True{} : Bool}; e), +e => P.Bool.and_intro(Bool.or(nr, N.Fresh.sent_before(Some{u0}, d)), Bool.and(Bool.or(nr, cm), ag), P.Bool.or_mono(nr, r0, N.Fresh.sent_before(Some{u0}, d), P.Bool.and_true_r(fs, Bool.or(nr, r0), hf), e3 => Wr.sent_still(u0, e3)), P.Bool.and_intro(Bool.or(nr, cm), ag, P.Bool.or_mono(nr, r0, cm, P.Bool.and_true_r(fs, Bool.or(nr, r0), hf), e2 => P.Bool.or_true_r(Bool.not(r0), cm, (%Equal.sym(Bool, r0, True{}, e2) : {Bool.not(_) == False{} : Bool}; {==}), e)), P.Bool.and_true_r(hh, ag, hw))))
 
 def Wr.turn(+u0: S.Ue, +p0: S.Phase, +p: S.Phase, +msgs: List<&2, B.Bytes()>, +ep: {S.Ue.phase(u0) == p0 : S.Phase}, +eo: {S.Phase.owed(p0) == S.Phase.owed(p) : List<&2, U32>}, +hf: {Wr.follows(p0, p) == True{} : Bool}, +hw: {Wr.waits(p, S.Ue.last_dl(u0), msgs) == True{} : Bool}) -> {Wr.row(Some{u0}, S.Ue.with_phase(u0, p), msgs) == True{} : Bool}:
   match u0:
@@ -495,7 +523,7 @@ def Wr.first(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +p: S.Phase, +msgs: List<&2, B.Byte
 def Wr.self(+u: S.Ue) -> {Wr.row(Some{u}, u, []) == True{} : Bool}:
   +p = S.Ue.phase(u)
   +r = Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)))
-  Wr.row_intro(Some{u}, u, [], Wr.paid_within(S.Phase.owed(p), p, S.Phase.nas(p), [], Wr.within_self(S.Phase.owed(p))), P.Bool.or_r(S.Phase.idle(p), True{}, {==}), e => e, e => e, e => P.Bool.and_intro(N.Fresh.commanded(Some{u}), Bool.or(r, True{}), e, P.Bool.or_r(r, True{}, {==})))
+  Wr.row_intro(Some{u}, u, [], Wr.paid_within(S.Phase.owed(p), p, S.Phase.nas(p), [], Wr.within_self(S.Phase.owed(p))), P.Bool.or_r(S.Phase.idle(p), True{}, {==}), e => e, e => e, e => P.Bool.and_intro(N.Fresh.same_command(Some{u}, Some{u}), Bool.and(N.Fresh.commanded(Some{u}), Bool.or(r, True{})), P.Bool.or_mono(r, Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)), N.Fresh.sent_before(Some{u}, S.Ue.last_dl(u)), P.Bool.or_swap(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)), r, P.Bool.excluded(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)))), e2 => Wr.sent_still(u, e2)), P.Bool.and_intro(N.Fresh.commanded(Some{u}), Bool.or(r, True{}), e, P.Bool.or_r(r, True{}, {==}))))
 
 # A release owed after the write keeps what was judged.
 def Wr.settled_owe(+x: U32, +p: S.Phase, +q: U32, +b: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +h: {Wr.settled(x, p, b, msgs) == True{} : Bool}) -> {Wr.settled(x, S.Phase.owe(p, q), b, msgs) == True{} : Bool}:
@@ -520,8 +548,8 @@ def Wr.owe(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +q: U32, +msgs: List<&2, B.Bytes()>, 
       +ef = PT.Owe.blind(+z => N.Fresh.okay(S.Ue.nas(m0), S.Ue.retired(m0), S.Phase.nas(z), S.Phase.retired(z), msgs), q, c => n => so => l => oo => {==}, gg => c => n => rr => oo => {==}, p)
       +eh = PT.Owe.blind(+z => Bool.or(S.Phase.idle(z), List.is_empty(&2, B.Bytes(), msgs)), q, c => n => so => l => oo => {==}, gg => c => n => rr => oo => {==}, p)
       +ei = PT.Owe.blind(+z => Bool.or(Bool.not(S.Phase.secured(z)), Tb.Table.present(B.Digits(), sp)), q, c => n => so => l => oo => {==}, gg => c => n => rr => oo => {==}, p)
-      +ec = PT.Owe.blind(+z => Bool.and(Bool.or(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(z))), N.Fresh.command(d)), Bool.or(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(z))), N.Fresh.agains(d, msgs))), q, c => n => so => l => oo => {==}, gg => c => n => rr => oo => {==}, p)
-      Wr.ok_intro(m0, o, msgs, Equal.trans(Bool, N.Fresh.okay(S.Ue.nas(m0), S.Ue.retired(m0), S.Phase.nas(S.Phase.owe(p, q)), S.Phase.retired(S.Phase.owe(p, q)), msgs), N.Fresh.okay(S.Ue.nas(m0), S.Ue.retired(m0), S.Phase.nas(p), S.Phase.retired(p), msgs), True{}, ef, Wr.ok_fresh(m0, v, msgs, h)), Wr.row_intro(m0, o, msgs, Wr.paid_owe(S.Ue.owed(m0), p, q, S.Ue.nas(m0), msgs, Wr.row_paid(m0, v, msgs, hr)), Equal.trans(Bool, Wr.hushed(o, msgs), Wr.hushed(v, msgs), True{}, eh, Wr.row_hushed(m0, v, msgs, hr)), e => Equal.trans(Bool, S.Ue.identified(Some{o}), S.Ue.identified(Some{v}), True{}, ei, Wr.identified(m0, v, msgs, hk, e)), e => Ow.phase_once(p, q, Wr.once(m0, v, msgs, hk, e)), e => Equal.trans(Bool, Wr.heeds(o, msgs), Wr.heeds(v, msgs), True{}, ec, Wr.heeded(m0, v, msgs, hk, e))))
+      +ec = PT.Owe.blind(+z => Bool.and(Bool.or(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(z))), N.Fresh.sent_before(m0, d)), Bool.and(Bool.or(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(z))), N.Fresh.command(d)), Bool.or(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(z))), N.Fresh.agains(d, msgs)))), q, c => n => so => l => oo => {==}, gg => c => n => rr => oo => {==}, p)
+      Wr.ok_intro(m0, o, msgs, Equal.trans(Bool, N.Fresh.okay(S.Ue.nas(m0), S.Ue.retired(m0), S.Phase.nas(S.Phase.owe(p, q)), S.Phase.retired(S.Phase.owe(p, q)), msgs), N.Fresh.okay(S.Ue.nas(m0), S.Ue.retired(m0), S.Phase.nas(p), S.Phase.retired(p), msgs), True{}, ef, Wr.ok_fresh(m0, v, msgs, h)), Wr.row_intro(m0, o, msgs, Wr.paid_owe(S.Ue.owed(m0), p, q, S.Ue.nas(m0), msgs, Wr.row_paid(m0, v, msgs, hr)), Equal.trans(Bool, Wr.hushed(o, msgs), Wr.hushed(v, msgs), True{}, eh, Wr.row_hushed(m0, v, msgs, hr)), e => Equal.trans(Bool, S.Ue.identified(Some{o}), S.Ue.identified(Some{v}), True{}, ei, Wr.identified(m0, v, msgs, hk, e)), e => Ow.phase_once(p, q, Wr.once(m0, v, msgs, hk, e)), e => Equal.trans(Bool, Wr.heeds(m0, o, msgs), Wr.heeds(m0, v, msgs), True{}, ec, Wr.heeded(m0, v, msgs, hk, e))))
 
 # The releases owed sent as a handover ends or a renewal completes, the
 # context they leave written.

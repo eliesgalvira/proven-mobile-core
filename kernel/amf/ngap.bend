@@ -722,6 +722,45 @@ def Fresh.command_only(m: Maybe<&2, S.Ue>, +msgs: List<&2, B.Bytes()>) -> Bool:
     case Some{+u}:
       Bool.or(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(u)))), Fresh.agains(S.Ue.last_dl(u), msgs))
 
+# A row left with its renewal's Security Mode pending held a NAS security
+# context before the step, m0, and where it was pending already was last sent
+# the same message, dl.
+def Fresh.sent_before(m0: Maybe<&2, S.Ue>, +dl: B.Bytes()) -> Bool:
+  match m0:
+    case None{}:
+      False{}
+    case Some{+u}:
+      Bool.and(Tb.Table.present(Sec.Nas.Ctx, S.Phase.nas(S.Ue.phase(u))), Bool.or(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(u)))), B.bytes_eq(S.Ue.last_dl(u), dl)))
+
+def Fresh.same_command(+m0: Maybe<&2, S.Ue>, m: Maybe<&2, S.Ue>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{+u}:
+      Bool.or(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(u)))), Fresh.sent_before(m0, S.Ue.last_dl(u)))
+
+# An action carries to the UE keyed k a NAS message that is not security
+# protected.
+def Act.plain(+k: U32, a: Act) -> Bool:
+  match a:
+    case DlNas{assoc, stream, key, ran_id, nas}:
+      Bool.and(U32.is_eq(key, k), Bool.not(Sec.Nas.is_protected(nas)))
+    case Ics{assoc, stream, key, ran_id, cfg, caps, k_gnb, nas}:
+      Bool.and(U32.is_eq(key, k), Bool.not(Sec.Nas.is_protected(nas)))
+    case PduSetup{assoc, stream, key, ran_id, psi, sst, nas, transfer}:
+      Bool.and(U32.is_eq(key, k), Bool.not(Sec.Nas.is_protected(nas)))
+    case PduRelease{assoc, stream, key, ran_id, psi, nas}:
+      Bool.and(U32.is_eq(key, k), Bool.not(Sec.Nas.is_protected(nas)))
+    case _:
+      False{}
+
+def Acts.plain(+k: U32, acts: List<&2, Act>) -> Bool:
+  match acts:
+    case Nil{}:
+      False{}
+    case a <> more:
+      Bool.or(Act.plain(k, a), Acts.plain(k, more))
+
 def Acts.render(acts: List<&2, Act>) -> List<&2, F.Action>:
   match acts:
     case Nil{}:

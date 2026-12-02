@@ -1194,16 +1194,41 @@ def Ro.once(+m0: Maybe<&2, S.Ue>, m: Maybe<&2, S.Ue>, +msgs: List<&2, B.Bytes()>
 def L.amf.handover.owed_once(st, ev, entropy, k, eu, eo):
   Ro.once(PF.Fs.at(st, k), Ro.row_after(st, ev, entropy, k), Ro.msgs(st, ev, entropy, k), Ro.step(st, ev, entropy, k, eu), eo)
 
-def Ro.heeds(+m0: Maybe<&2, S.Ue>, m: Maybe<&2, S.Ue>, +msgs: List<&2, B.Bytes()>, +f: Ro.Fin(m0, m, msgs), +ec: {N.Fresh.commanded(m0) == True{} : Bool}) -> {N.Fresh.commanded(m) == True{} : Bool} & {N.Fresh.command_only(m, msgs) == True{} : Bool}:
+def Ro.heeds(+m0: Maybe<&2, S.Ue>, m: Maybe<&2, S.Ue>, +msgs: List<&2, B.Bytes()>, +f: Ro.Fin(m0, m, msgs), +ec: {N.Fresh.commanded(m0) == True{} : Bool}) -> {Bool.and(N.Fresh.same_command(m0, m), Bool.and(N.Fresh.commanded(m), N.Fresh.command_only(m, msgs))) == True{} : Bool}:
   match m:
     case None{}:
-      ({==}, {==})
+      {==}
     case Some{+u}:
-      +h = PWr.Wr.heeded(m0, u, msgs, PWr.Wr.row_kept(m0, u, msgs, PWr.Wr.ok_row(m0, u, msgs, f)), ec)
-      (P.Bool.and_true_l(N.Fresh.commanded(Some{u}), N.Fresh.command_only(Some{u}, msgs), h), P.Bool.and_true_r(N.Fresh.commanded(Some{u}), N.Fresh.command_only(Some{u}, msgs), h))
+      PWr.Wr.heeded(m0, u, msgs, PWr.Wr.row_kept(m0, u, msgs, PWr.Wr.ok_row(m0, u, msgs, f)), ec)
+
+# A row left with its renewal's Security Mode pending held a NAS security
+# context, so no plain message goes to it (L.nas_sec.downlink_protected).
+def Ro.sent_held(+m0: Maybe<&2, S.Ue>, +dl: B.Bytes(), +h: {N.Fresh.sent_before(m0, dl) == True{} : Bool}) -> {Tb.Table.present(Sec.Nas.Ctx, S.Ue.nas(m0)) == True{} : Bool}:
+  match m0:
+    case None{}:
+      h
+    case Some{+u}:
+      P.Bool.and_true_l(Tb.Table.present(Sec.Nas.Ctx, S.Phase.nas(S.Ue.phase(u))), Bool.or(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(u)))), B.bytes_eq(S.Ue.last_dl(u), dl)), h)
+
+def Ro.pending_held(+m0: Maybe<&2, S.Ue>, +m: Maybe<&2, S.Ue>, +h: {N.Fresh.same_command(m0, m) == True{} : Bool}, +er: {Tb.Table.present(Sec.Nas.Ctx, S.Ue.retired(m)) == True{} : Bool}) -> {Tb.Table.present(Sec.Nas.Ctx, S.Ue.nas(m0)) == True{} : Bool}:
+  match m:
+    case None{}:
+      Empty.absurd({Tb.Table.present(Sec.Nas.Ctx, S.Ue.nas(m0)) == True{} : Bool}, P.Refute.bool(er))
+    case Some{+u}:
+      +r = Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(u)))
+      Ro.sent_held(m0, S.Ue.last_dl(u), P.Bool.or_true_r(Bool.not(r), N.Fresh.sent_before(m0, S.Ue.last_dl(u)), (%Equal.sym(Bool, r, True{}, er) : {Bool.not(_) == False{} : Bool}; {==}), h))
 
 def L.nas_sec.renewal_quiet(st, ev, entropy, k, eu, ec):
-  Ro.heeds(PF.Fs.at(st, k), Ro.row_after(st, ev, entropy, k), Ro.msgs(st, ev, entropy, k), Ro.step(st, ev, entropy, k, eu), ec)
+  +m0 = PF.Fs.at(st, k)
+  +m = Ro.row_after(st, ev, entropy, k)
+  +msgs = Ro.msgs(st, ev, entropy, k)
+  +s = N.Fresh.same_command(m0, m)
+  +c = N.Fresh.commanded(m)
+  +o = N.Fresh.command_only(m, msgs)
+  +h = Ro.heeds(m0, m, msgs, Ro.step(st, ev, entropy, k, eu), ec)
+  +hs = P.Bool.and_true_l(s, Bool.and(c, o), h)
+  +t = P.Bool.and_true_r(s, Bool.and(c, o), h)
+  (P.Bool.and_true_l(c, o, t), (P.Bool.and_true_r(c, o, t), (hs, er => L.nas_sec.downlink_protected(st, ev, entropy, k, Ro.pending_held(m0, m, hs, er)))))
 
 def Ro.settled_at(+m0: Maybe<&2, S.Ue>, m: Maybe<&2, S.Ue>, +psi: U32, +msgs: List<&2, B.Bytes()>, +f: Ro.Fin(m0, m, msgs), +ho: {S.Ue.owes(m0, psi) == True{} : Bool}) -> {Bool.or(S.Ue.owes(m, psi), Bool.or(S.Ue.deaf(m), Gsm.Gsm.released_under(S.Ue.nas(m0), psi, msgs))) == True{} : Bool}:
   match m:
