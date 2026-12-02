@@ -522,6 +522,15 @@ def Phase.deaf_in(m: Maybe<&2, N.Nas.Ctx>, secured: Bool) -> Bool:
 def Phase.deaf(+p: Phase) -> Bool:
   Phase.deaf_in(Phase.ctx(p), Phase.secured(p))
 
+# A registered UE whose NAS context has no room left waits for its guard,
+# which releases it.
+def Phase.spent(p: Phase) -> Bool:
+  match p:
+    case Registered{ctx, nh, released}:
+      Bool.not(N.Nas.Count.room(N.Nas.Ctx.dl(ctx)))
+    case _:
+      False{}
+
 # A pending handover belongs to association a when a is the source it started
 # from and not its target.
 def Phase.owned_by(p: Phase, +a: U32) -> Bool:
@@ -1103,6 +1112,13 @@ def Ue.identified(m: Maybe<&2, Ue>) -> Bool:
       True{}
     case Some{+u}:
       Bool.or(Bool.not(Phase.secured(Ue.phase(u))), Tb.Table.present(B.Digits(), Ue.supi(u)))
+
+def Ue.spent(m: Maybe<&2, Ue>) -> Bool:
+  match m:
+    case None{}:
+      False{}
+    case Some{u}:
+      Phase.spent(Ue.phase(u))
 
 def Ues.identified(ues: Tb.Table(Ue)) -> Bool:
   match ues:

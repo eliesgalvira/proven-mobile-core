@@ -1142,6 +1142,118 @@ def Hs.settled_if(+st: S.State, +k: U32, +es: {Tb.Table.get(S.Session, k, S.Stat
 def Hs.ends(+st: S.State, +ev: F.Evt, +entropy: B.Bytes(), +k: U32, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}) -> Hs.Q(k, K.Kernel.step(st, ev, entropy)):
   PL.Dw.walk(o => Hs.Q(k, o), o => Hs.Q(k, N.Step.of(st, o)), st, ev, entropy, +acts => sp => tc => nr => e => P.Bool.contra({Hs.rows(k, Idle{}, S.State.ues(st)) == True{} : Bool}, N.Acts.stops(k, acts), e, Hs.untouched(k, acts, tc(k))), +assoc => ns => +id => +ok => +acts => sp => tc => nr => Hs.ready(st, assoc, id, ok, acts, k, es, tc(k)), +tlvs => Hs.config(S.Cfg.complete(tlvs), st, tlvs, entropy, k, es), +assoc => Hs.reset(st, assoc, k, es), o => h => h, +o => +h => Hs.out(st, k, es, o, h), +k1 => +t => +g => +r => ek => eu => em => ep => Hs.quiet_out(st, k, es, Gsm.Gsm.expired(st, k1, t, S.Deleting{g, r}), Hs.resend_quiet(k, k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1()))), +len => +bytes => +msg => +rest => ev2 => er => ek => Hs.quiet_out(st, k, es, Gsm.Gsm.deleted(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), Hs.deleted_quiet(k, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), +k1 => +tx => +more => ekd => eh => h => Hs.settled_if(st, k, es, k1, tx, more, U32.is_eq(k1, k), {==}, eh, h))
 
+# nas_sec.spent_guarded
+# ---------------------
+# No action stops the guard of a context with no room left in its NAS context:
+# a UE's procedure stops only guards of contexts not spent (PL.Lv.ends), and
+# what else a step stops are guards of sessions, none under k.
+
+def Sg.Q(+k: U32, o: N.Step()) -> Type:
+  {N.Acts.stops(k, K.Kernel.actions(o)) == True{} : Bool} -> Empty
+
+def Sg.ends(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +ew: {S.Ue.spent(Tb.Table.get(S.Ue, k, S.State.ues(st))) == True{} : Bool}, +h: {PL.Lv.ends(st, k) == True{} : Bool}) -> Empty:
+  +sp = S.Ue.spent(Tb.Table.get(S.Ue, k, S.State.ues(st)))
+  +h1 = P.Bool.and_true_r(Tb.Table.has(S.Ue, k, S.State.ues(st)), Bool.or(Bool.not(sp), Bool.not(S.Ues.unique(S.State.ues(st)))), h)
+  P.Refute.bool((%eu : {Bool.or(Bool.not(True{}), Bool.not(_)) == True{} : Bool}; (%ew : {Bool.or(Bool.not(_), Bool.not(S.Ues.unique(S.State.ues(st)))) == True{} : Bool}; h1)))
+
+def Sg.act(+st: S.State, +k: U32, +a: N.Act, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +ew: {S.Ue.spent(Tb.Table.get(S.Ue, k, S.State.ues(st))) == True{} : Bool}, +e: {N.Act.stops(k, a) == True{} : Bool}, +h: {PL.Lv.act(st, a) == True{} : Bool}) -> Empty:
+  match a:
+    case N.TimerCancel{+t}:
+      ek = P.U32.eq_of_is_eq(t, k, e)
+      Sg.ends(st, k, eu, ew, (%ek : {PL.Lv.ends(st, _) == True{} : Bool}; h))
+    case N.DlNas{assoc, stream, key, ran_id, nas}:
+      P.Refute.bool(e)
+    case N.Ics{assoc, stream, key, ran_id, cfg, caps, k_gnb, nas}:
+      P.Refute.bool(e)
+    case N.PduSetup{assoc, stream, key, ran_id, psi, sst, nas, transfer}:
+      P.Refute.bool(e)
+    case N.Release{assoc, stream, key, ran_id, cause}:
+      P.Refute.bool(e)
+    case N.SwitchAck{assoc, stream, key, ran_id, caps, nh, switched, released, sst}:
+      P.Refute.bool(e)
+    case N.SwitchFail{assoc, stream, ue, amf, ran_id, psis, cause}:
+      P.Refute.bool(e)
+    case N.UeSend{assoc, stream, key, bytes}:
+      P.Refute.bool(e)
+    case N.PduRelease{assoc, stream, key, ran_id, psi, nas}:
+      P.Refute.bool(e)
+    case N.ErrInd{assoc, cause}:
+      P.Refute.bool(e)
+    case N.Setup{assoc, answer}:
+      P.Refute.bool(e)
+    case N.Pfcp{ue, bytes}:
+      P.Refute.bool(e)
+    case N.Note{level, text}:
+      P.Refute.bool(e)
+    case N.TimerStart{ue, timer, ms}:
+      P.Refute.bool(e)
+
+def Sg.acts_or(+st: S.State, +k: U32, +a: N.Act, +more: List<&2, N.Act>, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +ew: {S.Ue.spent(Tb.Table.get(S.Ue, k, S.State.ues(st))) == True{} : Bool}, +x: Bool, +ex: {N.Act.stops(k, a) == x : Bool}, +e: {Bool.or(x, N.Acts.stops(k, more)) == True{} : Bool}, +h: {PL.Lv.acts(st, a <> more) == True{} : Bool}, ih: {N.Acts.stops(k, more) == True{} : Bool} -> {PL.Lv.acts(st, more) == True{} : Bool} -> Empty) -> Empty:
+  match x:
+    case True{}:
+      Sg.act(st, k, a, eu, ew, ex, P.Bool.and_true_l(PL.Lv.act(st, a), PL.Lv.acts(st, more), h))
+    case False{}:
+      ih(e, P.Bool.and_true_r(PL.Lv.act(st, a), PL.Lv.acts(st, more), h))
+
+def Sg.acts(+st: S.State, +k: U32, +as: List<&2, N.Act>, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +ew: {S.Ue.spent(Tb.Table.get(S.Ue, k, S.State.ues(st))) == True{} : Bool}, +e: {N.Acts.stops(k, as) == True{} : Bool}, +h: {PL.Lv.acts(st, as) == True{} : Bool}) -> Empty:
+  match as:
+    case Nil{}:
+      P.Refute.bool(e)
+    case +a <> +more:
+      Sg.acts_or(st, k, a, more, eu, ew, N.Act.stops(k, a), {==}, e, h, f1 => f2 => Sg.acts(st, k, more, eu, ew, f1, f2))
+
+# An outcome rendered, what its own actions stop refuted.
+def Sg.step(+st: S.State, +k: U32, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +o: N.GOut(), no: {N.Acts.stops(k, N.Out.acts(o)) == True{} : Bool} -> Empty) -> Sg.Q(k, N.Step.of(st, o)):
+  match o:
+    case (+tx, +acts):
+      +keeps = S.Tx.keeps_sessions(tx)
+      +ss = S.State.sessions(S.Tx.apply(tx, st))
+      e => Hs.app(Empty, k, acts, N.Gone.when(keeps, S.State.sessions(st), ss), e, no, r => P.Bool.contra(Empty, N.Acts.stops(k, N.Gone.when(keeps, S.State.sessions(st), ss)), r, Hs.when(k, keeps, S.State.sessions(st), ss, es)))
+
+def Sg.out(+st: S.State, +k: U32, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +ew: {S.Ue.spent(Tb.Table.get(S.Ue, k, S.State.ues(st))) == True{} : Bool}, +o: N.GOut(), +h: {PL.Lv.ok(st, o) == True{} : Bool}) -> Sg.Q(k, N.Step.of(st, o)):
+  Sg.step(st, k, es, o, e => Sg.acts(st, k, N.Out.acts(o), eu, ew, e, PL.Lv.ok_acts(st, o, h)))
+
+def Sg.quiet(+st: S.State, +k: U32, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +o: N.GOut(), +hq: {N.Acts.stops(k, N.Out.acts(o)) == False{} : Bool}) -> Sg.Q(k, N.Step.of(st, o)):
+  Sg.step(st, k, es, o, e => P.Bool.contra(Empty, N.Acts.stops(k, N.Out.acts(o)), e, hq))
+
+def Sg.config(+complete: Bool, +st: S.State, +tlvs: List<&2, T.Tlv>, +entropy: B.Bytes(), +k: U32) -> Sg.Q(k, K.Kernel.config(complete, st, tlvs, entropy)):
+  match complete:
+    case False{}:
+      e => P.Refute.bool(e)
+    case True{}:
+      match st:
+        case S.State{config, subs, assocs, ues, +sessions, pfcp_seq, next_ue, n4}:
+          e => P.Refute.bool(e)
+
+def Sg.reset(+st: S.State, +assoc: U32, +k: U32, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +ew: {S.Ue.spent(Tb.Table.get(S.Ue, k, S.State.ues(st))) == True{} : Bool}) -> Sg.Q(k, R.Route.reset(st, assoc)):
+  +o = Ho.Ho.down(st, assoc)
+  +s1 = N.Step.of(st, o)
+  +s2 = R.Route.drop(N.Step.state(s1), assoc)
+  +ds = Equal.sym(Tb.Table(S.Session), S.State.sessions(N.Step.state(s1)), S.State.sessions(st), PL.Lw.down_sessions(st, assoc))
+  +es1 : {Tb.Table.get(S.Session, k, S.State.sessions(N.Step.state(s1))) == None{} : Maybe<&2, S.Session>} = (%ds : {Tb.Table.get(S.Session, k, _) == None{} : Maybe<&2, S.Session>}; es)
+  e => Hs.app(Empty, k, N.Step.acts(s1), N.Step.acts(s2), e, Sg.out(st, k, es, eu, ew, o, PL.Lw.ho_down(st, assoc)), r => Hs.drop_quiet(Empty, N.Step.state(s1), assoc, k, es1, r))
+
+# A session the UPF settles has a guard of the session table stopped, so not k.
+def Sg.settled(+st: S.State, +k: U32, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +ew: {S.Ue.spent(Tb.Table.get(S.Ue, k, S.State.ues(st))) == True{} : Bool}, +k1: U32, +tx: S.Tx, +more: List<&2, N.Act>, +x: Bool, +ex: {U32.is_eq(k1, k) == x : Bool}, +eh: {Tb.Table.has(S.Session, k1, S.State.sessions(st)) == True{} : Bool}, +h: {PL.Lv.ok(st, (tx, more)) == True{} : Bool}) -> {Bool.or(x, N.Acts.stops(k, List.append(&2, N.Act, more, N.Gone.when(S.Tx.keeps_sessions(tx), S.State.sessions(st), S.State.sessions(S.Tx.apply(tx, st)))))) == True{} : Bool} -> Empty:
+  match x:
+    case True{}:
+      ek = P.U32.eq_of_is_eq(k1, k, ex)
+      eh2 : {Tb.Table.has(S.Session, k, S.State.sessions(st)) == True{} : Bool} = (%ek : {Tb.Table.has(S.Session, _, S.State.sessions(st)) == True{} : Bool}; eh)
+      se = Equal.sym(Maybe<&2, S.Session>, Tb.Table.get(S.Session, k, S.State.sessions(st)), None{}, es)
+      e => P.Bool.contra(Empty, Tb.Table.has(S.Session, k, S.State.sessions(st)), eh2, (%se : {Tb.Table.present(S.Session, _) == False{} : Bool}; {==}))
+    case False{}:
+      Sg.out(st, k, es, eu, ew, (tx, more), h)
+
+def Sg.none(+x: Bool, no: {x == True{} : Bool} -> Empty) -> {x == False{} : Bool}:
+  match x:
+    case True{}:
+      Empty.absurd({True{} == False{} : Bool}, no({==}))
+    case False{}:
+      {==}
+
+def L.nas_sec.spent_guarded(st, ev, entropy, k, eu, es, ew):
+  Sg.none(N.Acts.stops(k, K.Kernel.actions(K.Kernel.step(st, ev, entropy))), PL.Dw.walk(o => Sg.Q(k, o), o => Sg.Q(k, N.Step.of(st, o)), st, ev, entropy, +acts => sp => tc => nr => e => P.Bool.contra(Empty, N.Acts.stops(k, acts), e, Hs.untouched(k, acts, tc(k))), +assoc => ns => +id => +ok => +acts => sp => tc => nr => e => Hs.app(Empty, k, N.Step.acts(R.Route.reset(st, assoc)), acts, e, Sg.reset(st, assoc, k, es, eu, ew), r => P.Bool.contra(Empty, N.Acts.stops(k, acts), r, Hs.untouched(k, acts, tc(k)))), +tlvs => Sg.config(S.Cfg.complete(tlvs), st, tlvs, entropy, k), +assoc => Sg.reset(st, assoc, k, es, eu, ew), o => h => h, +o => +h => Sg.out(st, k, es, eu, ew, o, h), +k1 => +t => +g => +r => ek => e2 => em => ep => Sg.quiet(st, k, es, Gsm.Gsm.expired(st, k1, t, S.Deleting{g, r}), Hs.resend_quiet(k, k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1()))), +len => +bytes => +msg => +rest => ev2 => er => ek => Sg.quiet(st, k, es, Gsm.Gsm.deleted(msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), Hs.deleted_quiet(k, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), +k1 => +tx => +more => ekd => eh => h => Sg.settled(st, k, es, eu, ew, k1, tx, more, U32.is_eq(k1, k), {==}, eh, h)))
+
 # amf.ncc.step
 # ------------
 # Every row under k holds a pair that chains to the one k held before the

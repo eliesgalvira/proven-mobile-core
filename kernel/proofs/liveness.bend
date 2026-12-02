@@ -285,10 +285,16 @@ def Lv.sealed_to(+st: S.State, +key: U32, +nas: B.Bytes(), +hp: {Sec.Nas.is_prot
 def Lv.plain_to(+st: S.State, +key: U32, +nas: B.Bytes(), +hn: {PF.Fs.ctx(st, key) == None{} : Maybe<&2, Sec.Nas.Ctx>}, +hl: {Lv.live(st, key) == True{} : Bool}) -> {Bool.and(Lv.veiled_to(st, key, nas), Lv.live(st, key)) == True{} : Bool}:
   Lv.nas_to(st, key, nas, P.Bool.or_r(Sec.Nas.is_protected(nas), Bool.not(Tb.Table.present(Sec.Nas.Ctx, PF.Fs.ctx(st, key))), (%Equal.sym(Maybe<&2, Sec.Nas.Ctx>, PF.Fs.ctx(st, key), None{}, hn) : {Bool.not(Tb.Table.present(Sec.Nas.Ctx, _)) == True{} : Bool}; {==})), hl)
 
+# A UE's guard stops only for a context held, and not one that waits for that
+# guard with no room left in its NAS context (nas_sec.spent_guarded), where no
+# two contexts share a key.
+def Lv.ends(+st: S.State, +t: U32) -> Bool:
+  Bool.and(Tb.Table.has(S.Ue, t, S.State.ues(st)), Bool.or(Bool.not(S.Ue.spent(Tb.Table.get(S.Ue, t, S.State.ues(st)))), Bool.not(S.Ues.unique(S.State.ues(st)))))
+
 def Lv.reach(+st: S.State, +a: N.Act) -> Bool:
   match a:
     case N.TimerCancel{+t}:
-      Tb.Table.has(S.Ue, t, S.State.ues(st))
+      Lv.ends(st, t)
     case N.TimerStart{+ue, +t, +ms}:
       Bool.and(Lv.tag(st, ue), Lv.timed(st, t, ms))
     case _:
@@ -1326,13 +1332,6 @@ def Lv.ojoin(+st: S.State, +a: N.GOut(), +b: N.GOut(), +ues: Tb.Table(S.Ue), +ha
         case (+tb, +ab):
           Lv.both(st, ta, aa, tb, ab, Lv.homed(st, ta, ues), Lv.homed(st, tb, PT.Tk.ues(ta, ues)), ha, hb, hc, hq)
 
-def Lv.cancel(+st: S.State, +key: U32, +g: Maybe<&2, S.Guard>, +eh: {Tb.Table.has(S.Ue, key, S.State.ues(st)) == True{} : Bool}) -> {Lv.acts(st, N.Guard.cancel(key, g)) == True{} : Bool}:
-  match g:
-    case None{}:
-      {==}
-    case Some{guard}:
-      P.Bool.and_intro(Lv.act(st, N.TimerCancel{key}), True{}, eh, {==})
-
 # Guards
 # ------
 # A context put takes a phase of its own, and a NAS context replaced keeps the
@@ -1448,6 +1447,53 @@ def Lv.get_has(+ues: Tb.Table(S.Ue), +key: U32, +ue: S.Ue, +e: {Tb.Table.get(S.U
   se = Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, key, ues), Some{ue}, e)
   %se : {Tb.Table.present(S.Ue, _) == True{} : Bool}
   {==}
+
+def Lv.ends_has(+st: S.State, +t: U32, +e: {Lv.ends(st, t) == True{} : Bool}) -> {Tb.Table.has(S.Ue, t, S.State.ues(st)) == True{} : Bool}:
+  P.Bool.and_true_l(Tb.Table.has(S.Ue, t, S.State.ues(st)), Bool.or(Bool.not(S.Ue.spent(Tb.Table.get(S.Ue, t, S.State.ues(st)))), Bool.not(S.Ues.unique(S.State.ues(st)))), e)
+
+def Lv.ends_at(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p : S.Phase}, +hp: {S.Phase.spent(p) == False{} : Bool}) -> {Lv.ends(st, key) == True{} : Bool}:
+  +w = Bool.not(S.Ues.unique(S.State.ues(st)))
+  %Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, key, S.State.ues(st)), Some{ue}, eg) : {Bool.and(Tb.Table.present(S.Ue, _), Bool.or(Bool.not(S.Ue.spent(_)), w)) == True{} : Bool}
+  %Equal.sym(S.Phase, S.Ue.phase(ue), p, ep) : {Bool.or(Bool.not(S.Phase.spent(_)), w) == True{} : Bool}
+  %Equal.sym(Bool, S.Phase.spent(p), False{}, hp) : {Bool.or(Bool.not(_), w) == True{} : Bool}
+  {==}
+
+# The same from a row of the table, which is the context its key names where
+# no two contexts share a key (PF.Fs.Got).
+def Lv.ends_got(+st: S.State, +k: U32, +u: S.Ue, +p: S.Phase, +more: Tb.Table(S.Ue), +b: Bool, +eb: {S.Ues.unique(S.State.ues(st)) == b : Bool}, +w: PF.Fs.GotIf(b, S.State.ues(st), (k, u) <> more), +eh: {Tb.Table.has(S.Ue, k, S.State.ues(st)) == True{} : Bool}, +ep: {S.Ue.phase(u) == p : S.Phase}, +hp: {S.Phase.spent(p) == False{} : Bool}) -> {Lv.ends(st, k) == True{} : Bool}:
+  match b:
+    case True{}:
+      match w:
+        case (+eg, w2):
+          Lv.ends_at(st, k, u, p, eg, ep, hp)
+    case False{}:
+      +n = Bool.not(S.Ue.spent(Tb.Table.get(S.Ue, k, S.State.ues(st))))
+      +sb = Equal.sym(Bool, S.Ues.unique(S.State.ues(st)), False{}, eb)
+      P.Bool.and_intro(Tb.Table.has(S.Ue, k, S.State.ues(st)), Bool.or(n, Bool.not(S.Ues.unique(S.State.ues(st)))), eh, P.Bool.or_r(n, Bool.not(S.Ues.unique(S.State.ues(st))), (%sb : {Bool.not(_) == True{} : Bool}; {==})))
+
+# The guard a context waits under is not that of one registered.
+def Lv.cancel(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p : S.Phase}) -> {Lv.acts(st, N.Guard.cancel(key, S.Phase.guard(p))) == True{} : Bool}:
+  match p:
+    case S.Created{}:
+      {==}
+    case S.Identifying{+guard}:
+      P.Bool.and_intro(Lv.act(st, N.TimerCancel{key}), True{}, Lv.ends_at(st, key, ue, S.Identifying{guard}, eg, ep, {==}), {==})
+    case S.Authenticating{+guard, +av, +resynced, +supi}:
+      P.Bool.and_intro(Lv.act(st, N.TimerCancel{key}), True{}, Lv.ends_at(st, key, ue, S.Authenticating{guard, av, resynced, supi}, eg, ep, {==}), {==})
+    case S.SecurityMode{+guard, +ctx, +k_amf}:
+      P.Bool.and_intro(Lv.act(st, N.TimerCancel{key}), True{}, Lv.ends_at(st, key, ue, S.SecurityMode{guard, ctx, k_amf}, eg, ep, {==}), {==})
+    case S.ContextSetup{+guard, +ctx, +nh, +response, +complete}:
+      P.Bool.and_intro(Lv.act(st, N.TimerCancel{key}), True{}, Lv.ends_at(st, key, ue, S.ContextSetup{guard, ctx, nh, response, complete}, eg, ep, {==}), {==})
+    case S.Registered{ctx, nh, released}:
+      {==}
+    case S.Switching{+ctx, +nh, +released}:
+      P.Bool.and_intro(Lv.act(st, N.TimerCancel{key}), True{}, Lv.ends_at(st, key, ue, S.Switching{ctx, nh, released}, eg, ep, {==}), {==})
+    case S.Handover{+ctx, +nh, +source, +leg, +owed}:
+      P.Bool.and_intro(Lv.act(st, N.TimerCancel{key}), True{}, Lv.ends_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, ep, {==}), {==})
+    case S.Renewing{+guard, +ctx, +nh, +step}:
+      P.Bool.and_intro(Lv.act(st, N.TimerCancel{key}), True{}, Lv.ends_at(st, key, ue, S.Renewing{guard, ctx, nh, step}, eg, ep, {==}), {==})
+    case S.Releasing{+guard}:
+      P.Bool.and_intro(Lv.act(st, N.TimerCancel{key}), True{}, Lv.ends_at(st, key, ue, S.Releasing{guard}, eg, ep, {==}), {==})
 
 # The context an owner check finds holds its key.
 def Lv.owned_get(+st: S.State, +assoc: U32, +key: U32, +ran: B.Bytes(), +ue: S.Ue, +eo: {N.Owner.of(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc, ran) == Some{ue} : Maybe<&2, S.Ue>}) -> {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}:
@@ -3369,18 +3415,18 @@ def Lw.sm_complete(+st: S.State, +key: U32, +ue: S.Ue, +k_amf: B.Bytes(), +ctx: 
     case None{} None{}:
       Lw.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), ek, ehome)
 
-def Lw.setup_done(+st: S.State, +key: U32, +ue: S.Ue, +guard: S.Guard, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +response: Bool, +complete: Bool, +both: Bool, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hb: {Lv.regular(p0) == True{} : Bool}, +eh: {Tb.Table.has(S.Ue, key, S.State.ues(st)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.setup_done(st, key, ue, guard, ctx, nh, response, complete, both)) == True{} : Bool}:
+def Lw.setup_done(+st: S.State, +key: U32, +ue: S.Ue, +guard: S.Guard, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +response: Bool, +complete: Bool, +both: Bool, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hb: {Lv.regular(p0) == True{} : Bool}, +er: {Lv.ends(st, key) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.setup_done(st, key, ue, guard, ctx, nh, response, complete, both)) == True{} : Bool}:
   match both:
     case True{}:
       +n : N.Act = N.Note{F.Info{}, "5GMM: UE registered"}
       +tx : S.Tx = S.Rephase{key, S.Registered{ctx, nh, None{}}, None{}}
-      Lv.does_intro(st, tx, [N.TimerCancel{key}, n], Lv.free(st, tx), Lv.stops_cons(tx, N.TimerCancel{key}, [n], Lv.idles_rephase(key, S.Registered{ctx, nh, None{}}, {==}), {==}), {==}, Lv.cons(st, N.TimerCancel{key}, [n], eh, {==}), {==}, P.Bool.and_intro(Lv.chain(st, key, Some{nh}), True{}, ec, {==}), PF.Fs.ok_of(st, tx, [N.TimerCancel{key}, n], PF.Fs.kept_rephase(st, key, ue, S.Registered{ctx, nh, None{}}, ctx, [N.TimerCancel{key}, n], eg, PWr.Wr.still(ue, p0, S.Registered{ctx, nh, None{}}, [], ep, Lv.regular_plain(p0, S.Registered{ctx, nh, None{}}, hb, {==})), {==}, ev, {==})))
+      Lv.does_intro(st, tx, [N.TimerCancel{key}, n], Lv.free(st, tx), Lv.stops_cons(tx, N.TimerCancel{key}, [n], Lv.idles_rephase(key, S.Registered{ctx, nh, None{}}, {==}), {==}), {==}, Lv.cons(st, N.TimerCancel{key}, [n], er, {==}), {==}, P.Bool.and_intro(Lv.chain(st, key, Some{nh}), True{}, ec, {==}), PF.Fs.ok_of(st, tx, [N.TimerCancel{key}, n], PF.Fs.kept_rephase(st, key, ue, S.Registered{ctx, nh, None{}}, ctx, [N.TimerCancel{key}, n], eg, PWr.Wr.still(ue, p0, S.Registered{ctx, nh, None{}}, [], ep, Lv.regular_plain(p0, S.Registered{ctx, nh, None{}}, hb, {==})), {==}, ev, {==})))
     case False{}:
       +q : S.Phase = S.ContextSetup{guard, ctx, nh, response, complete}
       Lv.okf_of(st, (S.Rephase{key, q, None{}}, []), P.Bool.and_intro(Lv.chain(st, key, Some{nh}), True{}, ec, {==}), PF.Fs.kept_rephase(st, key, ue, q, ctx, [], eg, PWr.Wr.still(ue, p0, q, [], ep, Lv.regular_plain(p0, q, hb, {==})), {==}, ev, {==}))
 
-def Lw.setup_step(+st: S.State, +key: U32, +ue: S.Ue, +guard: S.Guard, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +response: Bool, +complete: Bool, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hb: {Lv.regular(p0) == True{} : Bool}, +eh: {Tb.Table.has(S.Ue, key, S.State.ues(st)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.setup_step(st, key, ue, guard, ctx, nh, response, complete)) == True{} : Bool}:
-  Lw.setup_done(st, key, ue, guard, ctx, nh, response, complete, Bool.and(response, complete), eg, p0, ep, hb, eh, ec, ev)
+def Lw.setup_step(+st: S.State, +key: U32, +ue: S.Ue, +guard: S.Guard, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +response: Bool, +complete: Bool, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hb: {Lv.regular(p0) == True{} : Bool}, +er: {Lv.ends(st, key) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.setup_step(st, key, ue, guard, ctx, nh, response, complete)) == True{} : Bool}:
+  Lw.setup_done(st, key, ue, guard, ctx, nh, response, complete, Bool.and(response, complete), eg, p0, ep, hb, er, ec, ev)
 
 # Deregistration Accept sealed at a COUNT with room, then the release.
 def Lw.dereg_if(+st: S.State, +key: U32, +ue: S.Ue, +k: Sec.Nas.Keys, +d: Sec.Nas.Count, +ul: Maybe<&2, Sec.Nas.Count>, +ek: {Lv.held(st, key) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == Some{(k, d)} : Maybe<&2, PF.Fs.KD()>}, +b: Bool, +eb: {Sec.Nas.Count.room(d) == b : Bool}) -> {Lv.okf(st, N.Out.before(N.Out.seal_if(Sec.Ctx{k, d, ul}, Sec.Ciphered{}, Gmm.Gmm.deregistration_accept(), m => N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), m}, b), Gmm.Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.deregister())))) == True{} : Bool}:
@@ -3614,14 +3660,14 @@ def Lv.left_free(+st: S.State, +key: U32, +c: Sec.Nas.Ctx, +nh: S.Nh, +side: May
 
 # What settles the guard (Ho.Ho.settle) names the context, which waits for
 # nothing after.
-def Lw.settle_acts(+st: S.State, +key: U32, +ue: S.Ue, +eh: {Tb.Table.has(S.Ue, key, S.State.ues(st)) == True{} : Bool}, room: Bool, own: Bool) -> {Lv.acts(st, Ho.Ho.settle(key, ue, room, own)) == True{} : Bool}:
+def Lw.settle_acts(+st: S.State, +key: U32, +ue: S.Ue, +er: {Lv.ends(st, key) == True{} : Bool}, room: Bool, own: Bool) -> {Lv.acts(st, Ho.Ho.settle(key, ue, room, own)) == True{} : Bool}:
   match room own:
     case True{} _:
-      Lv.cons(st, N.TimerCancel{key}, [], eh, {==})
+      Lv.cons(st, N.TimerCancel{key}, [], er, {==})
     case False{} True{}:
-      Lv.cons(st, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ngap.nas_cause(G.CauseNas.unspecified())}, [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}], Lv.has_live(st, key, eh), Lv.cons(st, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, [], Lv.ue_start(st, key, N.Ue.guard_ms(), Lv.has_held(st, key, eh)), {==}))
+      Lv.cons(st, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ngap.nas_cause(G.CauseNas.unspecified())}, [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}], Lv.has_live(st, key, Lv.ends_has(st, key, er)), Lv.cons(st, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, [], Lv.ue_start(st, key, N.Ue.guard_ms(), Lv.has_held(st, key, Lv.ends_has(st, key, er))), {==}))
     case False{} False{}:
-      Lv.cons(st, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, [], Lv.ue_start(st, key, N.Ue.guard_ms(), Lv.has_held(st, key, eh)), {==})
+      Lv.cons(st, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, [], Lv.ue_start(st, key, N.Ue.guard_ms(), Lv.has_held(st, key, Lv.ends_has(st, key, er))), {==})
 
 def Lw.settle_stops(+tx: S.Tx, +key: U32, +ue: S.Ue, +hi: {Lv.idles(key, tx) == True{} : Bool}, room: Bool, own: Bool) -> {Lv.stops(tx, Ho.Ho.settle(key, ue, room, own)) == True{} : Bool}:
   match room own:
@@ -3634,7 +3680,8 @@ def Lw.settle_stops(+tx: S.Tx, +key: U32, +ue: S.Ue, +hi: {Lv.idles(key, tx) == 
 
 # A handover ended at the source (Ho.Ho.back): the releases the UE was owed
 # between actions before and after, the context they leave written.
-def Lw.back(+own: Bool, +st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +side: Maybe<&2, S.Side>, +before: List<&2, N.Act>, +after: List<&2, N.Act>, +eh: {Tb.Table.has(S.Ue, key, S.State.ues(st)) == True{} : Bool}, +hb: {Lv.acts(st, before) == True{} : Bool}, +ha: {Lv.acts(st, after) == True{} : Bool}, +hc: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, sb: @tx:S.Tx -> {Lv.idles(key, tx) == True{} : Bool} -> {Lv.stops(tx, before) == True{} : Bool}, sa: @tx:S.Tx -> {Lv.idles(key, tx) == True{} : Bool} -> {Lv.stops(tx, after) == True{} : Bool}, +hk: {PF.Fs.ok(st, N.Out.tx(Ho.Ho.back(own, key, ue, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(own, key, ue, ctx, nh, owed, side, before, after))) == True{} : Bool}) -> {Lv.okf(st, Ho.Ho.back(own, key, ue, ctx, nh, owed, side, before, after)) == True{} : Bool}:
+def Lw.back(+own: Bool, +st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +side: Maybe<&2, S.Side>, +before: List<&2, N.Act>, +after: List<&2, N.Act>, +er: {Lv.ends(st, key) == True{} : Bool}, +hb: {Lv.acts(st, before) == True{} : Bool}, +ha: {Lv.acts(st, after) == True{} : Bool}, +hc: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, sb: @tx:S.Tx -> {Lv.idles(key, tx) == True{} : Bool} -> {Lv.stops(tx, before) == True{} : Bool}, sa: @tx:S.Tx -> {Lv.idles(key, tx) == True{} : Bool} -> {Lv.stops(tx, after) == True{} : Bool}, +hk: {PF.Fs.ok(st, N.Out.tx(Ho.Ho.back(own, key, ue, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(own, key, ue, ctx, nh, owed, side, before, after))) == True{} : Bool}) -> {Lv.okf(st, Ho.Ho.back(own, key, ue, ctx, nh, owed, side, before, after)) == True{} : Bool}:
+  +eh = Lv.ends_has(st, key, er)
   +paid = Ho.Ho.paid(key, ue, owed, ctx)
   +ta = Gsm.Gsm.Told.acts(paid)
   +room = N.Out.room(Gsm.Gsm.Told.ctx(paid))
@@ -3646,7 +3693,7 @@ def Lw.back(+own: Bool, +st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +
   +post = List.append(&2, N.Act, fin, after)
   +rest = List.append(&2, N.Act, ta, post)
   +hi = Lv.idles_rephase(key, q, Lv.left_idle(r0, stay, {==}))
-  +hf : {Lv.acts(st, fin) == True{} : Bool} = Lw.settle_acts(st, key, ue, eh, room, own)
+  +hf : {Lv.acts(st, fin) == True{} : Bool} = Lw.settle_acts(st, key, ue, er, room, own)
   +hs : {Lv.stops(tx, fin) == True{} : Bool} = Lw.settle_stops(tx, key, ue, hi, room, own)
   Lv.leaf_ok(st, tx, List.append(&2, N.Act, before, rest), Lv.append(st, before, rest, hb, Lv.append(st, ta, post, Lw.told_acts(st, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), None{}, owed, ctx, Lv.has_live(st, key, eh)), Lv.append(st, fin, after, hf, ha))), Lv.left_free(st, key, Gsm.Gsm.Told.ctx(paid), nh, side, hc, stay), Lv.stops_app(tx, before, rest, sb(tx, hi), Lv.stops_app(tx, ta, post, Lw.told_stops(tx, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), None{}, owed, ctx), Lv.stops_app(tx, fin, after, hs, sa(tx, hi)))), {==}, hk)
 
@@ -3668,7 +3715,7 @@ def Lw.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: S
         case S.SecurityMode{guard, old, k_amf}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
         case S.ContextSetup{+guard, +old, +nh, +response, +complete}:
-          Lv.ok_of(st, Gmm.Gmm.setup_step(st, key, ue, guard, ctx, nh, response, True{}), Lw.setup_step(st, key, ue, guard, ctx, nh, response, True{}, eg, S.ContextSetup{guard, old, nh, response, complete}, ep, {==}, Lv.get_has(S.State.ues(st), key, ue, eg), Lv.chain_at(st, key, ue, S.ContextSetup{guard, old, nh, response, complete}, eg, ep, Some{nh}, Lv.chains_same(nh)), ev))
+          Lv.ok_of(st, Gmm.Gmm.setup_step(st, key, ue, guard, ctx, nh, response, True{}), Lw.setup_step(st, key, ue, guard, ctx, nh, response, True{}, eg, S.ContextSetup{guard, old, nh, response, complete}, ep, {==}, Lv.ends_at(st, key, ue, S.ContextSetup{guard, old, nh, response, complete}, eg, ep, {==}), Lv.chain_at(st, key, ue, S.ContextSetup{guard, old, nh, response, complete}, eg, ep, Some{nh}, Lv.chains_same(nh)), ev))
         case S.Registered{old, nh, released}:
           Lw.out_verified(st, key, ue, ctx, "5GMM: message not expected in this phase", ec, eg, ev)
         case S.Switching{old, nh, released}:
@@ -3925,11 +3972,11 @@ def Lw.retired_opened(+st: S.State, +key: U32, +ue: S.Ue, +r: Result<&2, &2, B.E
 
 # Security Mode Complete under the new keys: registered again under them,
 # the releases owed sent (Ho.Ho.back).
-def Lw.rekeyed(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +eo: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs: {S.Phase.secured(p0) == True{} : Bool}, +hc: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.rekeyed(key, ue, ctx, nh, owed)) == True{} : Bool}:
+def Lw.rekeyed(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +eo: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs: {S.Phase.secured(p0) == True{} : Bool}, +hw: {S.Phase.spent(p0) == False{} : Bool}, +hc: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gmm.Gmm.rekeyed(key, ue, ctx, nh, owed)) == True{} : Bool}:
   +after : List<&2, N.Act> = [N.Note{F.Info{}, "5GMM: NAS keys renewed"}]
-  Lw.back(True{}, st, key, ue, ctx, nh, owed, None{}, [], after, Lv.get_has(S.State.ues(st), key, ue, eg), {==}, {==}, hc, +tx => +hi => {==}, +tx => +hi => {==}, PF.Fs.back_ok(True{}, st, key, ue, ctx, nh, owed, None{}, [], after, ev, {==}, {==}, eg, p0, ep, eo, hs))
+  Lw.back(True{}, st, key, ue, ctx, nh, owed, None{}, [], after, Lv.ends_at(st, key, ue, p0, eg, ep, hw), {==}, {==}, hc, +tx => +hi => {==}, +tx => +hi => {==}, PF.Fs.back_ok(True{}, st, key, ue, ctx, nh, owed, None{}, [], after, ev, {==}, {==}, eg, p0, ep, eo, hs))
 
-def Lw.rekey_kind(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +mt: Mm.Mm.Type, +fields: List<&2, I.Field>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +eo: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs: {S.Phase.secured(p0) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +hc: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.ok(st, Gmm.Gmm.rekey_kind(st, key, ue, ctx, nh, owed, mt, fields)) == True{} : Bool}:
+def Lw.rekey_kind(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +mt: Mm.Mm.Type, +fields: List<&2, I.Field>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +eo: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs: {S.Phase.secured(p0) == True{} : Bool}, +hw: {S.Phase.spent(p0) == False{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +hc: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.ok(st, Gmm.Gmm.rekey_kind(st, key, ue, ctx, nh, owed, mt, fields)) == True{} : Bool}:
   match mt:
     case Mm.RegistrationRequest{}:
       {==}
@@ -3960,7 +4007,7 @@ def Lw.rekey_kind(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.
     case Mm.SecurityModeCommand{}:
       {==}
     case Mm.SecurityModeComplete{}:
-      Lv.ok_of(st, Gmm.Gmm.rekeyed(key, ue, ctx, nh, owed), Lw.rekeyed(st, key, ue, ctx, nh, owed, eg, p0, ep, eo, hs, hc, ev))
+      Lv.ok_of(st, Gmm.Gmm.rekeyed(key, ue, ctx, nh, owed), Lw.rekeyed(st, key, ue, ctx, nh, owed, eg, p0, ep, eo, hs, hw, hc, ev))
     case Mm.SecurityModeReject{}:
       Lv.ok_of(st, Gmm.Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified())), Lw.abandon(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), eg, Lv.has_held(st, key, Lv.get_has(S.State.ues(st), key, ue, eg))))
     case Mm.Status{}:
@@ -3974,19 +4021,19 @@ def Lw.rekey_kind(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.
     case Mm.ServiceReject{}:
       {==}
 
-def Lw.rekey_mm(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +r: Result<&2, &2, B.Err, Mm.Mm>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +eo: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs: {S.Phase.secured(p0) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +hc: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.ok(st, Gmm.Gmm.rekey_mm(st, key, ue, ctx, nh, owed, r)) == True{} : Bool}:
+def Lw.rekey_mm(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +r: Result<&2, &2, B.Err, Mm.Mm>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +eo: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs: {S.Phase.secured(p0) == True{} : Bool}, +hw: {S.Phase.spent(p0) == False{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +hc: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.ok(st, Gmm.Gmm.rekey_mm(st, key, ue, ctx, nh, owed, r)) == True{} : Bool}:
   match r:
     case Fail{e}:
       {==}
     case Done{Mm.Mm{+mt, +fields, opts}}:
-      Lw.rekey_kind(st, key, ue, ctx, nh, owed, mt, fields, eg, p0, ep, eo, hs, ehome, hc, ev)
+      Lw.rekey_kind(st, key, ue, ctx, nh, owed, mt, fields, eg, p0, ep, eo, hs, hw, ehome, hc, ev)
 
-def Lw.rekey_opened(+st: S.State, +key: U32, +ue: S.Ue, +nas: B.Bytes(), +nh: S.Nh, +old: Sec.Nas.Ctx, +owed: List<&2, U32>, +c: Sec.Nas.Ctx, +r: Result<&2, &2, B.Err, Sec.Nas.Unprotected>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +eo: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs: {S.Phase.secured(p0) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +hc: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev0: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{c}) : Maybe<&2, PF.Fs.KD()>}, hk: PF.Fs.Keeps(c, r)) -> {Lv.ok(st, Gmm.Gmm.rekey_opened(st, key, ue, nas, nh, old, owed, r)) == True{} : Bool}:
+def Lw.rekey_opened(+st: S.State, +key: U32, +ue: S.Ue, +nas: B.Bytes(), +nh: S.Nh, +old: Sec.Nas.Ctx, +owed: List<&2, U32>, +c: Sec.Nas.Ctx, +r: Result<&2, &2, B.Err, Sec.Nas.Unprotected>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +eo: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs: {S.Phase.secured(p0) == True{} : Bool}, +hw: {S.Phase.spent(p0) == False{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +hc: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev0: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{c}) : Maybe<&2, PF.Fs.KD()>}, hk: PF.Fs.Keeps(c, r)) -> {Lv.ok(st, Gmm.Gmm.rekey_opened(st, key, ue, nas, nh, old, owed, r)) == True{} : Bool}:
   match r:
     case Fail{e}:
       Lw.retired_opened(st, key, ue, Sec.Nas.unprotect(old, nas), eg)
     case Done{Sec.Unprotected{prot, +plain, count, +ctx}}:
-      Lw.rekey_mm(st, key, ue, ctx, nh, owed, Mm.Mm.read(plain), eg, p0, ep, eo, hs, ehome, hc, Equal.trans(Maybe<&2, PF.Fs.KD()>, PF.Fs.view(PF.Fs.ctx(st, key)), PF.Fs.view(Some{c}), PF.Fs.view(Some{ctx}), ev0, Equal.sym(Maybe<&2, PF.Fs.KD()>, PF.Fs.view(Some{ctx}), PF.Fs.view(Some{c}), hk)))
+      Lw.rekey_mm(st, key, ue, ctx, nh, owed, Mm.Mm.read(plain), eg, p0, ep, eo, hs, hw, ehome, hc, Equal.trans(Maybe<&2, PF.Fs.KD()>, PF.Fs.view(PF.Fs.ctx(st, key)), PF.Fs.view(Some{c}), PF.Fs.view(Some{ctx}), ev0, Equal.sym(Maybe<&2, PF.Fs.KD()>, PF.Fs.view(Some{ctx}), PF.Fs.view(Some{c}), hk)))
 
 def Lw.mm_in(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +nas: B.Bytes(), +p: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p : S.Phase}, +ehome: {Lv.home(st, ue) == True{} : Bool}) -> {Lv.ok(st, Gmm.Gmm.mm_in(st, key, ue, entropy, nas, p)) == True{} : Bool}:
   match p:
@@ -4012,7 +4059,7 @@ def Lw.mm_in(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +nas: B.By
       Lw.secured(st, key, ue, entropy, nas, S.Phase.ctx(S.Releasing{g}), eg, (%Equal.sym(S.Phase, S.Ue.phase(ue), S.Releasing{g}, ep) : {S.Phase.ctx(_) == S.Phase.ctx(S.Releasing{g}) : Maybe<&2, Sec.Nas.Ctx>}; {==}), ehome)
     case S.Renewing{+g, +c, +nh, S.Rekey{+o, +ow}}:
       +ev0 = PF.Fs.view_at(st, key, ue, S.Renewing{g, c, nh, S.Rekey{o, ow}}, eg, ep)
-      Lw.rekey_opened(st, key, ue, nas, nh, o, ow, c, Sec.Nas.unprotect(c, nas), eg, S.Renewing{g, c, nh, S.Rekey{o, ow}}, ep, {==}, {==}, ehome, Lv.chain_at(st, key, ue, S.Renewing{g, c, nh, S.Rekey{o, ow}}, eg, ep, Some{nh}, Lv.chains_same(nh)), ev0, PF.Fs.unprotect_keeps(c, nas))
+      Lw.rekey_opened(st, key, ue, nas, nh, o, ow, c, Sec.Nas.unprotect(c, nas), eg, S.Renewing{g, c, nh, S.Rekey{o, ow}}, ep, {==}, {==}, {==}, ehome, Lv.chain_at(st, key, ue, S.Renewing{g, c, nh, S.Rekey{o, ow}}, eg, ep, Some{nh}, Lv.chains_same(nh)), ev0, PF.Fs.unprotect_keeps(c, nas))
 
 def Lw.mm(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +nas: B.Bytes(), +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ehome: {Lv.home(st, ue) == True{} : Bool}) -> {Lv.ok(st, Gmm.Gmm.mm(st, key, ue, entropy, nas)) == True{} : Bool}:
   Lw.mm_in(st, key, ue, entropy, nas, S.Ue.phase(ue), eg, {==}, ehome)
@@ -4056,7 +4103,7 @@ def Lw.setup_phase(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +eg: {Tb.Tab
     case S.SecurityMode{guard, old, k_amf}:
       {==}
     case S.ContextSetup{+guard, +ctx, +nh, +response, +complete}:
-      Lw.setup_step(st, key, ue, guard, ctx, nh, True{}, complete, eg, S.ContextSetup{guard, ctx, nh, response, complete}, ep, {==}, Lv.get_has(S.State.ues(st), key, ue, eg), Lv.chain_at(st, key, ue, S.ContextSetup{guard, ctx, nh, response, complete}, eg, ep, Some{nh}, Lv.chains_same(nh)), PF.Fs.view_at(st, key, ue, S.ContextSetup{guard, ctx, nh, response, complete}, eg, ep))
+      Lw.setup_step(st, key, ue, guard, ctx, nh, True{}, complete, eg, S.ContextSetup{guard, ctx, nh, response, complete}, ep, {==}, Lv.ends_at(st, key, ue, S.ContextSetup{guard, ctx, nh, response, complete}, eg, ep, {==}), Lv.chain_at(st, key, ue, S.ContextSetup{guard, ctx, nh, response, complete}, eg, ep, Some{nh}, Lv.chains_same(nh)), PF.Fs.view_at(st, key, ue, S.ContextSetup{guard, ctx, nh, response, complete}, eg, ep))
     case S.Registered{old, nh, released}:
       {==}
     case S.Switching{old, nh, released}:
@@ -4141,7 +4188,7 @@ def Lw.release_complete_ue(+st: S.State, +assoc: U32, +key: U32, +ran: B.Bytes()
       +tail : List<&2, N.Act> = List.append(&2, N.Act, Ho.Ho.leg_drop(key, S.Ue.phase(ue), c), [N.Note{F.Info{}, "NGAP: UE context released"}])
       +more = List.append(&2, N.Act, N.Guard.cancel(key, S.Ue.guard(ue)), tail)
       +tx = N.Out.tx(Gmm.Gmm.forget(st, key))
-      Lv.also(st, Gmm.Gmm.forget(st, key), more, Lw.forget(st, key), Lv.append(st, N.Guard.cancel(key, S.Ue.guard(ue)), tail, Lv.cancel(st, key, S.Ue.guard(ue), eh), Lv.append(st, Ho.Ho.leg_drop(key, S.Ue.phase(ue), c), [N.Note{F.Info{}, "NGAP: UE context released"}], Lw.ho_leg_drop(st, key, S.Ue.phase(ue), c, Lv.has_held(st, key, eh)), {==})), Lv.stops_app(tx, N.Guard.cancel(key, S.Ue.guard(ue)), tail, Lv.cancel_stops(tx, key, S.Ue.guard(ue), Lv.forget_idles(st, key)), Lv.stops_app(tx, Ho.Ho.leg_drop(key, S.Ue.phase(ue), c), [N.Note{F.Info{}, "NGAP: UE context released"}], Lv.leg_drop_stops(tx, key, S.Ue.phase(ue), c), {==})), PF.Fs.amute_app(N.Guard.cancel(key, S.Ue.guard(ue)), tail, PF.Fs.cancel_mute(key, S.Ue.guard(ue)), PF.Fs.amute_app(Ho.Ho.leg_drop(key, S.Ue.phase(ue), c), [N.Note{F.Info{}, "NGAP: UE context released"}], PF.Fs.leg_mute(key, S.Ue.phase(ue), c), {==})))
+      Lv.also(st, Gmm.Gmm.forget(st, key), more, Lw.forget(st, key), Lv.append(st, N.Guard.cancel(key, S.Ue.guard(ue)), tail, Lv.cancel(st, key, ue, S.Ue.phase(ue), Lv.owned_get(st, assoc, key, ran, ue, eo), {==}), Lv.append(st, Ho.Ho.leg_drop(key, S.Ue.phase(ue), c), [N.Note{F.Info{}, "NGAP: UE context released"}], Lw.ho_leg_drop(st, key, S.Ue.phase(ue), c, Lv.has_held(st, key, eh)), {==})), Lv.stops_app(tx, N.Guard.cancel(key, S.Ue.guard(ue)), tail, Lv.cancel_stops(tx, key, S.Ue.guard(ue), Lv.forget_idles(st, key)), Lv.stops_app(tx, Ho.Ho.leg_drop(key, S.Ue.phase(ue), c), [N.Note{F.Info{}, "NGAP: UE context released"}], Lv.leg_drop_stops(tx, key, S.Ue.phase(ue), c), {==})), PF.Fs.amute_app(N.Guard.cancel(key, S.Ue.guard(ue)), tail, PF.Fs.cancel_mute(key, S.Ue.guard(ue)), PF.Fs.amute_app(Ho.Ho.leg_drop(key, S.Ue.phase(ue), c), [N.Note{F.Info{}, "NGAP: UE context released"}], PF.Fs.leg_mute(key, S.Ue.phase(ue), c), {==})))
 
 
 def Lw.release_complete_key(+st: S.State, +assoc: U32, +ran: B.Bytes(), +m: Maybe<&2, U32>) -> {Lv.okf(st, Gmm.Gmm.release_complete_key(st, assoc, ran, m)) == True{} : Bool}:
@@ -4239,7 +4286,7 @@ def Lw.retry_rekey(+st: S.State, +key: U32, +ue: S.Ue, +guard: S.Guard, +ctx: Se
 
 def Lw.ho_expired(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +owed: List<&2, U32>, +leg: S.Leg, +ek: {Lv.held(st, key) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == S.Handover{ctx, nh, source, leg, owed} : S.Phase}) -> {Lv.okf(st, Ho.Ho.expired(key, ue, ctx, nh, leg, owed)) == True{} : Bool}:
   +n : List<&2, N.Act> = [N.Note{F.Warn{}, "NGAP: N2 handover guard expired; the UE stays with its owner"}]
-  Lw.back(True{}, st, key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, Ho.Ho.expiry(key, ue, leg), n, Lv.get_has(S.State.ues(st), key, ue, eg), Lw.ho_expiry(st, key, ue, leg, ek), {==}, Lv.chain_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, ep, Some{nh}, Lv.chains_same(nh)), +tx => +hi => Lv.expiry_stops(tx, key, ue, leg), +tx => +hi => {==}, PF.Fs.back_ok(True{}, st, key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, Ho.Ho.expiry(key, ue, leg), n, PF.Fs.view_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, ep), PF.Fs.expiry_mute(key, ue, leg), {==}, eg, S.Handover{ctx, nh, source, leg, owed}, ep, {==}, {==}))
+  Lw.back(True{}, st, key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, Ho.Ho.expiry(key, ue, leg), n, Lv.ends_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, ep, {==}), Lw.ho_expiry(st, key, ue, leg, ek), {==}, Lv.chain_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, ep, Some{nh}, Lv.chains_same(nh)), +tx => +hi => Lv.expiry_stops(tx, key, ue, leg), +tx => +hi => {==}, PF.Fs.back_ok(True{}, st, key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, Ho.Ho.expiry(key, ue, leg), n, PF.Fs.view_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, ep), PF.Fs.expiry_mute(key, ue, leg), {==}, eg, S.Handover{ctx, nh, source, leg, owed}, ep, {==}, {==}))
 
 def Lw.switch_failed(+st: S.State, +key: U32, +ue: S.Ue, +psis: List<&2, U32>, +ek: {Lv.held(st, key) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}) -> {Lv.okf(st, Gsm.Gsm.switch_failed(key, ue, psis)) == True{} : Bool}:
   +cause = N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())
@@ -4306,21 +4353,21 @@ def Lw.repoint_done(+st: S.State, +skey: U32, +s: S.Session, +es: {Lv.tagged(S.S
 
 # The Path Switch done: the context the releases leave written, or the UE
 # released if it has no room left.
-def Lw.switch_left(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, +c: S.Cfg, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hb: {Lv.regular(p0) == True{} : Bool}, +eh: {Tb.Table.has(S.Ue, key, S.State.ues(st)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}, +b: Bool) -> {Lv.okf(st, (S.Rephase{key, N.Out.left(S.Registered{Gsm.Gsm.Told.ctx(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)), nh, None{}}, b), None{}}, N.SwitchAck{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ue.caps(ue), nh, switched, released, S.Cfg.sst(c)} <> List.append(&2, N.Act, Gsm.Gsm.Told.acts(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)), N.TimerCancel{key} <> List.append(&2, N.Act, N.Out.left_acts(key, ue, b), [N.Note{F.Info{}, "NGAP: Path Switch done"}])))) == True{} : Bool}:
+def Lw.switch_left(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, +c: S.Cfg, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hb: {Lv.regular(p0) == True{} : Bool}, +er: {Lv.ends(st, key) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}, +b: Bool) -> {Lv.okf(st, (S.Rephase{key, N.Out.left(S.Registered{Gsm.Gsm.Told.ctx(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)), nh, None{}}, b), None{}}, N.SwitchAck{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ue.caps(ue), nh, switched, released, S.Cfg.sst(c)} <> List.append(&2, N.Act, Gsm.Gsm.Told.acts(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)), N.TimerCancel{key} <> List.append(&2, N.Act, N.Out.left_acts(key, ue, b), [N.Note{F.Info{}, "NGAP: Path Switch done"}])))) == True{} : Bool}:
   match b:
     case True{}:
     +a : N.Act = N.SwitchAck{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ue.caps(ue), nh, switched, released, S.Cfg.sst(c)}
     +r = Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)
     +n : N.Act = N.Note{F.Info{}, "NGAP: Path Switch done"}
-    +ek = Lv.has_held(st, key, eh)
+    +ek = Lv.has_held(st, key, Lv.ends_has(st, key, er))
       +ph : S.Phase = S.Registered{Gsm.Gsm.Told.ctx(r), nh, None{}}
       +tail : List<&2, N.Act> = [N.TimerCancel{key}, n]
-      Lv.leaf(st, S.Rephase{key, ph, None{}}, a <> List.append(&2, N.Act, Gsm.Gsm.Told.acts(r), tail), Lv.cons(st, a, List.append(&2, N.Act, Gsm.Gsm.Told.acts(r), tail), Lv.has_live(st, key, eh), Lv.append(st, Gsm.Gsm.Told.acts(r), tail, Lw.told_acts(st, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx, Lv.has_live(st, key, eh)), Lv.cons(st, N.TimerCancel{key}, [n], eh, {==}))), P.Bool.and_intro(Lv.chain(st, key, Some{nh}), True{}, ec, {==}), Lv.stops_cons(S.Rephase{key, ph, None{}}, a, List.append(&2, N.Act, Gsm.Gsm.Told.acts(r), tail), {==}, Lv.stops_app(S.Rephase{key, ph, None{}}, Gsm.Gsm.Told.acts(r), tail, Lw.told_stops(S.Rephase{key, ph, None{}}, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx), Lv.stops_cons(S.Rephase{key, ph, None{}}, N.TimerCancel{key}, [n], Lv.idles_rephase(key, ph, {==}), {==}))), {==}, PF.Fs.cons(st, S.Rephase{key, ph, None{}}, a, List.append(&2, N.Act, Gsm.Gsm.Told.acts(r), tail), PF.Fs.app_mute(st, S.Rephase{key, ph, None{}}, Gsm.Gsm.Told.acts(r), tail, PF.Fs.rephase_told(st, key, ue, ph, Gsm.Gsm.Told.ctx(r), Gsm.Gsm.Told.acts(r), eg, PWr.Wr.still(ue, p0, ph, N.Acts.nas(key, Gsm.Gsm.Told.acts(r)), ep, Lv.regular_plain(p0, ph, hb, {==})), {==}, PF.Fs.releases_write(st, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx, ev), PF.Fs.releases_to(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx)), {==}), {==}))
+      Lv.leaf(st, S.Rephase{key, ph, None{}}, a <> List.append(&2, N.Act, Gsm.Gsm.Told.acts(r), tail), Lv.cons(st, a, List.append(&2, N.Act, Gsm.Gsm.Told.acts(r), tail), Lv.has_live(st, key, Lv.ends_has(st, key, er)), Lv.append(st, Gsm.Gsm.Told.acts(r), tail, Lw.told_acts(st, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx, Lv.has_live(st, key, Lv.ends_has(st, key, er))), Lv.cons(st, N.TimerCancel{key}, [n], er, {==}))), P.Bool.and_intro(Lv.chain(st, key, Some{nh}), True{}, ec, {==}), Lv.stops_cons(S.Rephase{key, ph, None{}}, a, List.append(&2, N.Act, Gsm.Gsm.Told.acts(r), tail), {==}, Lv.stops_app(S.Rephase{key, ph, None{}}, Gsm.Gsm.Told.acts(r), tail, Lw.told_stops(S.Rephase{key, ph, None{}}, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx), Lv.stops_cons(S.Rephase{key, ph, None{}}, N.TimerCancel{key}, [n], Lv.idles_rephase(key, ph, {==}), {==}))), {==}, PF.Fs.cons(st, S.Rephase{key, ph, None{}}, a, List.append(&2, N.Act, Gsm.Gsm.Told.acts(r), tail), PF.Fs.app_mute(st, S.Rephase{key, ph, None{}}, Gsm.Gsm.Told.acts(r), tail, PF.Fs.rephase_told(st, key, ue, ph, Gsm.Gsm.Told.ctx(r), Gsm.Gsm.Told.acts(r), eg, PWr.Wr.still(ue, p0, ph, N.Acts.nas(key, Gsm.Gsm.Told.acts(r)), ep, Lv.regular_plain(p0, ph, hb, {==})), {==}, PF.Fs.releases_write(st, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx, ev), PF.Fs.releases_to(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx)), {==}), {==}))
     case False{}:
     +a : N.Act = N.SwitchAck{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ue.caps(ue), nh, switched, released, S.Cfg.sst(c)}
     +r = Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)
     +n : N.Act = N.Note{F.Info{}, "NGAP: Path Switch done"}
-    +ek = Lv.has_held(st, key, eh)
+    +ek = Lv.has_held(st, key, Lv.ends_has(st, key, er))
       +ph : S.Phase = S.Releasing{S.Guard{0}}
       +rel : N.Act = N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ngap.nas_cause(G.CauseNas.unspecified())}
       +ts : N.Act = N.TimerStart{Some{key}, key, N.Ue.guard_ms()}
@@ -4331,23 +4378,23 @@ def Lw.switch_left(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S
       +en : {N.Acts.nas(key, List.append(&2, N.Act, ta, tail)) == N.Acts.nas(key, ta) : List<&2, B.Bytes()>} = PF.Fs.nas_mute_r(key, ta, tail, {==})
       +hw : {N.Fresh.holds(PF.Fs.ctx(st, key), None{}, N.Acts.nas(key, acts)) == True{} : Bool} = (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, List.append(&2, N.Act, ta, tail)), N.Acts.nas(key, ta), en) : {N.Fresh.holds(PF.Fs.ctx(st, key), None{}, _) == True{} : Bool}; hw0)
       +ht = PF.Fs.to_key_app(key, ta, tail, PF.Fs.releases_to(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx), {==})
-      Lv.leaf(st, S.Rephase{key, ph, None{}}, acts, Lv.cons(st, a, List.append(&2, N.Act, ta, tail), Lv.has_live(st, key, eh), Lv.append(st, ta, tail, Lw.told_acts(st, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx, Lv.has_live(st, key, eh)), Lv.cons(st, N.TimerCancel{key}, [rel, ts, n], eh, Lv.cons(st, rel, [ts, n], Lv.held_live(st, key, ek), Lv.cons(st, ts, [n], Lv.ue_start(st, key, N.Ue.guard_ms(), ek), {==}))))), {==}, Lv.stops_cons(S.Rephase{key, ph, None{}}, a, List.append(&2, N.Act, ta, tail), {==}, Lv.stops_app(S.Rephase{key, ph, None{}}, ta, tail, Lw.told_stops(S.Rephase{key, ph, None{}}, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx), Lv.stops_cons(S.Rephase{key, ph, None{}}, N.TimerCancel{key}, [rel, ts, n], Lv.idles_rephase(key, ph, {==}), {==}))), {==}, PF.Fs.turn(st, key, ue, ph, acts, eg, hw, PWr.Wr.released(ue, N.Acts.nas(key, acts)), P.Bool.and_intro(PF.Fs.to_key_m(key, N.Act.nas(a)), PF.Fs.to_key(key, List.append(&2, N.Act, ta, tail)), {==}, ht)))
+      Lv.leaf(st, S.Rephase{key, ph, None{}}, acts, Lv.cons(st, a, List.append(&2, N.Act, ta, tail), Lv.has_live(st, key, Lv.ends_has(st, key, er)), Lv.append(st, ta, tail, Lw.told_acts(st, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx, Lv.has_live(st, key, Lv.ends_has(st, key, er))), Lv.cons(st, N.TimerCancel{key}, [rel, ts, n], er, Lv.cons(st, rel, [ts, n], Lv.held_live(st, key, ek), Lv.cons(st, ts, [n], Lv.ue_start(st, key, N.Ue.guard_ms(), ek), {==}))))), {==}, Lv.stops_cons(S.Rephase{key, ph, None{}}, a, List.append(&2, N.Act, ta, tail), {==}, Lv.stops_app(S.Rephase{key, ph, None{}}, ta, tail, Lw.told_stops(S.Rephase{key, ph, None{}}, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), Some{[]}, released, ctx), Lv.stops_cons(S.Rephase{key, ph, None{}}, N.TimerCancel{key}, [rel, ts, n], Lv.idles_rephase(key, ph, {==}), {==}))), {==}, PF.Fs.turn(st, key, ue, ph, acts, eg, hw, PWr.Wr.released(ue, N.Acts.nas(key, acts)), P.Bool.and_intro(PF.Fs.to_key_m(key, N.Act.nas(a)), PF.Fs.to_key(key, List.append(&2, N.Act, ta, tail)), {==}, ht)))
 
-def Lw.switch_end(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, +cfg: Maybe<&2, S.Cfg>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hb: {Lv.regular(p0) == True{} : Bool}, +eh: {Tb.Table.has(S.Ue, key, S.State.ues(st)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gsm.Gsm.switch_end(key, ue, ctx, nh, released, switched, cfg)) == True{} : Bool}:
+def Lw.switch_end(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, +cfg: Maybe<&2, S.Cfg>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hb: {Lv.regular(p0) == True{} : Bool}, +er: {Lv.ends(st, key) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gsm.Gsm.switch_end(key, ue, ctx, nh, released, switched, cfg)) == True{} : Bool}:
   match switched:
     case Nil{}:
       match cfg:
         case None{}:
-          Lw.switch_failed(st, key, ue, List.append(&2, U32, released, []), Lv.has_held(st, key, eh), eg)
+          Lw.switch_failed(st, key, ue, List.append(&2, U32, released, []), Lv.has_held(st, key, Lv.ends_has(st, key, er)), eg)
         case Some{c}:
-          Lw.switch_failed(st, key, ue, List.append(&2, U32, released, []), Lv.has_held(st, key, eh), eg)
+          Lw.switch_failed(st, key, ue, List.append(&2, U32, released, []), Lv.has_held(st, key, Lv.ends_has(st, key, er)), eg)
     case +p <> +more:
       match cfg:
         case None{}:
-          Lw.switch_failed(st, key, ue, List.append(&2, U32, released, p <> more), Lv.has_held(st, key, eh), eg)
+          Lw.switch_failed(st, key, ue, List.append(&2, U32, released, p <> more), Lv.has_held(st, key, Lv.ends_has(st, key, er)), eg)
         case Some{+c}:
           +r = Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)
-          Lw.switch_left(st, key, ue, ctx, nh, released, p <> more, c, eg, p0, ep, hb, eh, ec, ev, N.Out.room(Gsm.Gsm.Told.ctx(r)))
+          Lw.switch_left(st, key, ue, ctx, nh, released, p <> more, c, eg, p0, ep, hb, er, ec, ev, N.Out.room(Gsm.Gsm.Told.ctx(r)))
 
 def Lw.expired(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {Lv.held(st, key) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p : S.Phase}) -> {Lv.okf(st, Gmm.Gmm.expired(st, key, ue, p)) == True{} : Bool}:
   match p:
@@ -4368,7 +4415,7 @@ def Lw.expired(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {Lv.held(st
       +gone = S.Sessions.sift(S.SRepointing{key}, S.State.sessions(st))
       +seq = S.State.pfcp_seq(st)
       +o = Gsm.Gsm.switch_end(key, ue, ctx, nh, List.append(&2, U32, released, Gsm.Gsm.psis(gone)), Gsm.Gsm.active_psis(key, S.State.sessions(st)), S.State.config(st))
-      Lv.join(st, Up.N4.deletions(gone, seq), o, Lv.dels(st, gone, seq, Lv.srows_sift(S.SRepointing{key}, S.State.sessions(st)), Lv.krows_sift(st, S.SRepointing{key}, Lv.sieved_repointing(key, S.State.sessions(st)))), Lw.switch_end(st, key, ue, ctx, nh, List.append(&2, U32, released, Gsm.Gsm.psis(gone)), Gsm.Gsm.active_psis(key, S.State.sessions(st)), S.State.config(st), eg, q, ep, {==}, Lv.get_has(S.State.ues(st), key, ue, eg), Lv.chain_at(st, key, ue, q, eg, ep, Some{nh}, Lv.chains_same(nh)), PF.Fs.view_at(st, key, ue, q, eg, ep)), Lv.mute_dels(gone, seq, o))
+      Lv.join(st, Up.N4.deletions(gone, seq), o, Lv.dels(st, gone, seq, Lv.srows_sift(S.SRepointing{key}, S.State.sessions(st)), Lv.krows_sift(st, S.SRepointing{key}, Lv.sieved_repointing(key, S.State.sessions(st)))), Lw.switch_end(st, key, ue, ctx, nh, List.append(&2, U32, released, Gsm.Gsm.psis(gone)), Gsm.Gsm.active_psis(key, S.State.sessions(st)), S.State.config(st), eg, q, ep, {==}, Lv.ends_at(st, key, ue, q, eg, ep, {==}), Lv.chain_at(st, key, ue, q, eg, ep, Some{nh}, Lv.chains_same(nh)), PF.Fs.view_at(st, key, ue, q, eg, ep)), Lv.mute_dels(gone, seq, o))
     case S.Handover{+ctx, +nh, +source, +leg, +owed}:
       Lw.ho_expired(st, key, ue, ctx, nh, source, owed, leg, ek, eg, ep)
     case S.Renewing{+guard, +ctx, +nh, S.Challenge{+av, +rs}}:
@@ -4378,13 +4425,13 @@ def Lw.expired(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {Lv.held(st
     case S.Releasing{guard}:
       Lv.also(st, Gmm.Gmm.forget(st, key), [N.Note{F.Warn{}, "NGAP: no UE Context Release Complete; UE context released"}], Lw.forget(st, key), {==}, {==}, {==})
 
-def Lw.switch_next(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, +waits: Bool, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hb: {Lv.regular(p0) == True{} : Bool}, +eh: {Tb.Table.has(S.Ue, key, S.State.ues(st)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gsm.Gsm.switch_next(st, key, ue, ctx, nh, released, switched, waits)) == True{} : Bool}:
+def Lw.switch_next(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, +waits: Bool, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hb: {Lv.regular(p0) == True{} : Bool}, +er: {Lv.ends(st, key) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}) -> {Lv.okf(st, Gsm.Gsm.switch_next(st, key, ue, ctx, nh, released, switched, waits)) == True{} : Bool}:
   match waits:
     case True{}:
       +q : S.Phase = S.Switching{ctx, nh, released}
       Lv.okf_of(st, (S.Rephase{key, q, None{}}, []), P.Bool.and_intro(Lv.chain(st, key, Some{nh}), True{}, ec, {==}), PF.Fs.kept_rephase(st, key, ue, q, ctx, [], eg, PWr.Wr.still(ue, p0, q, [], ep, Lv.regular_plain(p0, q, hb, {==})), {==}, ev, {==}))
     case False{}:
-      Lw.switch_end(st, key, ue, ctx, nh, released, switched, S.State.config(st), eg, p0, ep, hb, eh, ec, ev)
+      Lw.switch_end(st, key, ue, ctx, nh, released, switched, S.State.config(st), eg, p0, ep, hb, er, ec, ev)
 
 def Lw.switch_ue(+st: S.State, +skey: U32, +s: S.Session, +ok: Bool, +ue: S.Ue, +p: S.Phase, +eg: {Tb.Table.get(S.Ue, S.Session.ue(s), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p : S.Phase}) -> {Lv.okf(st, Gsm.Gsm.switch_ue(st, skey, s, ok, ue, p)) == True{} : Bool}:
   match p:
@@ -4403,7 +4450,7 @@ def Lw.switch_ue(+st: S.State, +skey: U32, +s: S.Session, +ok: Bool, +ue: S.Ue, 
     case S.Switching{+ctx, +nh, +released}:
       +key = S.Session.ue(s)
       +psi = S.Session.psi(s)
-      Lw.switch_next(st, key, ue, ctx, nh, Gsm.Gsm.psi_if(psi, released, Bool.not(ok)), Gsm.Gsm.psi_if(psi, Gsm.Gsm.active_psis(key, S.State.sessions(st)), ok), Gsm.Gsm.waits(key, skey, S.State.sessions(st)), eg, S.Switching{ctx, nh, released}, ep, {==}, Lv.get_has(S.State.ues(st), key, ue, eg), Lv.chain_at(st, key, ue, S.Switching{ctx, nh, released}, eg, ep, Some{nh}, Lv.chains_same(nh)), PF.Fs.view_at(st, key, ue, S.Switching{ctx, nh, released}, eg, ep))
+      Lw.switch_next(st, key, ue, ctx, nh, Gsm.Gsm.psi_if(psi, released, Bool.not(ok)), Gsm.Gsm.psi_if(psi, Gsm.Gsm.active_psis(key, S.State.sessions(st)), ok), Gsm.Gsm.waits(key, skey, S.State.sessions(st)), eg, S.Switching{ctx, nh, released}, ep, {==}, Lv.ends_at(st, key, ue, S.Switching{ctx, nh, released}, eg, ep, {==}), Lv.chain_at(st, key, ue, S.Switching{ctx, nh, released}, eg, ep, Some{nh}, Lv.chains_same(nh)), PF.Fs.view_at(st, key, ue, S.Switching{ctx, nh, released}, eg, ep))
     case S.Handover{ctx, nh, source, leg, owed}:
       {==}
     case S.Renewing{guard, ctx, nh, step}:
@@ -4948,7 +4995,7 @@ def Lw.ho_failed(+st: S.State, +assoc: U32, +key: U32, +ue: S.Ue, +cause: G.Caus
   +x = Ho.Ho.preparation_failure(key, ue, cause)
   +n : N.Act = N.Note{F.Warn{}, "NGAP: Handover Failure; Handover Preparation Failure sent to the source"}
   +eh = Lv.get_has(S.State.ues(st), key, ue, eg)
-  Lw.back(False{}, st, key, ue, ctx, nh, owed, None{}, [x], [n], eh, Lv.cons(st, x, [], Lv.has_live(st, key, eh), {==}), {==}, Lv.chain_at(st, key, ue, S.Handover{ctx, nh, source, S.Asked{t}, owed}, eg, eph, Some{nh}, Lv.chains_same(nh)), +tx => +hi => {==}, +tx => +hi => {==}, PF.Fs.back_ok(False{}, st, key, ue, ctx, nh, owed, None{}, [x], [n], PF.Fs.view_at(st, key, ue, S.Handover{ctx, nh, source, S.Asked{t}, owed}, eg, eph), {==}, {==}, eg, S.Handover{ctx, nh, source, S.Asked{t}, owed}, eph, {==}, {==}))
+  Lw.back(False{}, st, key, ue, ctx, nh, owed, None{}, [x], [n], Lv.ends_at(st, key, ue, S.Handover{ctx, nh, source, S.Asked{t}, owed}, eg, eph, {==}), Lv.cons(st, x, [], Lv.has_live(st, key, eh), {==}), {==}, Lv.chain_at(st, key, ue, S.Handover{ctx, nh, source, S.Asked{t}, owed}, eg, eph, Some{nh}, Lv.chains_same(nh)), +tx => +hi => {==}, +tx => +hi => {==}, PF.Fs.back_ok(False{}, st, key, ue, ctx, nh, owed, None{}, [x], [n], PF.Fs.view_at(st, key, ue, S.Handover{ctx, nh, source, S.Asked{t}, owed}, eg, eph), {==}, {==}, eg, S.Handover{ctx, nh, source, S.Asked{t}, owed}, eph, {==}, {==}))
 
 def Lw.ho_failure(+st: S.State, +assoc: U32, +r: Result<&2, &2, B.Err, V.HandoverFailure.View>) -> {Lv.okf(st, Ho.Ho.failure_of_view(st, assoc, r)) == True{} : Bool}:
   PW.Hw.failure(o => {Lv.okf(st, o) == True{} : Bool}, st, assoc, r, {==}, {==}, amf => +cause => +key => +ue => +ctx => +nh => +source => +owed => +t => ek => +ep => eph => Lw.ho_failed(st, assoc, key, ue, cause, ctx, nh, source, owed, t, Lw.target_get(st, assoc, key, ue, ep), eph))
@@ -4966,11 +5013,10 @@ def Lw.ho_complete(+st: S.State, +assoc: U32, +key: U32, +ue: S.Ue, +ctx: Sec.Na
   +n : N.Act = N.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}
   +tx = N.Out.tx(N.Out.join(a, b))
   +ta : List<&2, N.Act> = Gsm.Gsm.Told.acts(told)
-  +eh = Lv.get_has(S.State.ues(st), key, ue, eg)
   +room = N.Out.room(Gsm.Gsm.Told.ctx(told))
   +fin = Ho.Ho.settle(key, ue, room, False{})
   +tail = List.append(&2, N.Act, fin, [n])
-  +h0 = Lv.also0(st, N.Out.join(a, b), x <> List.append(&2, N.Act, ta, tail), Lv.join0(st, a, b, Lv.okf_core(st, a, Lw.ps_sessions(st, ts, rows, S.State.pfcp_seq(st), Lv.frows_sift(S.SOf{key}, S.State.sessions(st)), Lv.krows_of(st, key))), hb), Lv.cons(st, x, List.append(&2, N.Act, ta, tail), ek, Lv.append(st, ta, tail, Lw.told_acts(st, key, assoc, s, r, Some{Sw.Sw.psis(ts)}, S.Owed.add_all(Sw.Sw.released(ts, rows), owed), ctx, ek), Lv.append(st, fin, [n], Lw.settle_acts(st, key, ue, eh, room, False{}), {==}))), Lv.stops_cons(tx, x, List.append(&2, N.Act, ta, tail), {==}, Lv.stops_app(tx, ta, tail, Lw.told_stops(tx, key, assoc, s, r, Some{Sw.Sw.psis(ts)}, S.Owed.add_all(Sw.Sw.released(ts, rows), owed), ctx), Lv.stops_app(tx, fin, [n], Lw.settle_stops(tx, key, ue, Lv.idles_join_put(a, key, v, ph, Lv.p_moved(ue, assoc, r, s, ph), {==}), room, False{}), {==}))))
+  +h0 = Lv.also0(st, N.Out.join(a, b), x <> List.append(&2, N.Act, ta, tail), Lv.join0(st, a, b, Lv.okf_core(st, a, Lw.ps_sessions(st, ts, rows, S.State.pfcp_seq(st), Lv.frows_sift(S.SOf{key}, S.State.sessions(st)), Lv.krows_of(st, key))), hb), Lv.cons(st, x, List.append(&2, N.Act, ta, tail), ek, Lv.append(st, ta, tail, Lw.told_acts(st, key, assoc, s, r, Some{Sw.Sw.psis(ts)}, S.Owed.add_all(Sw.Sw.released(ts, rows), owed), ctx, ek), Lv.append(st, fin, [n], Lw.settle_acts(st, key, ue, Lv.ends_at(st, key, ue, S.Handover{ctx, nh, source, S.Acked{t, r, s, ts}, owed}, eg, eph, {==}), room, False{}), {==}))), Lv.stops_cons(tx, x, List.append(&2, N.Act, ta, tail), {==}, Lv.stops_app(tx, ta, tail, Lw.told_stops(tx, key, assoc, s, r, Some{Sw.Sw.psis(ts)}, S.Owed.add_all(Sw.Sw.released(ts, rows), owed), ctx), Lv.stops_app(tx, fin, [n], Lw.settle_stops(tx, key, ue, Lv.idles_join_put(a, key, v, ph, Lv.p_moved(ue, assoc, r, s, ph), {==}), room, False{}), {==}))))
   Lv.okf_of(st, Ho.Ho.complete(st, assoc, key, ue, ctx, nh, owed, r, s, ts, True{}), h0, PF.Fs.ho_complete_nas(st, assoc, key, ue, ctx, nh, owed, r, s, ts, PF.Fs.view_at(st, key, ue, S.Handover{ctx, nh, source, S.Acked{t, r, s, ts}, owed}, eg, eph), Lv.p_moved(ue, assoc, r, s, ph), eg, S.Handover{ctx, nh, source, S.Acked{t, r, s, ts}, owed}, eph, {==}, {==}, PWr.Wr.supi_moved(ue, assoc, r, s, ph)))
 
 def Lw.ho_notify(+st: S.State, +assoc: U32, +r: Result<&2, &2, B.Err, V.HandoverNotify.View>, +ea: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {Lv.okf(st, Ho.Ho.notify_of_view(st, assoc, r)) == True{} : Bool}:
@@ -4988,7 +5034,7 @@ def Lw.ho_cancelled(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: 
   +c = Ho.Ho.radio(G.CauseRadioNetwork.handover_cancelled())
   +n : N.Act = N.Note{F.Info{}, "NGAP: Handover Cancel; the target released"}
   +more : List<&2, N.Act> = [n]
-  Lw.back(True{}, st, key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, [x], List.append(&2, N.Act, Ho.Ho.drop(key, leg, c), more), eh, Lv.cons(st, x, [], ek, {==}), Lv.append(st, Ho.Ho.drop(key, leg, c), more, Lw.ho_drop(st, key, leg, c, Lv.has_held(st, key, eh)), {==}), Lv.chain_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, eph, Some{nh}, Lv.chains_same(nh)), +tx => +hi => {==}, +tx => +hi => Lv.stops_app(tx, Ho.Ho.drop(key, leg, c), more, Lv.drop_stops(tx, key, leg, c), {==}), PF.Fs.back_ok(True{}, st, key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, [x], List.append(&2, N.Act, Ho.Ho.drop(key, leg, c), more), PF.Fs.view_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, eph), {==}, PF.Fs.amute_app(Ho.Ho.drop(key, leg, c), more, PF.Fs.drop_mute(key, leg, c), {==}), eg, S.Handover{ctx, nh, source, leg, owed}, eph, {==}, {==}))
+  Lw.back(True{}, st, key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, [x], List.append(&2, N.Act, Ho.Ho.drop(key, leg, c), more), Lv.ends_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, eph, {==}), Lv.cons(st, x, [], ek, {==}), Lv.append(st, Ho.Ho.drop(key, leg, c), more, Lw.ho_drop(st, key, leg, c, Lv.has_held(st, key, eh)), {==}), Lv.chain_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, eph, Some{nh}, Lv.chains_same(nh)), +tx => +hi => {==}, +tx => +hi => Lv.stops_app(tx, Ho.Ho.drop(key, leg, c), more, Lv.drop_stops(tx, key, leg, c), {==}), PF.Fs.back_ok(True{}, st, key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, [x], List.append(&2, N.Act, Ho.Ho.drop(key, leg, c), more), PF.Fs.view_at(st, key, ue, S.Handover{ctx, nh, source, leg, owed}, eg, eph), {==}, PF.Fs.amute_app(Ho.Ho.drop(key, leg, c), more, PF.Fs.drop_mute(key, leg, c), {==}), eg, S.Handover{ctx, nh, source, leg, owed}, eph, {==}, {==}))
 
 def Lw.ho_cancel(+st: S.State, +assoc: U32, +r: Result<&2, &2, B.Err, V.HandoverCancel.View>) -> {Lv.okf(st, Ho.Ho.cancel_of_view(st, assoc, r)) == True{} : Bool}:
   PW.Hw.cancel(o => {Lv.okf(st, o) == True{} : Bool}, st, assoc, r, {==}, {==}, amf => +ran => +key => +ue => ek => +eo => en => Lw.ho_cancel_none(st, key, ue, Lw.owned_held(st, assoc, ran, key, ue, eo)), amf => +ran => +key => +ue => +ctx => +nh => +source => +owed => +leg => ek => +eo => eph => Lw.ho_cancelled(st, key, ue, ctx, nh, source, owed, leg, Lv.owned_get(st, assoc, key, ran, ue, eo), eph))
@@ -5090,7 +5136,7 @@ def Lw.ho_down_leg(+st: S.State, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh
       +n : N.Act = N.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}
       +after : List<&2, N.Act> = [n]
       +o = Ho.Ho.back(False{}, k, u, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), after)
-      Lw.dq(st, o, Lw.back(False{}, st, k, u, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), after, eh, Lw.ho_lost(st, k, u, leg, Lv.has_live(st, k, eh)), {==}, ec, +tx => +hi => Lv.lost_stops(tx, k, u, leg), +tx => +hi => {==}, PF.Fs.back_row(False{}, st, k, u, more, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), after, S.Ues.unique(S.State.ues(st)), {==}, w, epu, S.Handover{ctx, nh, source, leg, owed}, eph, {==}, {==}, PF.Fs.lost_mute(k, u, leg), {==})), {==})
+      Lw.dq(st, o, Lw.back(False{}, st, k, u, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), after, Lv.ends_got(st, k, u, S.Handover{ctx, nh, source, leg, owed}, more, S.Ues.unique(S.State.ues(st)), {==}, w, eh, eph, {==}), Lw.ho_lost(st, k, u, leg, Lv.has_live(st, k, eh)), {==}, ec, +tx => +hi => Lv.lost_stops(tx, k, u, leg), +tx => +hi => {==}, PF.Fs.back_row(False{}, st, k, u, more, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), after, S.Ues.unique(S.State.ues(st)), {==}, w, epu, S.Handover{ctx, nh, source, leg, owed}, eph, {==}, {==}, PF.Fs.lost_mute(k, u, leg), {==})), {==})
     case False{} True{}:
       Lw.dq(st, (S.Keep{}, Ho.Ho.drop(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.unspecified()))), Lv.leaf(st, S.Keep{}, Ho.Ho.drop(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.unspecified())), Lw.ho_drop(st, k, leg, Ho.Ho.radio(G.CauseRadioNetwork.unspecified()), Lv.has_held(st, k, eh)), {==}, Lv.drop_stops(S.Keep{}, k, leg, Ho.Ho.radio(G.CauseRadioNetwork.unspecified())), {==}, PF.Fs.mute_nas(st, S.Keep{}, Ho.Ho.drop(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.unspecified())), P.Bool.and_intro(True{}, PF.Fs.amute(Ho.Ho.drop(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.unspecified()))), {==}, PF.Fs.drop_mute(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.unspecified()))))), {==})
     case False{} False{}:

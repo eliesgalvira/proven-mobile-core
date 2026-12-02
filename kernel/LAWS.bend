@@ -662,9 +662,10 @@ law nas_sec.renewal_quiet:
 # released by the step that leaves it so; where that step came from another
 # association (Handover Notify, Handover Failure, the target's NG Setup or its
 # association going down), the UE stays registered with its guard running
-# (Ho.Ho.settle) and is released when the guard fires, which is all that step
-# does (Ng.Step.turns). A registered UE whose context has room waits for
-# nothing: its key's guard firing does nothing.
+# (Ho.Ho.settle), which nothing stops (nas_sec.spent_guarded), and is released
+# when the guard fires, which is all that step does (Ng.Step.turns). A
+# registered UE whose context has room waits for nothing: its key's guard
+# firing does nothing.
 law nas_sec.spent_released:
   for +st: St.State
   for +entropy: B.Bytes()
@@ -678,6 +679,20 @@ law nas_sec.spent_released:
   for +eph: {St.Ue.phase(u) == St.Registered{ctx, nh, side} : St.Phase}
   ({N.Nas.Count.room(N.Nas.Ctx.dl(ctx)) == False{} : Bool} -> Ng.Step.turns(st, Ke.Kernel.step(st, F.TimerFired{k}, entropy), k, St.Ue.with_phase(u, St.Releasing{St.Guard{0}}), St.State.subs(st), [Ng.Release{St.Ue.assoc(u), St.Ue.stream(u), k, St.Ue.ran_id(u), Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}], i))
   & ({N.Nas.Count.room(N.Nas.Ctx.dl(ctx)) == True{} : Bool} -> {Ke.Kernel.step(st, F.TimerFired{k}, entropy) == (st, []) : Ng.Step()})
+
+# No step stops the guard of a registered UE whose NAS context has no room left
+# (St.Phase.spent): without it nothing releases the UE (nas_sec.spent_released).
+# Keys name one row each (amf.indexes.unique), and no session holds the key of a
+# context (state.ids.free).
+law nas_sec.spent_guarded:
+  for +st: St.State
+  for +ev: F.Evt
+  for +entropy: B.Bytes()
+  for +k: U32
+  for +eu: {St.Ues.unique(St.State.ues(st)) == True{} : Bool}
+  for +es: {Tb.Table.get(St.Session, k, St.State.sessions(st)) == None{} : Maybe<&2, St.Session>}
+  for +ew: {St.Ue.spent(Tb.Table.get(St.Ue, k, St.State.ues(st))) == True{} : Bool}
+  {Ng.Acts.stops(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy))) == False{} : Bool}
 
 # NAS 5GMM codec (ticket 10)
 # --------------------------

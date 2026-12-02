@@ -1962,7 +1962,7 @@ def Run.start_if(+st: S.State, +k: U32, +t: U32, +d: U32, +c: Bool, +ec: {U32.is
 def Run.act(+st: S.State, +k: U32, +a: N.Act, +ef: {Run.free(st, k) == True{} : Bool}, +h: {PL.Lv.act(st, a) == True{} : Bool}) -> {Run.ok1(st, k, a) == True{} : Bool}:
   match a:
     case N.TimerCancel{+t}:
-      sne = Equal.sym(Bool, U32.is_eq(t, k), False{}, Run.ne(S.State.ues(st), t, k, U32.is_eq(t, k), {==}, h, P.Bool.or_false_l(Tb.Table.has(S.Ue, k, S.State.ues(st)), S.Maybe.same_u32(S.State.fresh(st), Some{k}), P.Bool.or_false_r(U32.is_eq(k, S.N4.timer()), PL.Lv.held(st, k), Run.unfree(st, k, ef)))))
+      sne = Equal.sym(Bool, U32.is_eq(t, k), False{}, Run.ne(S.State.ues(st), t, k, U32.is_eq(t, k), {==}, PL.Lv.ends_has(st, t, h), P.Bool.or_false_l(Tb.Table.has(S.Ue, k, S.State.ues(st)), S.Maybe.same_u32(S.State.fresh(st), Some{k}), P.Bool.or_false_r(U32.is_eq(k, S.N4.timer()), PL.Lv.held(st, k), Run.unfree(st, k, ef)))))
       (%sne : {Bool.and(Bool.not(_), True{}) == True{} : Bool}; {==})
     case N.TimerStart{+ue, +t, +d}:
       Run.start_if(st, k, t, d, U32.is_eq(t, k), {==}, ef, P.Bool.and_true_r(PL.Lv.tag(st, ue), PL.Lv.timed(st, t, d), h))
