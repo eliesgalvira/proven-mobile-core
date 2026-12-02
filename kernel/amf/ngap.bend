@@ -912,7 +912,7 @@ def Told() -> Data:
 # only through it, so the COUNT a message takes is the one the context it
 # was given holds (nas_sec.downlink_fresh). It seals only at a COUNT with
 # room (Sec.Nas.Count.room); under a context with none it seals nothing,
-# and the outcome that writes that context releases the UE (Out.kept).
+# and the outcome that writes that context releases the UE (Out.left).
 def Out.seal_if(ctx: Sec.Nas.Ctx, prot: Sec.Nas.Protection, plain: B.Bytes(), mk: B.Bytes() -> Act, room: Bool) -> Told():
   match room:
     case True{}:

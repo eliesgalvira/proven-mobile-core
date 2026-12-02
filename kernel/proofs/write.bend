@@ -555,6 +555,6 @@ def Wr.got_identified(t: Tb.Table(S.Ue), +k: U32, +h: {S.Ues.identified(t) == Tr
     case (+k0, +u0) <> +more:
       Wr.got_if(k, u0, Tb.Table.get(S.Ue, k, more), U32.is_eq(k0, k), P.Bool.and_true_l(S.Ue.identified(Some{u0}), S.Ues.identified(more), h), Wr.got_identified(more, k, P.Bool.and_true_r(S.Ue.identified(Some{u0}), S.Ues.identified(more), h)))
 
-# The SUPI of a row found holding a NAS security context.
-def Wr.supi_held(+t: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +ei: {S.Ues.identified(t) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, t) == Some{u} : Maybe<&2, S.Ue>}, +hs: {S.Phase.secured(S.Ue.phase(u)) == True{} : Bool}) -> {Tb.Table.present(B.Digits(), S.Ue.supi(u)) == True{} : Bool}:
-  P.Bool.or_true_r(Bool.not(S.Phase.secured(S.Ue.phase(u))), Tb.Table.present(B.Digits(), S.Ue.supi(u)), (%Equal.sym(Bool, S.Phase.secured(S.Ue.phase(u)), True{}, hs) : {Bool.not(_) == False{} : Bool}; {==}), (%eg : {S.Ue.identified(_) == True{} : Bool}; Wr.got_identified(t, k, ei)))
+# The SUPI of a row holding a NAS security context.
+def Wr.supi_held(+u: S.Ue, +ei: {S.Ue.identified(Some{u}) == True{} : Bool}, +hs: {S.Phase.secured(S.Ue.phase(u)) == True{} : Bool}) -> {Tb.Table.present(B.Digits(), S.Ue.supi(u)) == True{} : Bool}:
+  P.Bool.or_true_r(Bool.not(S.Phase.secured(S.Ue.phase(u))), Tb.Table.present(B.Digits(), S.Ue.supi(u)), (%Equal.sym(Bool, S.Phase.secured(S.Ue.phase(u)), True{}, hs) : {Bool.not(_) == False{} : Bool}; {==}), ei)
