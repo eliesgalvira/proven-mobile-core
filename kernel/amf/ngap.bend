@@ -676,6 +676,51 @@ def Fresh.Law(+b: Maybe<&2, Sec.Nas.Ctx>, rb: Maybe<&2, Sec.Nas.Ctx>, a: Maybe<&
     case None{}:
       Fresh.Left(b, msgs)
 
+# What goes to a UE that waits
+# ---------------------------
+# A plain Security Mode Command (TS 24.501 §8.2.25).
+def Fresh.command(dl: B.Bytes()) -> Bool:
+  match dl:
+    case 126 <> 0 <> 93 <> rest:
+      True{}
+    case _:
+      False{}
+
+# A context whose renewal's Security Mode is pending was last sent its
+# Security Mode Command.
+def Fresh.commanded(m: Maybe<&2, S.Ue>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{+u}:
+      Bool.or(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(u)))), Fresh.command(S.Ue.last_dl(u)))
+
+# Each message is dl itself under security header type 3, integrity protected
+# with a new NAS security context and not ciphered: after the header, its MAC
+# and its sequence number, dl's octets.
+def Fresh.again(+dl: B.Bytes(), m: B.Bytes()) -> Bool:
+  match m:
+    case 126 <> 3 <> rest:
+      B.bytes_eq(List.drop(&2, U32, rest, 5n), dl)
+    case _:
+      False{}
+
+def Fresh.agains(+dl: B.Bytes(), msgs: List<&2, B.Bytes()>) -> Bool:
+  match msgs:
+    case Nil{}:
+      True{}
+    case m <> more:
+      Bool.and(Fresh.again(dl, m), Fresh.agains(dl, more))
+
+# To a context whose renewal's Security Mode is pending the messages carry its
+# last downlink message alone.
+def Fresh.command_only(m: Maybe<&2, S.Ue>, +msgs: List<&2, B.Bytes()>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{+u}:
+      Bool.or(Bool.not(Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(u)))), Fresh.agains(S.Ue.last_dl(u), msgs))
+
 def Acts.render(acts: List<&2, Act>) -> List<&2, F.Action>:
   match acts:
     case Nil{}:

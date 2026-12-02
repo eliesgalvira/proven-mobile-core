@@ -429,20 +429,6 @@ def Nat.half_lt(k: Nat, m: Nat, e: {Nat.is_lt(k, Nat.double(m)) == True{} : Bool
     case 2n+j 1n+q:
       Nat.half_lt(j, q, e)
 
-def Nat.double_pos(x: Nat, e: {Nat.is_lt(0n, x) == True{} : Bool}) -> {Nat.is_lt(0n, Nat.double(x)) == True{} : Bool}:
-  match x:
-    case 0n:
-      Empty.absurd({Nat.is_lt(0n, 0n) == True{} : Bool}, P.Refute.bool(e))
-    case 1n+p:
-      {==}
-
-def Nat.pow2_pos(n: Nat) -> {Nat.is_lt(0n, Ap.Nat.pow2(n)) == True{} : Bool}:
-  match n:
-    case 0n:
-      {==}
-    case 1n++p:
-      Nat.double_pos(Ap.Nat.pow2(p), Nat.pow2_pos(p))
-
 def Nat.of_to(n: Nat, +k: Nat, lt: {Nat.is_lt(k, Ap.Nat.pow2(n)) == True{} : Bool}) -> {k == Ap.Nat.of_lsb(Ap.Nat.to_lsb(n, k)) : Nat}:
   match n:
     case 0n:

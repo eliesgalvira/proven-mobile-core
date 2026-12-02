@@ -438,23 +438,21 @@ def Phase.owe(p: Phase, +psi: U32) -> Phase:
     case other:
       other
 
-# The phase owes the UE the release of session psi.
-def Phase.owes(p: Phase, +psi: U32) -> Bool:
+# The releases a phase owes the UE, each listed once.
+def Phase.owed(p: Phase) -> List<&2, U32>:
   match p:
     case Handover{ctx, nh, source, leg, owed}:
-      Owed.has(psi, owed)
+      owed
     case Renewing{guard, ctx, nh, Rekey{old, owed}}:
-      Owed.has(psi, owed)
+      owed
     case _:
-      False{}
+      []
 
-# A phase in N2 handover lists each release it owes once.
+def Phase.owes(p: Phase, +psi: U32) -> Bool:
+  Owed.has(psi, Phase.owed(p))
+
 def Phase.owed_once(p: Phase) -> Bool:
-  match p:
-    case Handover{ctx, nh, source, leg, owed}:
-      Owed.distinct(owed)
-    case _:
-      True{}
+  Owed.distinct(Phase.owed(p))
 
 # The target of the N2 handover pending, if any.
 def Phase.pending(p: Phase) -> Maybe<&2, U32>:
@@ -512,6 +510,19 @@ def Phase.idle(p: Phase) -> Bool:
 # its NAS security context, though no NAS message goes to it meanwhile.
 def Phase.secured(p: Phase) -> Bool:
   Tb.Table.present(N.Nas.Ctx, Phase.nas(p))
+
+# No NAS message can go to the UE any more: the phase holds no NAS security
+# context, or one in force at a downlink COUNT with no room. One kept through
+# an N2 handover or a renewal's pending Security Mode is not yet in force.
+def Phase.deaf_in(m: Maybe<&2, N.Nas.Ctx>, secured: Bool) -> Bool:
+  match m:
+    case None{}:
+      Bool.not(secured)
+    case Some{c}:
+      Bool.not(N.Nas.Count.room(N.Nas.Ctx.dl(c)))
+
+def Phase.deaf(+p: Phase) -> Bool:
+  Phase.deaf_in(Phase.ctx(p), Phase.secured(p))
 
 # A pending handover belongs to association a when a is the source it started
 # from and not its target.
@@ -655,19 +666,25 @@ def Ue.retired(m: Maybe<&2, Ue>) -> Maybe<&2, N.Nas.Ctx>:
     case Some{u}:
       Phase.retired(Ue.phase(u))
 
-def Ue.owes(m: Maybe<&2, Ue>, +psi: U32) -> Bool:
+def Ue.owed(m: Maybe<&2, Ue>) -> List<&2, U32>:
   match m:
     case None{}:
-      False{}
+      []
     case Some{u}:
-      Phase.owes(Ue.phase(u), psi)
+      Phase.owed(Ue.phase(u))
+
+def Ue.owes(m: Maybe<&2, Ue>, +psi: U32) -> Bool:
+  Owed.has(psi, Ue.owed(m))
 
 def Ue.owed_once(m: Maybe<&2, Ue>) -> Bool:
+  Owed.distinct(Ue.owed(m))
+
+def Ue.deaf(m: Maybe<&2, Ue>) -> Bool:
   match m:
     case None{}:
       True{}
     case Some{u}:
-      Phase.owed_once(Ue.phase(u))
+      Phase.deaf(Ue.phase(u))
 
 def Ue.mode_k_amf(m: Maybe<&2, Ue>) -> Maybe<&2, B.Bytes()>:
   match m:
@@ -1040,6 +1057,22 @@ def Ues.secured(+s: Maybe<&2, B.Digits()>, ues: Tb.Table(Ue)) -> Bool:
       False{}
     case (key, u) <> more:
       Bool.or(Ue.secures(u, s), Ues.secured(s, more))
+
+# A context that holds a NAS security context has its SUPI, as it exists only
+# once 5G-AKA has verified the SUPI.
+def Ue.identified(m: Maybe<&2, Ue>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{+u}:
+      Bool.or(Bool.not(Phase.secured(Ue.phase(u))), Tb.Table.present(B.Digits(), Ue.supi(u)))
+
+def Ues.identified(ues: Tb.Table(Ue)) -> Bool:
+  match ues:
+    case Nil{}:
+      True{}
+    case (key, u) <> more:
+      Bool.and(Ue.identified(Some{u}), Ues.identified(more))
 
 # No two rows share a key or an index.
 def Ues.unique(ues: Tb.Table(Ue)) -> Bool:

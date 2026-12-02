@@ -270,6 +270,22 @@ def Gsm.ran_out(+key: U32, +ctx: Sec.Nas.Ctx, +acts: List<&2, N.Act>) -> Data:
 def Gsm.told_gnb(+ue: S.Ue, +key: U32, +ctx: Sec.Nas.Ctx, +s: S.Session, +acts: List<&2, N.Act>) -> Data:
   Either<&2, &2, Gsm.told_sealed(ue, key, Sec.Nas.Ctx.keys(ctx), s, acts), Sigma<&2, &2, Gsm.ran_out(key, ctx, acts), _ => Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => {acts == List.append(&2, N.Act, pre, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ngap.nas_cause(G.CauseNas.unspecified())} <> post) : List<&2, N.Act>}>>>>
 
+# Of the messages sealed in turn under keys from COUNT c, one is PDU Session
+# Release Command for session psi.
+def Gsm.released(+psi: U32, msgs: List<&2, B.Bytes()>, +keys: Sec.Nas.Keys, +c: Sec.Nas.Count) -> Bool:
+  match msgs:
+    case Nil{}:
+      False{}
+    case m <> more:
+      Bool.or(B.bytes_eq(m, Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), c, Gsm.release_plain(psi))), Gsm.released(psi, more, keys, Sec.Nas.Count.next(c)))
+
+def Gsm.released_under(m: Maybe<&2, Sec.Nas.Ctx>, +psi: U32, msgs: List<&2, B.Bytes()>) -> Bool:
+  match m:
+    case None{}:
+      False{}
+    case Some{Sec.Ctx{keys, dl, ul}}:
+      Gsm.released(psi, msgs, keys, dl)
+
 # What a procedure does while the UE's NAS context runs through it: the
 # context it leaves, and its outcome with that context not yet written.
 def Gsm.Item() -> Data:

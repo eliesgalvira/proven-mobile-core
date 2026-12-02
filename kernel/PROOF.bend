@@ -24,7 +24,7 @@ import ./proofs/ng_setup.bend as PNs
 import ./proofs/path_switch.bend as PPs
 import ./proofs/handover.bend as PHo
 import ./proofs/fresh.bend as PFs
-import ./proofs/downlink.bend as PDl
+import ./proofs/row.bend as PRo
 import ./proofs/owed.bend as POw
 import ./proofs/release.bend as PRb
 import ./proofs/renewal.bend as PRn
