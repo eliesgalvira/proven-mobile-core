@@ -2,13 +2,6 @@
 
 One entry per blocker: ticket, what was tried, smallest reproduction, what would unblock it.
 
-## 3GPP deviations from the 2026-11-29 audit: NGAP error-handling order (decisions, ticket 39 item 8)
-
-TS 38.413 §10.1 and §10.3-10.5 order a receiver's checks: transfer syntax, then abstract syntax (criticality-driven), then logical errors, the latter answered with the procedure's own unsuccessful outcome where one exists (a class 1 request: Path Switch Request Failure, Handover Preparation Failure, NG Setup Failure) and with Error Indication otherwise. `Route.ready` checks NG Setup before any view is read, so from an association without NG Setup a message whose view does not decode gets "message not compatible with receiver state" rather than "abstract syntax error", and a valid Path Switch Request or Handover Required gets Error Indication rather than its failure message.
-
-- **Not started; much larger than it looks.** The fix is a second dispatch for the not-ready branch (`Route.ready False`): per implemented procedure, read its view first (`V.*.view`), answer a view that fails with `N.Ngap.bad_view`, then a valid class 1 request with its failure message under protocol cause message-not-compatible-with-receiver-state, and only then Error Indication. `amf.ng_setup.first` states today's answer for every message from such an association, so it must be restated per procedure (a conjunct each for the fifteen procedures the kernel reads, through a not-ready dispatch chain like `PW.Walk.d1`-`d8`), with a ledger line: the new answers differ from main's but keep the state unchanged, which is what the security argument uses. `PW.Rt.keeps` and `PW.Rt.cases`, which every law over an NGAP message goes through, take the not-ready branch as `(st, Ng.Ngap.unhandled(assoc))` and would need the new outcomes (all keep the state). On the ready path, a view that fails still cannot name the UE's IDs reliably, so Error Indication stays there; the procedures' own failures for abstract syntax errors need the IDs read IE by IE, which the generated views do not offer.
-- **What would unblock it:** a session with room for that restatement, or the owner's decision that syntax-first matters only for the not-ready branch.
-
 ## 3GPP deviations from the 2026-11-29 audit: PFCP Recovery Time Stamp of the UPF (decisions, ticket 39)
 
 TS 23.527 §4.2-4.3 and TS 29.244 §6.2.2: a changed Recovery Time Stamp in the UPF's Association Setup Response or a Heartbeat Request or Response means the UPF restarted and lost every PFCP session. The kernel sends its own stamp (`S.N4.recovery`) but never stores the UPF's, so after a real UPF restart every session row stays Active.

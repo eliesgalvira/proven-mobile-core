@@ -1,6 +1,7 @@
 import Base
 import ../bytes.bend as B
 import ../aper.bend as Ap
+import ../ngap/frame.bend as Fr
 import ../ngap/gen/types.bend as G
 import ../ngap/gen/views.bend as V
 import ../frame.bend as F
@@ -141,9 +142,53 @@ def Ps.request(+st: S.State, +assoc: U32, +stream: U32, v: V.PathSwitchRequest.V
     case V.PathSwitchRequest.View{+ran, +amf, uli, caps, +items, failed, rrc}:
       Ps.listed(st, assoc, stream, amf, ran, caps, items, Ps.refusal(S.Owed.distinct(Ps.psis(items)), Ps.clash(Ps.psis(items), failed)))
 
-def Ps.of_view(+st: S.State, +assoc: U32, +stream: U32, r: Result<&2, &2, B.Err, V.PathSwitchRequest.View>) -> N.GOut():
+# A request whose view does not read: refused where its UE IDs and its
+# to-be-switched list do, all that the failure must hold (TS 38.413 §10.3.5).
+def Ps.items_of(r: Result<&2, &2, B.Err, G.PDUSessionResourceToBeSwitchedDLList()>) -> Maybe<&2, G.PDUSessionResourceToBeSwitchedDLList()>:
   match r:
     case Fail{e}:
+      None{}
+    case Done{items}:
+      Some{items}
+
+def Ps.items_in(m: Maybe<&2, B.Bytes()>) -> Maybe<&2, G.PDUSessionResourceToBeSwitchedDLList()>:
+  match m:
+    case None{}:
+      None{}
+    case Some{bs}:
+      Ps.items_of(Fr.View.exact(G.PDUSessionResourceToBeSwitchedDLList(), G.PDUSessionResourceToBeSwitchedDLList.read(Ap.Cur{0n, Ap.unpack(bs)})))
+
+def Ps.unread_as(assoc: U32, stream: U32, amf: Maybe<&2, B.Bytes()>, ran: Maybe<&2, B.Bytes()>, items: Maybe<&2, G.PDUSessionResourceToBeSwitchedDLList()>) -> N.GOut():
+  match amf ran items:
+    case Some{+a} Some{r} Some{+listed}:
+      Ps.fail(assoc, stream, a, r, listed, N.Ngap.abstract())
+    case _ _ _:
       (S.Keep{}, N.Ngap.bad_view(assoc))
+
+def Ps.unread_in(assoc: U32, stream: U32, +ies: List<&2, Fr.Ie>) -> N.GOut():
+  Ps.unread_as(assoc, stream, N.Ngap.amf_id_in(Fr.Ies.lookup(G.Id.SourceAMF_UE_NGAP_ID(), ies)), N.Ngap.ran_id_in(Fr.Ies.lookup(G.Id.RAN_UE_NGAP_ID(), ies)), Ps.items_in(Fr.Ies.lookup(G.Id.PDUSessionResourceToBeSwitchedDLList(), ies)))
+
+def Ps.unread(assoc: U32, stream: U32, +ies: List<&2, Fr.Ie>) -> N.GOut():
+  Ps.unread_in(assoc, stream, N.Ngap.single(ies, Fr.Ies.no_dups(ies)))
+
+def Ps.of_view(+st: S.State, +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, r: Result<&2, &2, B.Err, V.PathSwitchRequest.View>) -> N.GOut():
+  match r:
+    case Fail{e}:
+      Ps.unread(assoc, stream, ies)
     case Done{v}:
       Ps.request(st, assoc, stream, v)
+
+# From an association that has not completed NG Setup.
+def Ps.early(assoc: U32, stream: U32, +ies: List<&2, Fr.Ie>, r: Result<&2, &2, B.Err, V.PathSwitchRequest.View>) -> N.GOut():
+  match r:
+    case Fail{e}:
+      Ps.unread(assoc, stream, ies)
+    case Done{V.PathSwitchRequest.View{ran, +amf, uli, caps, +items, failed, rrc}}:
+      Ps.fail(assoc, stream, amf, ran, items, N.Ngap.incompatible())
+
+def Ps.once_set_up(ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, r: Result<&2, &2, B.Err, V.PathSwitchRequest.View>) -> N.GOut():
+  match ready:
+    case True{}:
+      Ps.of_view(st, assoc, stream, ies, r)
+    case False{}:
+      Ps.early(assoc, stream, ies, r)

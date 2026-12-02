@@ -1547,8 +1547,9 @@ law kernel.bad_pdu.only_error_indication:
 # TS 38.413 §8.7.1.1: NG Setup is the first NGAP procedure on an
 # association. Every other message from an association that has not
 # completed it, InitialUEMessage and every UE-associated message included,
-# changes no state; the only actions are Error Indication and a log line.
-# The laws below that say what a UE-associated message does take its
+# changes no state; the only actions are one refusal, which names no UE
+# context, and a log line. What each refusal is, the laws of error handling
+# below say. The laws that say what a UE-associated message does take its
 # association as set up; this law says what happens otherwise.
 law amf.ng_setup.first:
   for +st: St.State
@@ -1567,7 +1568,190 @@ law amf.ng_setup.first:
   for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
   for +en: {Ng.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)) == False{} : Bool}
   for +ea: {St.Assocs.has(assoc, St.State.assocs(st)) == False{} : Bool}
+  {Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : St.State}
+  & {Ng.Acts.refusal(assoc, Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == True{} : Bool}
+
+# Error handling (TS 38.413 §10)
+# ------------------------------
+# The errors of a message are looked for in order: whether the PDU decodes
+# (§10.2, kernel.bad_pdu.only_error_indication), whether its IEs are its
+# procedure's (§10.3), and only then whether the message fits the state
+# (§10.4). Each is answered with the procedure's own unsuccessful outcome where
+# it has one and the request gives what that must hold (§10.3.5, §10.4), with
+# Error Indication otherwise.
+
+# §10.3.5: a message whose IEs do not read is an abstract syntax error in
+# every state, NG Setup completed or not, and changes none.
+law amf.errors.syntax_first:
+  for +m: Ng.Plain
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{Ng.Plain.kind(m), Ng.Plain.code(m), crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +er: {Ng.Plain.reads(m, ies) == False{} : Bool}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ng.ErrInd{assoc, Ng.Ngap.protocol(G.CauseProtocol.abstract_syntax_error_reject())}, Ng.Note{F.Warn{}, "NGAP: message rejected, abstract syntax error"}]) : Ng.Step()}
+
+# §10.4: one whose IEs do read, before NG Setup, is a logical error.
+law amf.errors.before_setup:
+  for +m: Ng.Plain
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{Ng.Plain.kind(m), Ng.Plain.code(m), crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +er: {Ng.Plain.reads(m, ies) == True{} : Bool}
+  for +ea: {St.Assocs.has(assoc, St.State.assocs(st)) == False{} : Bool}
   {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, Ng.Ngap.unhandled(assoc)) : Ng.Step()}
+
+# A message of no implemented procedure is refused in every state.
+law amf.errors.not_implemented:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +kind: U32
+  for +code: U32
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +en: {Ng.Ngap.implemented(U32.to_nat(kind), U32.to_nat(code)) == False{} : Bool}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, Ng.Ngap.unhandled(assoc)) : Ng.Step()}
+
+# §9.2.6.7: Error Indication on the wire, its cause alone; and NG Setup Failure
+# (§9.2.6.3), the answer to an NG Setup Request whose IEs do not read (§10.3.5),
+# which re-initialises nothing.
+law amf.errors.sent:
+  for +assoc: U32
+  for +cause: G.Cause
+  {Ng.Act.render(Ng.ErrInd{assoc, cause}) == F.Action.send_make(assoc, 0, Fr.Pdu.write(Fr.Pdu{0, 9, 1, Ap.pack(Ap.Bit.write(False{}, 0n, Fr.Ies.write([Fr.Ie{15, 1, Ap.pack(G.Cause.write(cause, 0n, []))}], 7n, [])))})) : F.Action}
+
+law amf.ng_setup.syntax:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +err: B.Err
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 21, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +ev: {GV.NGSetupRequest.view(ies) == Fail{err} : Result<&2, &2, B.Err, GV.NGSetupRequest.View>}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ng.Setup{assoc, Fr.Pdu.write(Fr.Pdu{2, 21, 0, Ap.pack(Ap.Bit.write(False{}, 0n, Fr.Ies.write([Fr.Ie{15, 1, Ap.pack(G.Cause.write(Ng.Ngap.protocol(G.CauseProtocol.abstract_syntax_error_reject()), 0n, []))}], 7n, [])))})}, Ng.Note{F.Warn{}, "NGAP: NG Setup Request rejected, abstract syntax error"}]) : Ng.Step()}
+
+# §10.3.5: Path Switch Request whose IEs do not read is refused with Path
+# Switch Request Failure in every state when the IDs and the sessions to switch,
+# which the failure must give (§9.2.3.10), do.
+law amf.path_switch.syntax:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +err: B.Err
+  for +va: B.Bytes()
+  for +vr: B.Bytes()
+  for +amf: B.Bytes()
+  for +ran: B.Bytes()
+  for +vl: B.Bytes()
+  for +items: G.PDUSessionResourceToBeSwitchedDLList()
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 25, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +ev: {GV.PathSwitchRequest.view(ies) == Fail{err} : Result<&2, &2, B.Err, GV.PathSwitchRequest.View>}
+  for +ed: {Fr.Ies.no_dups(ies) == True{} : Bool}
+  for +ela: {Fr.Ies.lookup(100, ies) == Some{va} : Maybe<&2, B.Bytes()>}
+  for +era: {Fr.View.exact(G.AMF_UE_NGAP_ID(), G.AMF_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(va)})) == Done{amf} : Result<&2, &2, B.Err, B.Bytes()>}
+  for +elr: {Fr.Ies.lookup(85, ies) == Some{vr} : Maybe<&2, B.Bytes()>}
+  for +erv: {Fr.View.exact(G.RAN_UE_NGAP_ID(), G.RAN_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(vr)})) == Done{ran} : Result<&2, &2, B.Err, B.Bytes()>}
+  for +ell: {Fr.Ies.lookup(76, ies) == Some{vl} : Maybe<&2, B.Bytes()>}
+  for +erl: {Fr.View.exact(G.PDUSessionResourceToBeSwitchedDLList(), G.PDUSessionResourceToBeSwitchedDLList.read(Ap.Cur{0n, Ap.unpack(vl)})) == Done{items} : Result<&2, &2, B.Err, G.PDUSessionResourceToBeSwitchedDLList()>}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ng.SwitchFail{assoc, stream, None{}, amf, ran, St.Owed.add_all(Ps.Ps.psis(items), []), Ng.Ngap.protocol(G.CauseProtocol.abstract_syntax_error_reject())}, Ng.Note{F.Warn{}, "NGAP: Path Switch Request refused"}]) : Ng.Step()}
+
+# §10.4: one whose IEs do read is refused with it before NG Setup.
+law amf.path_switch.before_setup:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +ran: B.Bytes()
+  for +amf: B.Bytes()
+  for +uli: G.UserLocationInformation
+  for +caps: G.UESecurityCapabilities
+  for +items: G.PDUSessionResourceToBeSwitchedDLList()
+  for +failed: Maybe<&2, G.PDUSessionResourceFailedToSetupListPSReq()>
+  for +rrc: Maybe<&2, G.RRCEstablishmentCause()>
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 25, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +ev: {GV.PathSwitchRequest.view(ies) == Done{GV.PathSwitchRequest.View{ran, amf, uli, caps, items, failed, rrc}} : Result<&2, &2, B.Err, GV.PathSwitchRequest.View>}
+  for +ea: {St.Assocs.has(assoc, St.State.assocs(st)) == False{} : Bool}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ng.SwitchFail{assoc, stream, None{}, amf, ran, St.Owed.add_all(Ps.Ps.psis(items), []), Ng.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state())}, Ng.Note{F.Warn{}, "NGAP: Path Switch Request refused"}]) : Ng.Step()}
+
+# §10.3.5, §10.6: Handover Required whose IEs do not read is refused with
+# Handover Preparation Failure when its IDs do and name a UE of the association.
+law amf.handover.required_syntax:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +err: B.Err
+  for +va: B.Bytes()
+  for +vr: B.Bytes()
+  for +amf: B.Bytes()
+  for +ran: B.Bytes()
+  for +k: U32
+  for +u: St.Ue
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 12, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +ev: {GV.HandoverRequired.view(ies) == Fail{err} : Result<&2, &2, B.Err, GV.HandoverRequired.View>}
+  for +ed: {Fr.Ies.no_dups(ies) == True{} : Bool}
+  for +ela: {Fr.Ies.lookup(10, ies) == Some{va} : Maybe<&2, B.Bytes()>}
+  for +era: {Fr.View.exact(G.AMF_UE_NGAP_ID(), G.AMF_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(va)})) == Done{amf} : Result<&2, &2, B.Err, B.Bytes()>}
+  for +elr: {Fr.Ies.lookup(85, ies) == Some{vr} : Maybe<&2, B.Bytes()>}
+  for +erv: {Fr.View.exact(G.RAN_UE_NGAP_ID(), G.RAN_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(vr)})) == Done{ran} : Result<&2, &2, B.Err, B.Bytes()>}
+  for +ek: {Ng.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}
+  for +eo: {Ng.Owner.of(Tb.Table.get(St.Ue, k, St.State.ues(st)), assoc, ran) == Some{u} : Maybe<&2, St.Ue>}
+  for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ho.Ho.preparation_failure(k, u, Ng.Ngap.protocol(G.CauseProtocol.abstract_syntax_error_reject())), Ng.Note{F.Warn{}, "NGAP: Handover Required refused"}]) : Ng.Step()}
 
 # amf (ticket 17)
 # ---------------

@@ -149,7 +149,7 @@ def main() -> IO(Unit):
     C.Check.report("the same PDU session listed twice to switch: Path Switch Request Failure naming it once, cause multiple-PDU-session-ID-instances, nothing sent to the UPF, no state change", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_dup)), 2, 25), Bool.and(B.bytes_eq(H.ie(69, H.sent_on(2, K.Kernel.frames(o_dup))), Ap.pack(G.PDUSessionResourceReleasedListPSFail.write(N.Ngap.released_fail([1], N.Ngap.radio_cause(G.CauseRadioNetwork.multiple_PDU_session_ID_instances())), 0n, []))), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_dup))), 0n), H.unchanged(st, o_dup)))))
     +st_three : S.State = H.after(st, F.NgapAssocUp{3})
     +o_bare : N.Step() = H.step(st_three, H.on(3, psr))
-    C.Check.report("a gNB without NG Setup: Error Indication, no state change", Bool.and(H.is_pdu(H.sent_on(3, K.Kernel.frames(o_bare)), 0, 9), H.unchanged(st_three, o_bare)))
+    C.Check.report("a gNB without NG Setup: Path Switch Request Failure, no state change", Bool.and(H.is_pdu(H.sent_on(3, K.Kernel.frames(o_bare)), 2, 25), H.unchanged(st_three, o_bare)))
     +o_caps : N.Step() = H.step(st, H.on(2, H.with_ie(119, G.UESecurityCapabilities.write(N.Ngap.ue_caps([128, 128, 0, 0]), 0n, []), psr)))
     +o_caps2 : N.Step() = H.step(K.Kernel.state(o_caps), Pc.pfcp_event(Pc.with_seq(H.hex(msgs, 53n), Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o_caps))))))
     C.Check.report("mismatched UE security capabilities: logged, and the acknowledgement carries the stored ones", Bool.and(Nat.is_eq(H.warns(K.Kernel.frames(o_caps)), 1n), Bool.and(Nat.is_eq(H.warns(K.Kernel.frames(o1)), 0n), B.bytes_eq(H.ie(119, H.sent_on(2, K.Kernel.frames(o_caps2))), H.ie(119, ack)))))

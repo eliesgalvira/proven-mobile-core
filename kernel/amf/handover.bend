@@ -179,7 +179,7 @@ def Ho.required_room(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S
     case True{}:
       Ho.required_cfg(st, key, ue, ctx, nh, t, cause, items, container, S.State.config(st))
     case False{}:
-      Ho.fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()))
+      Ho.fail(key, ue, N.Ngap.incompatible())
 
 # The target is neither the source nor a side the UE's last handover released
 # before it answered, so no answer to that attempt can be taken for this one's.
@@ -225,7 +225,7 @@ def Ho.required_phase(+st: S.State, +key: U32, +ue: S.Ue, kind: G.HandoverType()
     case S.Registered{ctx, nh, released}:
       Ho.required_target(st, key, ue, ctx, nh, released, cause, items, container, Ho.target(st, Ho.intra_type(kind), Ho.node(id)))
     case _:
-      Ho.fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()))
+      Ho.fail(key, ue, N.Ngap.incompatible())
 
 # The target's answers
 # --------------------
@@ -393,10 +393,26 @@ def Ho.down(+st: S.State, +assoc: U32) -> N.GOut():
 # Routing
 # -------
 
-def Ho.required_of_view(+st: S.State, +assoc: U32, r: Result<&2, &2, B.Err, V.HandoverRequired.View>) -> N.GOut():
+# A Handover Required whose view does not read: refused where its UE IDs do
+# and name a UE the association owns, Error Indication otherwise (TS 38.413
+# §10.3.5, §10.6).
+def Ho.unread_as(+st: S.State, +assoc: U32, amf: Maybe<&2, B.Bytes()>, ran: Maybe<&2, B.Bytes()>) -> N.GOut():
+  match amf ran:
+    case Some{+a} Some{+r}:
+      N.Ue.found(Ho.by_owner(st, assoc, r, a), (S.Keep{}, N.Ngap.bad_view(assoc)), +key => +ue => Ho.fail(key, ue, N.Ngap.abstract()))
+    case _ _:
+      (S.Keep{}, N.Ngap.bad_view(assoc))
+
+def Ho.unread_in(+st: S.State, +assoc: U32, +ies: List<&2, Fr.Ie>) -> N.GOut():
+  Ho.unread_as(st, assoc, N.Ngap.amf_id_in(Fr.Ies.lookup(G.Id.AMF_UE_NGAP_ID(), ies)), N.Ngap.ran_id_in(Fr.Ies.lookup(G.Id.RAN_UE_NGAP_ID(), ies)))
+
+def Ho.unread(+st: S.State, +assoc: U32, +ies: List<&2, Fr.Ie>) -> N.GOut():
+  Ho.unread_in(st, assoc, N.Ngap.single(ies, Fr.Ies.no_dups(ies)))
+
+def Ho.required_of_view(+st: S.State, +assoc: U32, +ies: List<&2, Fr.Ie>, r: Result<&2, &2, B.Err, V.HandoverRequired.View>) -> N.GOut():
   match r:
     case Fail{e}:
-      (S.Keep{}, N.Ngap.bad_view(assoc))
+      Ho.unread(st, assoc, ies)
     case Done{V.HandoverRequired.View{+amf, +ran, kind, cause, id, direct, items, container}}:
       N.Ue.found(Ho.by_owner(st, assoc, ran, amf), (S.Keep{}, N.Ngap.unknown_ue(assoc)), +key => +ue => Ho.required_phase(st, key, ue, kind, cause, id, items, container, S.Ue.phase(ue)))
 
@@ -435,48 +451,48 @@ def Ho.status_of_view(+st: S.State, +assoc: U32, r: Result<&2, &2, B.Err, V.Upli
     case Done{V.UplinkRANStatusTransfer.View{+amf, +ran, container}}:
       N.Ue.found(Ho.by_owner(st, assoc, ran, amf), (S.Keep{}, N.Ngap.unknown_ue(assoc)), +key => +ue => Ho.status_phase(key, container, S.Ue.phase(ue)))
 
-def Ho.r6(+st: S.State, +assoc: U32, ies: List<&2, Fr.Ie>, ok: Bool) -> N.GOut():
+def Ho.r6(+ready: Bool, +st: S.State, +assoc: U32, ies: List<&2, Fr.Ie>, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      Ho.status_of_view(st, assoc, V.UplinkRANStatusTransfer.view(ies))
+      N.Ngap.once_set_up(V.UplinkRANStatusTransfer.View, ready, assoc, V.UplinkRANStatusTransfer.view(ies), r => Ho.status_of_view(st, assoc, r))
     case False{}:
       (S.Keep{}, N.Ngap.unhandled(assoc))
 
-def Ho.r5(+st: S.State, +assoc: U32, +kind: Nat, +code: Nat, ies: List<&2, Fr.Ie>, ok: Bool) -> N.GOut():
+def Ho.r5(+ready: Bool, +st: S.State, +assoc: U32, +kind: Nat, +code: Nat, ies: List<&2, Fr.Ie>, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      Ho.cancel_of_view(st, assoc, V.HandoverCancel.view(ies))
+      N.Ngap.once_set_up(V.HandoverCancel.View, ready, assoc, V.HandoverCancel.view(ies), r => Ho.cancel_of_view(st, assoc, r))
     case False{}:
-      Ho.r6(st, assoc, ies, N.Ngap.is_uplink_ran_status_transfer(kind, code))
+      Ho.r6(ready, st, assoc, ies, N.Ngap.is_uplink_ran_status_transfer(kind, code))
 
-def Ho.r4(+st: S.State, +assoc: U32, +kind: Nat, +code: Nat, ies: List<&2, Fr.Ie>, ok: Bool) -> N.GOut():
+def Ho.r4(+ready: Bool, +st: S.State, +assoc: U32, +kind: Nat, +code: Nat, ies: List<&2, Fr.Ie>, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      Ho.notify_of_view(st, assoc, V.HandoverNotify.view(ies))
+      N.Ngap.once_set_up(V.HandoverNotify.View, ready, assoc, V.HandoverNotify.view(ies), r => Ho.notify_of_view(st, assoc, r))
     case False{}:
-      Ho.r5(st, assoc, kind, code, ies, N.Ngap.is_handover_cancel(kind, code))
+      Ho.r5(ready, st, assoc, kind, code, ies, N.Ngap.is_handover_cancel(kind, code))
 
-def Ho.r3(+st: S.State, +assoc: U32, +kind: Nat, +code: Nat, ies: List<&2, Fr.Ie>, ok: Bool) -> N.GOut():
+def Ho.r3(+ready: Bool, +st: S.State, +assoc: U32, +kind: Nat, +code: Nat, ies: List<&2, Fr.Ie>, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      Ho.failure_of_view(st, assoc, V.HandoverFailure.view(ies))
+      N.Ngap.once_set_up(V.HandoverFailure.View, ready, assoc, V.HandoverFailure.view(ies), r => Ho.failure_of_view(st, assoc, r))
     case False{}:
-      Ho.r4(st, assoc, kind, code, ies, N.Ngap.is_handover_notify(kind, code))
+      Ho.r4(ready, st, assoc, kind, code, ies, N.Ngap.is_handover_notify(kind, code))
 
-def Ho.r2(+st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, ies: List<&2, Fr.Ie>, ok: Bool) -> N.GOut():
+def Ho.r2(+ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, ies: List<&2, Fr.Ie>, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      Ho.ack_of_view(st, assoc, stream, V.HandoverRequestAcknowledge.view(ies))
+      N.Ngap.once_set_up(V.HandoverRequestAcknowledge.View, ready, assoc, V.HandoverRequestAcknowledge.view(ies), r => Ho.ack_of_view(st, assoc, stream, r))
     case False{}:
-      Ho.r3(st, assoc, kind, code, ies, N.Ngap.is_handover_failure(kind, code))
+      Ho.r3(ready, st, assoc, kind, code, ies, N.Ngap.is_handover_failure(kind, code))
 
-def Ho.r1(+st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, ies: List<&2, Fr.Ie>, ok: Bool) -> N.GOut():
+def Ho.r1(+ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      Ho.required_of_view(st, assoc, V.HandoverRequired.view(ies))
+      N.Ngap.once_set_up(V.HandoverRequired.View, ready, assoc, V.HandoverRequired.view(ies), r => Ho.required_of_view(st, assoc, ies, r))
     case False{}:
-      Ho.r2(st, assoc, stream, kind, code, ies, N.Ngap.is_handover_request_acknowledge(kind, code))
+      Ho.r2(ready, st, assoc, stream, kind, code, ies, N.Ngap.is_handover_request_acknowledge(kind, code))
 
 # The N2 handover messages, told apart like Route's; anything else is not handled.
-def Ho.route(+st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, ies: List<&2, Fr.Ie>) -> N.GOut():
-  Ho.r1(st, assoc, stream, kind, code, ies, N.Ngap.is_handover_required(kind, code))
+def Ho.route(+ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, ies: List<&2, Fr.Ie>) -> N.GOut():
+  Ho.r1(ready, st, assoc, stream, kind, code, ies, N.Ngap.is_handover_required(kind, code))

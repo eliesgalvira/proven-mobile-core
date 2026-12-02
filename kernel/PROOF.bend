@@ -17,6 +17,7 @@ import ./proofs/tlv.bend as PT
 import ./proofs/pfcp.bend as PPf
 import ./proofs/frame.bend as PFr
 import ./proofs/kernel.bend as PK
+import ./proofs/errors.bend as PEr
 import ./proofs/smf.bend as PSm
 import ./proofs/takeover.bend as PTk
 import ./proofs/liveness.bend as PL

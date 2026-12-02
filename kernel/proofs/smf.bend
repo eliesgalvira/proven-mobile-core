@@ -1614,7 +1614,7 @@ def L.smf.releases.sent(key, assoc, stream, ran, p, more, ctx, keys, dl, ul, ue)
   ({==}, (h => Rl.c2(key, assoc, stream, ran, p, more, keys, dl, ul, ue, h), (h => Rl.c3(key, assoc, stream, ran, p, more, keys, dl, ul, ue, h), (h1 => h2 => Rl.c4(key, assoc, stream, ran, p, more, keys, dl, ul, ue, h1, h2), (h1 => h2 => Rl.c5(key, assoc, stream, ran, p, more, keys, dl, ul, ue, h1, h2), (h => Rl.c6(key, assoc, stream, ran, p, more, keys, dl, ul, ue, h), {==}))))))
 
 def L.smf.release_response.keeps_state(st, entropy, assoc, stream, len, bytes, crit, value, ep):
-  PW.Rt.read(x => {K.Kernel.state(x) == st : S.State}, st, entropy, assoc, stream, len, bytes, 1, 28, crit, value, ep, {==}, {==}, {==}, ies => {==})
+  PW.Rt.read(x => {K.Kernel.state(x) == st : S.State}, st, entropy, assoc, stream, len, bytes, 1, 28, crit, value, ep, {==}, {==}, acts => h => cx => nr => {==}, ies => {==})
 
 # A request sent again
 # --------------------

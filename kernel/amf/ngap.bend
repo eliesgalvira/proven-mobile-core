@@ -67,20 +67,20 @@ def NgSetup.slices(cfg: S.Cfg) -> G.SliceSupportList():
 def NgSetup.response(+cfg: S.Cfg) -> B.Bytes():
   Ngap.pdu(Fr.Pdu.successful(), G.Proc.NGSetup(), Fr.Criticality.reject(), [Ngap.ie(G.Id.AMFName(), Fr.Criticality.reject(), G.AMFName.write(S.Cfg.name(cfg), 0n, [])), Ngap.ie(G.Id.ServedGUAMIList(), Fr.Criticality.reject(), G.ServedGUAMIList.write([G.ServedGUAMIItem{NgSetup.guami(cfg), None{}, None{}}], 0n, [])), Ngap.ie(G.Id.RelativeAMFCapacity(), Fr.Criticality.ignore(), G.RelativeAMFCapacity.write(255, 0n, [])), Ngap.ie(G.Id.PLMNSupportList(), Fr.Criticality.reject(), G.PLMNSupportList.write([G.PLMNSupportItem{S.Cfg.plmn(cfg), NgSetup.slices(cfg), None{}}], 0n, []))])
 
-def NgSetup.failure(misc: U32) -> B.Bytes():
-  Ngap.pdu(Fr.Pdu.unsuccessful(), G.Proc.NGSetup(), Fr.Criticality.reject(), [Ngap.ie(G.Id.Cause(), Fr.Criticality.ignore(), G.Cause.write(Ngap.misc(misc), 0n, []))])
+def NgSetup.failure(cause: G.Cause) -> B.Bytes():
+  Ngap.pdu(Fr.Pdu.unsuccessful(), G.Proc.NGSetup(), Fr.Criticality.reject(), [Ngap.ie(G.Id.Cause(), Fr.Criticality.ignore(), G.Cause.write(cause, 0n, []))])
 
 def NgSetup.answer(cfg: S.Cfg, supported: Bool) -> B.Bytes():
   match supported:
     case True{}:
       NgSetup.response(cfg)
     case False{}:
-      NgSetup.failure(G.CauseMisc.unknown_PLMN_or_SNPN())
+      NgSetup.failure(Ngap.misc(G.CauseMisc.unknown_PLMN_or_SNPN()))
 
 def NgSetup.reply(config: Maybe<&2, S.Cfg>, v: V.NGSetupRequest.View) -> B.Bytes():
   match config:
     case None{}:
-      NgSetup.failure(G.CauseMisc.unspecified())
+      NgSetup.failure(Ngap.misc(G.CauseMisc.unspecified()))
     case Some{+cfg}:
       match v:
         case V.NGSetupRequest.View{globalrannodeid, supportedtalist, defaultpagingdrx}:
@@ -522,6 +522,146 @@ def Acts.seeds(+k_amf: B.Bytes(), +k: U32, +n: S.Nh, acts: List<&2, Act>) -> Boo
       False{}
     case a <> more:
       Bool.or(Act.seeds(k_amf, k, n, a), Acts.seeds(k_amf, k, n, more))
+
+# The messages a gNB sends the AMF, by PDU kind and procedure code (TS 38.413
+# §9.4.3), whose errors have no answer but Error Indication (§10.3.5, §10.4):
+# class 2 messages, responses, and Handover Cancel, which has no unsuccessful
+# outcome.
+type Plain is Data:
+  InitialUe{}
+  UplinkNas{}
+  ContextSetupResponse{}
+  ReleaseRequest{}
+  ReleaseComplete{}
+  SessionSetupResponse{}
+  SessionReleaseResponse{}
+  HandoverAck{}
+  HandoverFailure{}
+  HandoverNotify{}
+  HandoverCancel{}
+  RanStatus{}
+
+def Plain.kind(m: Plain) -> U32:
+  match m:
+    case InitialUe{}:
+      0
+    case UplinkNas{}:
+      0
+    case ContextSetupResponse{}:
+      1
+    case ReleaseRequest{}:
+      0
+    case ReleaseComplete{}:
+      1
+    case SessionSetupResponse{}:
+      1
+    case SessionReleaseResponse{}:
+      1
+    case HandoverAck{}:
+      1
+    case HandoverFailure{}:
+      2
+    case HandoverNotify{}:
+      0
+    case HandoverCancel{}:
+      0
+    case RanStatus{}:
+      0
+
+def Plain.code(m: Plain) -> U32:
+  match m:
+    case InitialUe{}:
+      15
+    case UplinkNas{}:
+      46
+    case ContextSetupResponse{}:
+      14
+    case ReleaseRequest{}:
+      42
+    case ReleaseComplete{}:
+      41
+    case SessionSetupResponse{}:
+      29
+    case SessionReleaseResponse{}:
+      28
+    case HandoverAck{}:
+      13
+    case HandoverFailure{}:
+      13
+    case HandoverNotify{}:
+      11
+    case HandoverCancel{}:
+      10
+    case RanStatus{}:
+      49
+
+def Ngap.reads(-A: Data, r: Result<&2, &2, B.Err, A>) -> Bool:
+  match r:
+    case Fail{e}:
+      False{}
+    case Done{v}:
+      True{}
+
+# The message's IEs read as its procedure's (§9.2).
+def Plain.reads(m: Plain, +ies: List<&2, Fr.Ie>) -> Bool:
+  match m:
+    case InitialUe{}:
+      Ngap.reads(V.InitialUEMessage.View, V.InitialUEMessage.view(ies))
+    case UplinkNas{}:
+      Ngap.reads(V.UplinkNASTransport.View, V.UplinkNASTransport.view(ies))
+    case ContextSetupResponse{}:
+      Ngap.reads(V.InitialContextSetupResponse.View, V.InitialContextSetupResponse.view(ies))
+    case ReleaseRequest{}:
+      Ngap.reads(V.UEContextReleaseRequest.View, V.UEContextReleaseRequest.view(ies))
+    case ReleaseComplete{}:
+      Ngap.reads(V.UEContextReleaseComplete.View, V.UEContextReleaseComplete.view(ies))
+    case SessionSetupResponse{}:
+      Ngap.reads(V.PDUSessionResourceSetupResponse.View, V.PDUSessionResourceSetupResponse.view(ies))
+    case SessionReleaseResponse{}:
+      Ngap.reads(V.PDUSessionResourceReleaseResponse.View, V.PDUSessionResourceReleaseResponse.view(ies))
+    case HandoverAck{}:
+      Ngap.reads(V.HandoverRequestAcknowledge.View, V.HandoverRequestAcknowledge.view(ies))
+    case HandoverFailure{}:
+      Ngap.reads(V.HandoverFailure.View, V.HandoverFailure.view(ies))
+    case HandoverNotify{}:
+      Ngap.reads(V.HandoverNotify.View, V.HandoverNotify.view(ies))
+    case HandoverCancel{}:
+      Ngap.reads(V.HandoverCancel.View, V.HandoverCancel.view(ies))
+    case RanStatus{}:
+      Ngap.reads(V.UplinkRANStatusTransfer.View, V.UplinkRANStatusTransfer.view(ies))
+
+def Ngap.numbered(kind: Nat, code: Nat, k: Nat, c: Nat) -> Bool:
+  Bool.and(Nat.is_eq(kind, k), Nat.is_eq(code, c))
+
+# The messages of the implemented procedures: those above, Path Switch Request
+# (0, 25), Handover Required (0, 12) and NG Setup Request (0, 21).
+def Ngap.implemented(+kind: Nat, +code: Nat) -> Bool:
+  Bool.or(Ngap.numbered(kind, code, 0n, 21n), Bool.or(Ngap.numbered(kind, code, 0n, 15n), Bool.or(Ngap.numbered(kind, code, 0n, 46n), Bool.or(Ngap.numbered(kind, code, 1n, 14n), Bool.or(Ngap.numbered(kind, code, 0n, 42n), Bool.or(Ngap.numbered(kind, code, 1n, 41n), Bool.or(Ngap.numbered(kind, code, 1n, 29n), Bool.or(Ngap.numbered(kind, code, 0n, 25n), Bool.or(Ngap.numbered(kind, code, 1n, 28n), Bool.or(Ngap.numbered(kind, code, 0n, 12n), Bool.or(Ngap.numbered(kind, code, 1n, 13n), Bool.or(Ngap.numbered(kind, code, 2n, 13n), Bool.or(Ngap.numbered(kind, code, 0n, 11n), Bool.or(Ngap.numbered(kind, code, 0n, 10n), Ngap.numbered(kind, code, 0n, 49n)))))))))))))))
+
+# One refusal and a log line: Error Indication, or a Path Switch Request
+# Failure that names no UE context.
+def Act.refuses(+assoc: U32, a: Act) -> Bool:
+  match a:
+    case ErrInd{to, cause}:
+      U32.is_eq(to, assoc)
+    case SwitchFail{to, stream, None{}, amf, ran_id, psis, cause}:
+      U32.is_eq(to, assoc)
+    case _:
+      False{}
+
+def Act.notes(a: Act) -> Bool:
+  match a:
+    case Note{level, text}:
+      True{}
+    case _:
+      False{}
+
+def Acts.refusal(+assoc: U32, acts: List<&2, Act>) -> Bool:
+  match acts:
+    case a <> b <> Nil{}:
+      Bool.and(Act.refuses(assoc, a), Act.notes(b))
+    case _:
+      False{}
 
 # No action is built from the UE context keyed k.
 def Acts.spare(+k: U32, acts: List<&2, Act>) -> Bool:
@@ -1039,6 +1179,47 @@ def Ngap.bad_pdu(assoc: U32) -> List<&2, Act>:
 def Ngap.bad_view(assoc: U32) -> List<&2, Act>:
   [ErrInd{assoc, Ngap.protocol(G.CauseProtocol.abstract_syntax_error_reject())}, Note{F.Warn{}, "NGAP: message rejected, abstract syntax error"}]
 
+# Errors in a message whose PDU and IE list read (TS 38.413 §10.3, §10.4). Its
+# view comes first: an abstract syntax error is answered as one whatever the
+# state. A request whose procedure has a message for its failure gets that
+# message when the request gives what it must hold (Route.setup, Ps.unread,
+# Ho.unread), Error Indication otherwise, as any other message does.
+def Ngap.abstract() -> G.Cause:
+  Ngap.protocol(G.CauseProtocol.abstract_syntax_error_reject())
+
+def Ngap.incompatible() -> G.Cause:
+  Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state())
+
+# The UE IDs of a message whose view did not read, where they do: no IE of it
+# repeated, as nothing would tell which was meant.
+def Ngap.bytes_of(r: Result<&2, &2, B.Err, B.Bytes()>) -> Maybe<&2, B.Bytes()>:
+  match r:
+    case Fail{e}:
+      None{}
+    case Done{bs}:
+      Some{bs}
+
+def Ngap.amf_id_in(m: Maybe<&2, B.Bytes()>) -> Maybe<&2, B.Bytes()>:
+  match m:
+    case None{}:
+      None{}
+    case Some{bs}:
+      Ngap.bytes_of(Fr.View.exact(G.AMF_UE_NGAP_ID(), G.AMF_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(bs)})))
+
+def Ngap.ran_id_in(m: Maybe<&2, B.Bytes()>) -> Maybe<&2, B.Bytes()>:
+  match m:
+    case None{}:
+      None{}
+    case Some{bs}:
+      Ngap.bytes_of(Fr.View.exact(G.RAN_UE_NGAP_ID(), G.RAN_UE_NGAP_ID.read(Ap.Cur{0n, Ap.unpack(bs)})))
+
+def Ngap.single(ies: List<&2, Fr.Ie>, once: Bool) -> List<&2, Fr.Ie>:
+  match once:
+    case True{}:
+      ies
+    case False{}:
+      []
+
 def Ngap.unhandled(assoc: U32) -> List<&2, Act>:
   [ErrInd{assoc, Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state())}, Note{F.Warn{}, "NGAP: message not handled"}]
 
@@ -1050,3 +1231,20 @@ def Ngap.no_key(assoc: U32) -> List<&2, Act>:
 
 def Ngap.unknown_ue(assoc: U32) -> List<&2, Act>:
   [ErrInd{assoc, Ngap.radio_cause(G.CauseRadioNetwork.unknown_local_UE_NGAP_ID())}, Note{F.Warn{}, "NGAP: UE-associated message for a UE this association does not own"}]
+
+# A message of view r from an association that has not completed NG Setup
+# (TS 38.413 §8.7.1.1), where none but NG Setup is expected.
+def Ngap.early(-A: Data, assoc: U32, r: Result<&2, &2, B.Err, A>) -> GOut():
+  match r:
+    case Fail{e}:
+      (S.Keep{}, Ngap.bad_view(assoc))
+    case Done{v}:
+      (S.Keep{}, Ngap.unhandled(assoc))
+
+# The procedure's outcome on the view of its message, once NG Setup is done.
+def Ngap.once_set_up(-A: Data, ready: Bool, assoc: U32, r: Result<&2, &2, B.Err, A>, go: Result<&2, &2, B.Err, A> -> GOut()) -> GOut():
+  match ready:
+    case True{}:
+      go(r)
+    case False{}:
+      Ngap.early(A, assoc, r)
