@@ -8,6 +8,7 @@ import ../state.bend as S
 import ../step.bend as K
 import ../smf/n4.bend as Up
 import ../amf/ngap.bend as N
+import ../nas/security.bend as Sec
 import ./lib/check.bend as C
 import ./lib/vec.bend as V
 import ./lib/amf.bend as A
@@ -251,6 +252,42 @@ def unreadable(+msgs: List<&2, V.Vec>, +st1: S.State) -> IO(Unit):
     +o : N.Step() = H.step(st1, H.on(2, A.setup_unreadable(H.ran_of(A.ue1(st1)), [2])))
     other_drop(msgs, "gNB 2 names B set up with a tunnel that does not read, during the handover: B's Session Deletion Request, B no longer the UE's, nothing to the UE yet", "then Handover Cancel: B's release to gNB 2, once, fresh", K.Kernel.state(o), o)
 
+# UE 1's handover context moved to downlink COUNT dl.
+def at_count_in(+st: S.State, +dl: Sec.Nas.Count, m: Maybe<&2, S.Ue>) -> S.State:
+  match m:
+    case Some{S.Ue{a, r, sm, sp, tm, rg, n, S.Handover{Sec.Ctx{k, d, u}, nh, so, lg, ow}, ld}}:
+      S.Tx.apply(S.Rephase{1, S.Handover{Sec.Ctx{k, dl, u}, nh, so, lg, ow}}, st)
+    case _:
+      st
+
+def at_count(+st: S.State, +dl: Sec.Nas.Count) -> S.State:
+  at_count_in(st, dl, A.ue1(st))
+
+def dl_count_in(m: Maybe<&2, Sec.Nas.Ctx>) -> U32:
+  match m:
+    case Some{Sec.Ctx{k, d, u}}:
+      Sec.Nas.Count.value(d)
+    case None{}:
+      0
+
+def dl_count(+st: S.State) -> U32:
+  dl_count_in(S.Ue.nas(A.ue1(st)))
+
+# A handover that ends at the end of the COUNT space (ticket 46): the drains
+# seal nothing at a COUNT without room and leave the UE registered, to be
+# released on its own next step (loop/decisions.md).
+def last_counts(+msgs: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +st_e : S.State = at_count(st_b, Sec.Count{65535, 254})
+    +o_e : N.Step() = H.step(st_e, H.on(2, H.hex(msgs, 63n)))
+    C.Check.report("Handover Cancel at downlink COUNT 0xFFFFFE: B's release sealed there, the last COUNT with room, the UE registered at 0xFFFFFF, fresh", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_e)), o_e), Bool.and(U32.is_eq(A.sqn(only(n2_releases(2, 2, K.Kernel.actions(o_e)))), 254), Bool.and(A.phase_is(K.Kernel.state(o_e), "registered"), Bool.and(U32.is_eq(dl_count(K.Kernel.state(o_e)), 16777215), A.fresh(st_e, 1, o_e))))))
+    +st_x : S.State = at_count(st_b, Sec.Count{65535, 255})
+    +o_x : N.Step() = H.step(st_x, H.on(2, H.hex(msgs, 63n)))
+    C.Check.report("Handover Cancel at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered, fresh", Bool.and(silent(o_x), Bool.and(A.phase_is(K.Kernel.state(o_x), "registered"), A.fresh(st_x, 1, o_x))))
+    +st_n : S.State = at_count(H.after(st_b, H.on(1, ours(H.hex(msgs, 75n)))), Sec.Count{65535, 255})
+    +o_n : N.Step() = H.step(st_n, H.on(1, ours(H.hex(msgs, 77n))))
+    C.Check.report("Handover Notify at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 1, fresh", Bool.and(silent(o_n), Bool.and(A.phase_is(K.Kernel.state(o_n), "registered"), A.fresh(st_n, 1, o_n))))
+
 def main() -> IO(Unit):
   do IO<Unit>:
     +msgs : List<&2, V.Vec> = V.Vec.items(V.Vec.field(Capture.data(), "messages"))
@@ -271,3 +308,4 @@ def main() -> IO(Unit):
     admitted(msgs, st_b)
     refusal(msgs, st)
     unreadable(msgs, st1)
+    last_counts(msgs, st_b)

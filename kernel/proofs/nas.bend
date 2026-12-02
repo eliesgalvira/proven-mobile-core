@@ -384,8 +384,8 @@ def L.nas_sec.count_monotonic(ctx, msg, u, last, e, s):
     case N.Ctx{keys, dl, ul}:
       Nas.ul_spec(keys, dl, ul, msg, u, last, e, s)
 
-# nas_sec.downlink_count_never_reused
-# -----------------------------------
+# nas_sec.count_24_bits
+# ---------------------
 
 def Nas.cmp_lt(r: Cmp, h: {Cmp.is_lt(r) == True{} : Bool}) -> {r == LT{} : Cmp}:
   match r:
@@ -461,5 +461,5 @@ def Nas.ul_valid(+ctx: N.Nas.Ctx, +msg: B.Bytes(), +u: N.Nas.Unprotected, +e: {N
     case N.Ctx{+keys, +dl, ul}:
       Nas.ul_sqn_valid(keys, dl, ul, msg, u, B.u8(List.drop(&2, U32, msg, 6n)), e)
 
-def L.nas_sec.downlink_count_never_reused(o, s, ctx, msg, u):
+def L.nas_sec.count_24_bits(o, s, ctx, msg, u):
   ({==}, ({==}, ({==}, (hr => (%Equal.sym(N.Nas.Count, N.Nas.Count.next(N.Count{o, s}), N.Nas.Count.step(o, s, U32.is_eq(s, 255)), {==}) : {N.Nas.Count.advanced(N.Count{o, s}, _) == True{} : Bool}; Nas.next_adv(o, s, U32.is_eq(s, 255), {==}, hr)), (h => Nas.next_is(o, s, True{}, h), (h => Nas.next_is(o, s, False{}, h), ({==}, ({==}, e => Nas.ul_valid(ctx, msg, u, e)))))))))

@@ -334,21 +334,17 @@ law nas_sec.count_monotonic:
 # TS 24.501 §4.4.3.1, TS 33.501 §6.4.3.1: a NAS COUNT is 24 bits, a 16-bit
 # overflow counter and an 8-bit sequence number, and its 32-bit input to
 # 128-NIA2 and 128-NEA2 is its zero extension (Nas.Count.value: 0x00 ||
-# overflow || sqn). A message is sealed only at a COUNT with room
-# (Nas.Count.room: inside the 24 bits and short of the last, 2^24 - 1;
-# nas_sec.downlink_fresh's run asks it of every message), and the COUNT
-# after one with room is advanced over it, the same overflow with a larger
-# sequence number or the next overflow, so it never wraps: together with
-# nas_sec.downlink_fresh, under one NAS security context no downlink COUNT is
-# used twice, across steps as well as within one, and none outside the 24
-# bits. The old successor took the last COUNT, overflow 65535 and sequence
-# number 255, to 0x01000000, outside them. The uplink estimate never takes a
-# COUNT outside them either. Under one K_AMF across contexts the same holds
-# only given that a new activation never reuses retired key material: each
-# context's keys come from a fresh 5G-AKA run (RAND, an advancing SQN), which
-# no law here can state without an assumption about entropy (TS 33.501
-# §6.1.3.2.0). The kernel definitions named are pinned by their unfoldings.
-law nas_sec.downlink_count_never_reused:
+# overflow || sqn). This law states that arithmetic, unfolding the kernel
+# definitions it names: a COUNT has room (Nas.Count.room) inside the 24 bits
+# and short of the last, 2^24 - 1, which has none; the COUNT after one with
+# room is advanced over it, the same overflow with a larger sequence number
+# or the next overflow, so it never wraps; the old successor took the last
+# COUNT to 0x01000000, outside the 24 bits; and the uplink estimate never
+# gives a COUNT outside them. That no downlink COUNT is used twice, across
+# steps as well as within one, is nas_sec.downlink_fresh's claim: it asks
+# every message to sit at a COUNT with room and the next message at the
+# COUNT after it, from where the context left off.
+law nas_sec.count_24_bits:
   for +o: U32
   for +s: U32
   for +ctx: N.Nas.Ctx
