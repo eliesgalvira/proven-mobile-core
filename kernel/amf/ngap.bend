@@ -652,23 +652,19 @@ def Fresh.Left(b: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>) -> Data:
     case Some{Sec.Ctx{kb, db, ub}}:
       {Tb.Table.present(Sec.Nas.Count, Fresh.run(msgs, kb, db)) == True{} : Bool}
 
-# A renewal takes new keys into use (Gmm.rekey): the context b held before
-# stays as it was, retired (r), the new keys ka are not b's, and the
-# messages run from 0 under them to da, with no uplink COUNT yet.
-def Fresh.renews(b: Maybe<&2, Sec.Nas.Ctx>, r: Maybe<&2, Sec.Nas.Ctx>, +ka: Sec.Nas.Keys, +da: Sec.Nas.Count, ua: Maybe<&2, Sec.Nas.Count>, +msgs: List<&2, B.Bytes()>) -> Bool:
-  match b r:
-    case Some{Sec.Ctx{+kb, +db, ub}} Some{Sec.Ctx{kr, dr, ur}}:
+# A renewal takes a new context a into use (Gmm.rekey): the context b held
+# before stays as it was, retired (r), a's keys are not b's, and the messages
+# run from 0 under them to a's downlink COUNT, with no uplink COUNT yet.
+def Fresh.renews(a: Maybe<&2, Sec.Nas.Ctx>, b: Maybe<&2, Sec.Nas.Ctx>, r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>) -> Bool:
+  match a b r:
+    case Some{Sec.Ctx{+ka, +da, ua}} Some{Sec.Ctx{+kb, +db, ub}} Some{Sec.Ctx{kr, dr, ur}}:
       Bool.and(Sec.Nas.Keys.same(kb, kr), Bool.and(Sec.Nas.Count.same(db, dr), Bool.and(Bool.not(Sec.Nas.Keys.same(kb, ka)), Bool.and(Bool.not(Tb.Table.present(Sec.Nas.Count, ua)), Fresh.at(Fresh.run(msgs, ka, Sec.Nas.Count.zero()), da)))))
-    case _ _:
+    case _ _ _:
       False{}
 
-# Fresh.holds, or the renewal's new keys with the context retired r.
-def Fresh.okay(+b: Maybe<&2, Sec.Nas.Ctx>, a: Maybe<&2, Sec.Nas.Ctx>, r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>) -> Bool:
-  match a:
-    case Some{Sec.Ctx{+ka, +da, ua}}:
-      Bool.or(Fresh.into(b, ka, da, msgs), Fresh.renews(b, r, ka, da, ua, msgs))
-    case None{}:
-      Fresh.gone(b, msgs)
+# Fresh.holds, or the renewal's new context with the context retired r.
+def Fresh.okay(+b: Maybe<&2, Sec.Nas.Ctx>, +a: Maybe<&2, Sec.Nas.Ctx>, r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>) -> Bool:
+  Bool.or(Fresh.holds(b, a, msgs), Fresh.renews(a, b, r, msgs))
 
 def Fresh.Law(+b: Maybe<&2, Sec.Nas.Ctx>, a: Maybe<&2, Sec.Nas.Ctx>, r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>) -> Type:
   match a:

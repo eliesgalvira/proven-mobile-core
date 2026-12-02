@@ -137,7 +137,7 @@ def Fq.wit_of(+b: Maybe<&2, Sec.Nas.Ctx>, +c: Maybe<&2, Sec.Nas.Ctx>, +msgs: Lis
       Fq.gone_wit(b, msgs, h)
 
 # A renewal's case retires a context.
-def Fq.renews_present(+b: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +ka: Sec.Nas.Keys, +da: Sec.Nas.Count, +ua: Maybe<&2, Sec.Nas.Count>, +msgs: List<&2, B.Bytes()>, +h: {N.Fresh.renews(b, r, ka, da, ua, msgs) == True{} : Bool}) -> {Tb.Table.present(Sec.Nas.Ctx, r) == True{} : Bool}:
+def Fq.renews_present(+b: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +ka: Sec.Nas.Keys, +da: Sec.Nas.Count, +ua: Maybe<&2, Sec.Nas.Count>, +msgs: List<&2, B.Bytes()>, +h: {N.Fresh.renews(Some{Sec.Ctx{ka, da, ua}}, b, r, msgs) == True{} : Bool}) -> {Tb.Table.present(Sec.Nas.Ctx, r) == True{} : Bool}:
   match b r:
     case Some{Sec.Ctx{kb, db, ub}} Some{c}:
       {==}
@@ -151,7 +151,7 @@ def Fq.renews_present(+b: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +k
 def Fq.Case(+b: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>) -> Data:
   Either<&2, &2, N.Fresh.Left(b, msgs), {Tb.Table.present(Sec.Nas.Ctx, r) == True{} : Bool}>
 
-def Fq.or_case(+b: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +ka: Sec.Nas.Keys, +da: Sec.Nas.Count, +ua: Maybe<&2, Sec.Nas.Count>, +msgs: List<&2, B.Bytes()>, +x: Bool, +ex: {N.Fresh.into(b, ka, da, msgs) == x : Bool}, +h: {Bool.or(x, N.Fresh.renews(b, r, ka, da, ua, msgs)) == True{} : Bool}) -> Fq.Case(b, r, msgs):
+def Fq.or_case(+b: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +ka: Sec.Nas.Keys, +da: Sec.Nas.Count, +ua: Maybe<&2, Sec.Nas.Count>, +msgs: List<&2, B.Bytes()>, +x: Bool, +ex: {N.Fresh.into(b, ka, da, msgs) == x : Bool}, +h: {Bool.or(x, N.Fresh.renews(Some{Sec.Ctx{ka, da, ua}}, b, r, msgs)) == True{} : Bool}) -> Fq.Case(b, r, msgs):
   match x:
     case True{}:
       Inl{Fq.into_wit(b, ka, da, msgs, ex)}
@@ -165,7 +165,7 @@ def Fq.okay_case(+b: Maybe<&2, Sec.Nas.Ctx>, +c: Maybe<&2, Sec.Nas.Ctx>, +r: May
     case Some{Sec.Ctx{+ka, +da, +ua}}:
       Fq.or_case(b, r, ka, da, ua, msgs, N.Fresh.into(b, ka, da, msgs), {==}, h)
     case None{}:
-      Inl{Fq.gone_wit(b, msgs, h)}
+      Inl{Fq.gone_wit(b, msgs, PF.Fs.or_got(N.Fresh.gone(b, msgs), h))}
 
 # What the law asks of a context a row holds.
 def Fq.law_okay(+b: Maybe<&2, Sec.Nas.Ctx>, +a: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +h: {N.Fresh.okay(b, a, r, msgs) == True{} : Bool}) -> N.Fresh.Law(b, a, r, msgs):
@@ -173,7 +173,7 @@ def Fq.law_okay(+b: Maybe<&2, Sec.Nas.Ctx>, +a: Maybe<&2, Sec.Nas.Ctx>, +r: Mayb
     case Some{+c}:
       h
     case None{}:
-      Fq.gone_wit(b, msgs, h)
+      Fq.gone_wit(b, msgs, PF.Fs.or_got(N.Fresh.gone(b, msgs), h))
 
 def Fq.law_holds(+b: Maybe<&2, Sec.Nas.Ctx>, +a: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +h: {N.Fresh.holds(b, a, msgs) == True{} : Bool}) -> N.Fresh.Law(b, a, r, msgs):
   Fq.law_okay(b, a, r, msgs, PF.Fs.okay_of(b, a, r, msgs, h))

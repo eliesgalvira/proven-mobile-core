@@ -37,11 +37,7 @@ def Fs.wrote(+st: S.State, +key: U32, +q: S.Phase, +acts: List<&2, N.Act>) -> Bo
   N.Fresh.okay(Fs.ctx(st, key), S.Phase.nas(q), S.Phase.retired(q), N.Acts.nas(key, acts))
 
 def Fs.okay_of(+b: Maybe<&2, Sec.Nas.Ctx>, +a: Maybe<&2, Sec.Nas.Ctx>, +r: Maybe<&2, Sec.Nas.Ctx>, +msgs: List<&2, B.Bytes()>, +h: {N.Fresh.holds(b, a, msgs) == True{} : Bool}) -> {N.Fresh.okay(b, a, r, msgs) == True{} : Bool}:
-  match a:
-    case Some{Sec.Ctx{+ka, +da, +ua}}:
-      P.Bool.or_l(N.Fresh.into(b, ka, da, msgs), N.Fresh.renews(b, r, ka, da, ua, msgs), h)
-    case None{}:
-      h
+  P.Bool.or_l(N.Fresh.holds(b, a, msgs), N.Fresh.renews(a, b, r, msgs), h)
 
 def Fs.wrote_of(+st: S.State, +key: U32, +q: S.Phase, +acts: List<&2, N.Act>, +h: {Fs.write(st, key, S.Phase.nas(q), acts) == True{} : Bool}) -> {Fs.wrote(st, key, q, acts) == True{} : Bool}:
   Fs.okay_of(Fs.ctx(st, key), S.Phase.nas(q), S.Phase.retired(q), N.Acts.nas(key, acts), h)
@@ -1322,10 +1318,10 @@ def Fs.told_any(+b: Maybe<&2, Sec.Nas.Ctx>, +c: Sec.Nas.Ctx, +prot: Sec.Nas.Prot
 
 # A renewal's Security Mode Command under new keys ka, at COUNT 0, the
 # context the key held kept as the retired one.
-def Fs.renew_holds(+b: Maybe<&2, Sec.Nas.Ctx>, +kr: Sec.Nas.Keys, +dr: Sec.Nas.Count, +ur: Maybe<&2, Sec.Nas.Count>, +ka: Sec.Nas.Keys, +plain: B.Bytes(), +ev: {Fs.view(b) == Some{(kr, dr)} : Maybe<&2, Fs.KD()>}, +hn: {Sec.Nas.Keys.same(kr, ka) == False{} : Bool}) -> {N.Fresh.renews(b, Some{Sec.Ctx{kr, dr, ur}}, ka, Sec.Nas.Count.next(Sec.Nas.Count.zero()), None{}, [Sec.Nas.Protected.msg(Sec.Nas.protect(Sec.Ctx{ka, Sec.Nas.Count.zero(), None{}}, Sec.IntegrityNew{}, plain))]) == True{} : Bool}:
+def Fs.renew_holds(+b: Maybe<&2, Sec.Nas.Ctx>, +kr: Sec.Nas.Keys, +dr: Sec.Nas.Count, +ur: Maybe<&2, Sec.Nas.Count>, +ka: Sec.Nas.Keys, +plain: B.Bytes(), +ev: {Fs.view(b) == Some{(kr, dr)} : Maybe<&2, Fs.KD()>}, +hn: {Sec.Nas.Keys.same(kr, ka) == False{} : Bool}) -> {N.Fresh.renews(Some{Sec.Ctx{ka, Sec.Nas.Count.next(Sec.Nas.Count.zero()), None{}}}, b, Some{Sec.Ctx{kr, dr, ur}}, [Sec.Nas.Protected.msg(Sec.Nas.protect(Sec.Ctx{ka, Sec.Nas.Count.zero(), None{}}, Sec.IntegrityNew{}, plain))]) == True{} : Bool}:
   match b:
     case None{}:
-      Empty.absurd({N.Fresh.renews(None{}, Some{Sec.Ctx{kr, dr, ur}}, ka, Sec.Nas.Count.next(Sec.Nas.Count.zero()), None{}, [Sec.Nas.Protected.msg(Sec.Nas.protect(Sec.Ctx{ka, Sec.Nas.Count.zero(), None{}}, Sec.IntegrityNew{}, plain))]) == True{} : Bool}, P.Refute.none_some(Fs.KD(), (kr, dr), ev))
+      Empty.absurd({N.Fresh.renews(Some{Sec.Ctx{ka, Sec.Nas.Count.next(Sec.Nas.Count.zero()), None{}}}, None{}, Some{Sec.Ctx{kr, dr, ur}}, [Sec.Nas.Protected.msg(Sec.Nas.protect(Sec.Ctx{ka, Sec.Nas.Count.zero(), None{}}, Sec.IntegrityNew{}, plain))]) == True{} : Bool}, P.Refute.none_some(Fs.KD(), (kr, dr), ev))
     case Some{Sec.Ctx{+kb, +db, ub}}:
       +ms : List<&2, B.Bytes()> = [Sec.Nas.Protected.msg(Sec.Nas.protect(Sec.Ctx{ka, Sec.Nas.Count.zero(), None{}}, Sec.IntegrityNew{}, plain))]
       +n0 = Sec.Nas.Count.next(Sec.Nas.Count.zero())

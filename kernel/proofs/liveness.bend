@@ -3530,7 +3530,7 @@ def Lw.rekey_told(+st: S.State, +key: U32, +ue: S.Ue, +kr: Sec.Nas.Keys, +dr: Se
   +n0 = Sec.Nas.Count.next(Sec.Nas.Count.zero())
   +b = PF.Fs.ctx(st, key)
   +old : Sec.Nas.Ctx = Sec.Ctx{kr, dr, ur}
-  +hw = P.Bool.or_r(N.Fresh.into(b, ka, n0, [m]), N.Fresh.renews(b, Some{old}, ka, n0, None{}, [m]), PF.Fs.renew_holds(b, kr, dr, ur, ka, smc, ev, hn))
+  +hw = P.Bool.or_r(N.Fresh.into(b, ka, n0, [m]), N.Fresh.renews(Some{Sec.Ctx{ka, n0, None{}}}, b, Some{old}, [m]), PF.Fs.renew_holds(b, kr, dr, ur, ka, smc, ev, hn))
   Lw.renew_put(st, key, ue, ue, Sec.Nas.Protected.ctx(p), nh, S.Rekey{old, []}, smc, m, p0, eg, ep, hp, ec, ek, ehome, PF.Fs.protected_any(new, Sec.IntegrityNew{}, smc), hw)
 
 def Lw.rekey_if(+st: S.State, +key: U32, +ue: S.Ue, +kr: Sec.Nas.Keys, +dr: Sec.Nas.Count, +ur: Maybe<&2, Sec.Nas.Count>, +nh: S.Nh, +ea: Sec.Nas.Ea, +ia: Sec.Nas.Ia, +ka: Sec.Nas.Keys, +p0: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ep: {S.Ue.phase(ue) == p0 : S.Phase}, +hp: {Tb.Table.present(S.Nh, S.Phase.nh(p0)) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ek: {Lv.held(st, key) == True{} : Bool}, +ehome: {Lv.home(st, ue) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == Some{(kr, dr)} : Maybe<&2, PF.Fs.KD()>}, +same: Bool, +es: {Sec.Nas.Keys.same(kr, ka) == same : Bool}) -> {Lv.okf(st, Gmm.Gmm.rekey_if(st, key, ue, Sec.Ctx{kr, dr, ur}, nh, ea, ia, Sec.Ctx{ka, Sec.Nas.Count.zero(), None{}}, same)) == True{} : Bool}:
