@@ -690,13 +690,14 @@ def Hp.fired_ends(+st: S.State, +k: U32, +t: U32, +m: Maybe<&2, S.Ue>, +em: {Tb.
 # none, the first pair the actions send key's KgNB for (PL.Lv.firsts); a
 # NAS context the messages msgs leave, sealed in turn from what b held
 # (N.Fresh.okay); the release of psi owed, or the NAS context b, keys and
-# downlink COUNT, unless no handover is pending.
+# downlink COUNT, unless no handover is pending; each release owed listed once.
 type Rw is Data:
   Idle{}
   From{m: Maybe<&2, S.Ue>, key: U32, acts: List<&2, N.Act>}
   Fresh{b: Maybe<&2, Sec.Nas.Ctx>, msgs: List<&2, B.Bytes()>}
   Owes{psi: U32}
   Holds{b: Maybe<&2, Sec.Nas.Ctx>}
+  Once{}
 
 def Hs.holds(+r: Rw, +p: S.Phase) -> Bool:
   match r:
@@ -710,6 +711,8 @@ def Hs.holds(+r: Rw, +p: S.Phase) -> Bool:
       Bool.or(S.Phase.owes(p, psi), S.Phase.idle(p))
     case Holds{+b}:
       Bool.or(S.Phase.idle(p), N.Fresh.holds(b, S.Phase.nas(p), []))
+    case Once{}:
+      S.Phase.owed_once(p)
 
 def Hs.rows(+t: U32, +r: Rw, ues: Tb.Table(S.Ue)) -> Bool:
   match ues:
@@ -842,7 +845,7 @@ def Hs.keeps_rephase(+t: U32, +key: U32, +p: S.Phase, +ues: Tb.Table(S.Ue), +x: 
       Hs.rephase_other(t, Idle{}, key, p, ues, P.Bool.not_true(U32.is_eq(key, t), h), e)
 
 # A release owed changes no phase's pending handover, pair or NAS context,
-# and keeps every release owed before.
+# keeps every release owed before and lists none twice.
 def Hs.owe_phase(+r: Rw, +p: S.Phase, +psi: U32, +h: {Hs.holds(r, p) == True{} : Bool}) -> {Hs.holds(r, S.Phase.owe(p, psi)) == True{} : Bool}:
   match r:
     case Idle{}:
@@ -857,6 +860,8 @@ def Hs.owe_phase(+r: Rw, +p: S.Phase, +psi: U32, +h: {Hs.holds(r, p) == True{} :
       P.Bool.or_mono_l(S.Phase.owes(p, x), S.Phase.owes(S.Phase.owe(p, psi), x), S.Phase.idle(S.Phase.owe(p, psi)), h2, e => POw.Ow.phase_keep(p, x, psi, e))
     case Holds{+b}:
       (%Equal.sym(Bool, Bool.or(S.Phase.idle(S.Phase.owe(p, psi)), N.Fresh.holds(b, S.Phase.nas(S.Phase.owe(p, psi)), [])), Bool.or(S.Phase.idle(p), N.Fresh.holds(b, S.Phase.nas(p), [])), PT.Owe.blind(+q => Bool.or(S.Phase.idle(q), N.Fresh.holds(b, S.Phase.nas(q), [])), psi, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)) : {_ == True{} : Bool}; h)
+    case Once{}:
+      POw.Ow.phase_once(p, psi, h)
 
 def Hs.owe_ue(+r: Rw, +u: S.Ue, +psi: U32, +h: {Hs.holds(r, S.Ue.phase(u)) == True{} : Bool}) -> {Hs.holds(r, S.Ue.phase(S.Ue.with_phase(u, S.Phase.owe(S.Ue.phase(u), psi)))) == True{} : Bool}:
   match u:

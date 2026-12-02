@@ -2617,7 +2617,12 @@ law amf.handover.notify_releases:
 #   PDU Session Resource Release Command where the gNB holds the session's
 #   resources, in DL NAS Transport where it holds none; at a COUNT with no
 #   room (N.Nas.Count.room) none is sealed;
-# - a session is owed once, however often it is added;
+# - a session is owed once, however often it is added, and released once:
+#   the step that ends the handover seals one release per identity listed,
+#   the list owed or, at Handover Notify, St.Owed.add_all over it, which
+#   lists none twice where the list owed did (amf.handover.owed_once), and
+#   leaves the context Registered, owing nothing; a law speaks of one step,
+#   so "never later" is stated by what that step leaves;
 # - the kernel definitions these conjuncts name do what they say, unfolded,
 #   so that changing one changes the law: St.Owed.has, St.Owed.add,
 #   St.Owed.add_all, Gs.Gsm.holds, Ho.Ho.paid, Ho.Ho.back, Ho.Ho.lost and the
@@ -2691,6 +2696,7 @@ law smf.handover.release_obligation:
   & {St.Owed.has(q, psi <> more) == Bool.or(U32.is_eq(psi, q), St.Owed.has(q, more)) : Bool}
   & {St.Owed.add_all([], more) == more : List<&2, U32>}
   & {St.Owed.add_all(q <> xs, more) == St.Owed.add_all(xs, St.Owed.add(q, more)) : List<&2, U32>}
+  & ({St.Owed.distinct(more) == True{} : Bool} -> {St.Owed.distinct(St.Owed.add_all(xs, more)) == True{} : Bool})
   & {Gs.Gsm.holds(q, None{}) == True{} : Bool}
   & {Gs.Gsm.holds(q, Some{more}) == St.Owed.has(q, more) : Bool}
   & {Gs.Gsm.Told.ctx((ctx, before)) == ctx : N.Nas.Ctx}
@@ -2714,6 +2720,20 @@ law amf.handover.quiet:
   for +eu: {St.Ues.unique(St.State.ues(st)) == True{} : Bool}
   for +ep: {Tb.Table.present(U32, St.Ue.pending(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy)))))) == True{} : Bool}
   {Ng.Acts.nas(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy))) == [] : List<&2, B.Bytes()>}
+
+# The step that ends an N2 handover sends one release per identity its
+# context lists (smf.handover.release_obligation), so each is listed once:
+# Handover Required starts the list empty, Handover Request Acknowledge
+# keeps it and St.Owed.add adds none twice. Where keys name one row each
+# (amf.indexes.unique), every step keeps the context under k so.
+law amf.handover.owed_once:
+  for +st: St.State
+  for +ev: F.Evt
+  for +entropy: B.Bytes()
+  for +k: U32
+  for +eu: {St.Ues.unique(St.State.ues(st)) == True{} : Bool}
+  for +eo: {St.Ue.owed_once(Tb.Table.get(St.Ue, k, St.State.ues(st))) == True{} : Bool}
+  {St.Ue.owed_once(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))))) == True{} : Bool}
 
 # TS 38.413 §8.3.3: the side an N2 handover released, the source after
 # Handover Notify or the target after a cancel or the guard firing, answers

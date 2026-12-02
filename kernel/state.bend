@@ -421,6 +421,14 @@ def Owed.add_all(more: List<&2, U32>, +owed: List<&2, U32>) -> List<&2, U32>:
     case +p <> rest:
       Owed.add_all(rest, Owed.add(p, owed))
 
+# No identity listed twice.
+def Owed.distinct(owed: List<&2, U32>) -> Bool:
+  match owed:
+    case Nil{}:
+      True{}
+    case p <> +more:
+      Bool.and(Bool.not(Owed.has(p, more)), Owed.distinct(more))
+
 def Phase.owe(p: Phase, +psi: U32) -> Phase:
   match p:
     case Handover{ctx, nh, source, leg, +owed}:
@@ -439,6 +447,14 @@ def Phase.owes(p: Phase, +psi: U32) -> Bool:
       Owed.has(psi, owed)
     case _:
       False{}
+
+# A phase in N2 handover lists each release it owes once.
+def Phase.owed_once(p: Phase) -> Bool:
+  match p:
+    case Handover{ctx, nh, source, leg, owed}:
+      Owed.distinct(owed)
+    case _:
+      True{}
 
 # The target of the N2 handover pending, if any.
 def Phase.pending(p: Phase) -> Maybe<&2, U32>:
@@ -645,6 +661,13 @@ def Ue.owes(m: Maybe<&2, Ue>, +psi: U32) -> Bool:
       False{}
     case Some{u}:
       Phase.owes(Ue.phase(u), psi)
+
+def Ue.owed_once(m: Maybe<&2, Ue>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{u}:
+      Phase.owed_once(Ue.phase(u))
 
 def Ue.mode_k_amf(m: Maybe<&2, Ue>) -> Maybe<&2, B.Bytes()>:
   match m:

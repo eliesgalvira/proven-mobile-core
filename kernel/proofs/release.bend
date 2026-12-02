@@ -187,8 +187,8 @@ def Rb.reset_block(+st: S.State, +t: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, 
 # Every row under k holds r (PH.Hs.rows): where keys name one row each, the
 # row under k holds it before the step, and every phase a step writes under k
 # holds it by what PL.Lv.ob says of it (Rb.at_of). So the releases owed
-# (PH.Owes) and the NAS context held (PH.Holds) are kept while a handover is
-# pending under k.
+# (PH.Owes), the NAS context held (PH.Holds) and each release listed once
+# (PH.Once) are kept while a handover is pending under k.
 
 def Rb.phase_has(p: S.Phase, +psi: U32) -> {S.Phase.owes(p, psi) == S.Owed.has(psi, PL.Lv.owed_p(p)) : Bool}:
   match p:
@@ -239,18 +239,49 @@ def Rb.all_has(+p: S.Phase, +psi: U32, xs: List<&2, U32>, +hh: {S.Owed.has(psi, 
 
 def Rb.owes(+st0: S.State, +k: U32, +psi: U32, +ep: {S.Ue.owes(Tb.Table.get(S.Ue, k, S.State.ues(st0)), psi) == True{} : Bool}, +p: S.Phase, +h: {PL.Lv.ob(st0, k, p) == True{} : Bool}) -> {PH.Hs.holds(PH.Owes{psi}, p) == True{} : Bool}:
   +m = Tb.Table.get(S.Ue, k, S.State.ues(st0))
-  +kept = N.Fresh.holds(PF.Fs.ctx(st0, k), S.Phase.nas(p), [])
+  +kept = Bool.and(N.Fresh.holds(PF.Fs.ctx(st0, k), S.Phase.nas(p), []), PL.Lv.once(st0, k, p))
   hh : {S.Owed.has(psi, PL.Lv.owed_m(m)) == True{} : Bool} = Equal.trans(Bool, S.Owed.has(psi, PL.Lv.owed_m(m)), S.Ue.owes(m, psi), True{}, Equal.sym(Bool, S.Ue.owes(m, psi), S.Owed.has(psi, PL.Lv.owed_m(m)), Rb.owes_has(m, psi)), ep)
   P.Bool.or_swap(S.Phase.idle(p), S.Phase.owes(p, psi), P.Bool.or_mono(S.Phase.idle(p), Bool.and(PL.Lv.owes_all(p, PL.Lv.owed_m(m)), kept), S.Phase.owes(p, psi), h, e => Rb.all_has(p, psi, PL.Lv.owed_m(m), hh, P.Bool.and_true_l(PL.Lv.owes_all(p, PL.Lv.owed_m(m)), kept, e))))
 
+# A phase written in N2 handover lists each release once where the row
+# under k did before the step.
+def Rb.once(+st0: S.State, +k: U32, +wo: {S.Ue.owed_once(Tb.Table.get(S.Ue, k, S.State.ues(st0))) == True{} : Bool}, +p: S.Phase, +h: {PL.Lv.ob(st0, k, p) == True{} : Bool}) -> {S.Phase.owed_once(p) == True{} : Bool}:
+  match p:
+    case S.Handover{+c, +n, +so, +l, +o}:
+      +m = Tb.Table.get(S.Ue, k, S.State.ues(st0))
+      +q : S.Phase = S.Handover{c, n, so, l, o}
+      +kept = N.Fresh.holds(PF.Fs.ctx(st0, k), Some{c}, [])
+      +ho = P.Bool.and_true_r(kept, PL.Lv.once(st0, k, q), P.Bool.and_true_r(PL.Lv.owes_all(q, PL.Lv.owed_m(m)), Bool.and(kept, PL.Lv.once(st0, k, q)), h))
+      P.Bool.or_true_l(S.Owed.distinct(o), Bool.not(S.Ue.owed_once(m)), (%Equal.sym(Bool, S.Ue.owed_once(m), True{}, wo) : {Bool.not(_) == False{} : Bool}; {==}), ho)
+    case S.Created{}:
+      {==}
+    case S.Identifying{guard}:
+      {==}
+    case S.Authenticating{guard, av, resynced, supi}:
+      {==}
+    case S.SecurityMode{guard, ctx, k_amf}:
+      {==}
+    case S.ContextSetup{guard, ctx, nh, response, complete}:
+      {==}
+    case S.Registered{ctx, nh, released}:
+      {==}
+    case S.Switching{guard, ctx, nh, released}:
+      {==}
+    case S.Renewing{guard, ctx, nh, step}:
+      {==}
+    case S.Releasing{guard}:
+      {==}
+
 # What the row property needs of st0 under k: the releases psi owed there,
-# or the NAS context b held there.
+# the NAS context b held there, or each release owed there listed once.
 def Rb.Ok(+st0: S.State, +k: U32, r: PH.Rw) -> Data:
   match r:
     case PH.Owes{psi}:
       {S.Ue.owes(Tb.Table.get(S.Ue, k, S.State.ues(st0)), psi) == True{} : Bool}
     case PH.Holds{b}:
       {b == PF.Fs.ctx(st0, k) : Maybe<&2, Sec.Nas.Ctx>}
+    case PH.Once{}:
+      {S.Ue.owed_once(Tb.Table.get(S.Ue, k, S.State.ues(st0))) == True{} : Bool}
     case _:
       Empty
 
@@ -260,7 +291,10 @@ def Rb.at_of(+st0: S.State, +k: U32, r: PH.Rw, +wo: Rb.Ok(st0, k, r), +p: S.Phas
       Rb.owes(st0, k, psi, wo, p, h)
     case PH.Holds{+b}:
       +kept = N.Fresh.holds(PF.Fs.ctx(st0, k), S.Phase.nas(p), [])
-      (%Equal.sym(Maybe<&2, Sec.Nas.Ctx>, b, PF.Fs.ctx(st0, k), wo) : {Bool.or(S.Phase.idle(p), N.Fresh.holds(_, S.Phase.nas(p), [])) == True{} : Bool}; P.Bool.or_mono(S.Phase.idle(p), Bool.and(PL.Lv.owes_all(p, PL.Lv.owed_m(Tb.Table.get(S.Ue, k, S.State.ues(st0)))), kept), kept, h, e => P.Bool.and_true_r(PL.Lv.owes_all(p, PL.Lv.owed_m(Tb.Table.get(S.Ue, k, S.State.ues(st0)))), kept, e)))
+      +both = Bool.and(kept, PL.Lv.once(st0, k, p))
+      (%Equal.sym(Maybe<&2, Sec.Nas.Ctx>, b, PF.Fs.ctx(st0, k), wo) : {Bool.or(S.Phase.idle(p), N.Fresh.holds(_, S.Phase.nas(p), [])) == True{} : Bool}; P.Bool.or_mono(S.Phase.idle(p), Bool.and(PL.Lv.owes_all(p, PL.Lv.owed_m(Tb.Table.get(S.Ue, k, S.State.ues(st0)))), both), kept, h, e => P.Bool.and_true_l(kept, PL.Lv.once(st0, k, p), P.Bool.and_true_r(PL.Lv.owes_all(p, PL.Lv.owed_m(Tb.Table.get(S.Ue, k, S.State.ues(st0)))), both, e))))
+    case PH.Once{}:
+      Rb.once(st0, k, wo, p, h)
     case PH.Idle{}:
       Empty.absurd({PH.Hs.holds(PH.Idle{}, p) == True{} : Bool}, wo)
     case PH.From{m, key, acts}:
@@ -441,7 +475,9 @@ def L.smf.handover.release_obligation(st, ev, entropy, k, u, ctx, nh, source, le
    e => POw.Ow.add_keep(psi, q, more, e),
    e => POw.Ow.add_held(q, more, e),
    e => POw.Ow.add_fresh(q, more, e),
-   {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==})
+   {==}, {==}, {==}, {==},
+   e => POw.Ow.distinct_add_all(xs, more, e),
+   {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==})
 
 # amf.handover.quiet
 # ------------------
@@ -592,3 +628,26 @@ def L.amf.handover.quiet(st, ev, entropy, k, eu, ep):
   +m = Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o)))
   +b = PF.Fs.ctx(st, k)
   Rb.quiet_ue(m, b, N.Acts.nas(k, K.Kernel.actions(o)), ep, Rb.walk(st, ev, entropy, k, PH.Holds{b}, {==}, eu, Rb.holds_self(Tb.Table.get(S.Ue, k, S.State.ues(st)))), PDl.Fq.step(st, ev, entropy, k, eu))
+
+# amf.handover.owed_once
+# ----------------------
+# Every phase in N2 handover is written listing each release once where the
+# row under k did before the step (PL.Lv.once), and a release owed adds none
+# twice (POw.Ow.phase_once).
+
+def Rb.once_row(m: Maybe<&2, S.Ue>, +e: {S.Ue.owed_once(m) == True{} : Bool}) -> {Rb.Row(PH.Once{}, m) == True{} : Bool}:
+  match m:
+    case None{}:
+      {==}
+    case Some{u}:
+      e
+
+def Rb.once_read(m: Maybe<&2, S.Ue>, +e: {Rb.Row(PH.Once{}, m) == True{} : Bool}) -> {S.Ue.owed_once(m) == True{} : Bool}:
+  match m:
+    case None{}:
+      {==}
+    case Some{u}:
+      e
+
+def L.amf.handover.owed_once(st, ev, entropy, k, eu, eo):
+  Rb.once_read(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy)))), Rb.walk(st, ev, entropy, k, PH.Once{}, eo, eu, Rb.once_row(Tb.Table.get(S.Ue, k, S.State.ues(st)), eo)))

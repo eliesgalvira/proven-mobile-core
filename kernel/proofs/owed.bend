@@ -60,6 +60,65 @@ def Ow.add_held(+q: U32, +more: List<&2, U32>, +h: {S.Owed.has(q, more) == True{
 def Ow.add_fresh(+q: U32, +more: List<&2, U32>, +h: {S.Owed.has(q, more) == False{} : Bool}) -> {S.Owed.add(q, more) == List.append(&2, U32, more, [q]) : List<&2, U32>}:
   (%Equal.sym(Bool, S.Owed.has(q, more), False{}, h) : {S.Owed.add_if(q, more, _) == List.append(&2, U32, more, [q]) : List<&2, U32>}; {==})
 
+# A list with no identity twice keeps none twice as identities are added.
+def Ow.has_end_not(+x: U32, xs: List<&2, U32>, +q: U32, +h: {S.Owed.has(x, xs) == False{} : Bool}, +e: {U32.is_eq(q, x) == False{} : Bool}) -> {S.Owed.has(x, List.append(&2, U32, xs, [q])) == False{} : Bool}:
+  match xs:
+    case Nil{}:
+      P.Bool.or_false(U32.is_eq(q, x), False{}, e, {==})
+    case +y <> +more:
+      P.Bool.or_false(U32.is_eq(y, x), S.Owed.has(x, List.append(&2, U32, more, [q])), P.Bool.or_false_l(U32.is_eq(y, x), S.Owed.has(x, more), h), Ow.has_end_not(x, more, q, P.Bool.or_false_r(U32.is_eq(y, x), S.Owed.has(x, more), h), e))
+
+def Ow.distinct_end(xs: List<&2, U32>, +q: U32, +h: {S.Owed.distinct(xs) == True{} : Bool}, +hq: {S.Owed.has(q, xs) == False{} : Bool}) -> {S.Owed.distinct(List.append(&2, U32, xs, [q])) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      {==}
+    case +y <> +more:
+      +ny = P.Bool.not_true(S.Owed.has(y, more), P.Bool.and_true_l(Bool.not(S.Owed.has(y, more)), S.Owed.distinct(more), h))
+      +eq = Equal.trans(Bool, U32.is_eq(q, y), U32.is_eq(y, q), False{}, P.U32.sym(q, y), P.Bool.or_false_l(U32.is_eq(y, q), S.Owed.has(q, more), hq))
+      P.Bool.and_intro(Bool.not(S.Owed.has(y, List.append(&2, U32, more, [q]))), S.Owed.distinct(List.append(&2, U32, more, [q])), P.Bool.not_false(S.Owed.has(y, List.append(&2, U32, more, [q])), Ow.has_end_not(y, more, q, ny, eq)), Ow.distinct_end(more, q, P.Bool.and_true_r(Bool.not(S.Owed.has(y, more)), S.Owed.distinct(more), h), P.Bool.or_false_r(U32.is_eq(y, q), S.Owed.has(q, more), hq)))
+
+def Ow.distinct_add_if(+q: U32, +more: List<&2, U32>, +b: Bool, +eb: {S.Owed.has(q, more) == b : Bool}, +h: {S.Owed.distinct(more) == True{} : Bool}) -> {S.Owed.distinct(S.Owed.add_if(q, more, b)) == True{} : Bool}:
+  match b:
+    case True{}:
+      h
+    case False{}:
+      Ow.distinct_end(more, q, h, eb)
+
+def Ow.distinct_add(+q: U32, +more: List<&2, U32>, +h: {S.Owed.distinct(more) == True{} : Bool}) -> {S.Owed.distinct(S.Owed.add(q, more)) == True{} : Bool}:
+  Ow.distinct_add_if(q, more, S.Owed.has(q, more), {==}, h)
+
+def Ow.distinct_add_all(xs: List<&2, U32>, +more: List<&2, U32>, +h: {S.Owed.distinct(more) == True{} : Bool}) -> {S.Owed.distinct(S.Owed.add_all(xs, more)) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      h
+    case +x <> +rest:
+      Ow.distinct_add_all(rest, S.Owed.add(x, more), Ow.distinct_add(x, more, h))
+
+def Ow.phase_once(+p: S.Phase, +q: U32, +h: {S.Phase.owed_once(p) == True{} : Bool}) -> {S.Phase.owed_once(S.Phase.owe(p, q)) == True{} : Bool}:
+  match p:
+    case S.Handover{ctx, nh, source, leg, +owed}:
+      Ow.distinct_add(q, owed, h)
+    case S.Created{}:
+      h
+    case S.Identifying{guard}:
+      h
+    case S.Authenticating{guard, av, resynced, supi}:
+      h
+    case S.SecurityMode{guard, ctx, k_amf}:
+      h
+    case S.ContextSetup{guard, ctx, nh, response, complete}:
+      h
+    case S.Registered{ctx, nh, released}:
+      h
+    case S.Switching{guard, ctx, nh, released}:
+      h
+    case S.Renewing{guard, ctx, nh, S.Rekey{o, owed}}:
+      {==}
+    case S.Renewing{guard, ctx, nh, S.Challenge{av, rs}}:
+      h
+    case S.Releasing{guard}:
+      h
+
 # A phase owing q, or in N2 handover, after another release owed.
 def Ow.phase_keep(+p: S.Phase, +psi: U32, +q: U32, +h: {S.Phase.owes(p, psi) == True{} : Bool}) -> {S.Phase.owes(S.Phase.owe(p, q), psi) == True{} : Bool}:
   match p:
