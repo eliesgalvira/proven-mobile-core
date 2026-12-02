@@ -253,7 +253,8 @@ def Side.unanswered(m: Maybe<&2, Side>, +a: U32) -> Bool:
 # target's Handover Notify; it holds the {NH, NCC} sent to the target, and the
 # PDU session identities it is owed the release of: those of the sessions
 # dropped after their Accept while the handover is pending, released once its
-# route is fixed (Phase.owe). A registered UE keeps the side its last N2
+# route is fixed (Phase.owe); where its target is gone (Leg), it stays in the
+# phase until they are. A registered UE keeps the side its last N2
 # handover released until it leaves Registered or that side's association is
 # re-initialised. Created is a context the InitialUEMessage has just made,
 # before its first procedure places it; no stored context is in it

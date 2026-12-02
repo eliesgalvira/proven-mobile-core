@@ -337,8 +337,8 @@ def Ho.status_phase(+key: U32, container: G.RANStatusTransfer_TransparentContain
 # The guard fired: the handover ends and the UE stays with its owner, which
 # gets the releases the UE is owed after the messages below. Before
 # the target answered, the source gets Handover Preparation Failure and the
-# target is released by AMF-UE-NGAP-ID; after it, the target is released; a
-# target gone was told of already, and the source too (Ho.lost).
+# target is released by AMF-UE-NGAP-ID; after it, the target is released; once the
+# target is gone, the releases are all that is left (Ho.stranded).
 def Ho.expiry(+key: U32, +ue: S.Ue, leg: S.Leg) -> List<&2, N.Act>:
   match leg:
     case S.Asked{t}:
@@ -363,9 +363,9 @@ def Ho.expired(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +leg: S.Leg, ow
 # NG Setup re-initialises an association's UE contexts as its going down
 # does (TS 38.413 §8.7.1.1). A handover pending to it (Ho.aimed) ends, the UE
 # staying with its owner, which gets Handover Preparation Failure if the
-# target never answered, then the releases the UE is owed; the target of a
-# handover its own UE had pending is released; a side a handover released on
-# it can answer no more, so the UE keeps it no longer (Ho.down_side).
+# target never answered; the target of a handover its own UE had pending is
+# released; a side a handover released on it can answer no more, so the UE
+# keeps it no longer (Ho.down_side).
 
 def Ho.lost(+k: U32, +u: S.Ue, leg: S.Leg) -> List<&2, N.Act>:
   match leg:
