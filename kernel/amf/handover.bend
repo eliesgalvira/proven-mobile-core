@@ -172,14 +172,23 @@ def Ho.required_cfg(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.
     case Some{+cfg}:
       Ho.prepare(key, ue, ctx, nh, t, cfg, cause, container, Ho.setup_items(cfg, items, S.Sessions.of_ue(key, S.State.sessions(st))))
 
+# A UE whose context has no room left can be told nothing and waits for its
+# guard to release it (Ho.settle), which a handover would start again.
+def Ho.required_room(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +t: U32, cause: G.Cause, items: G.PDUSessionResourceListHORqd(), container: B.Bytes(), room: Bool) -> N.GOut():
+  match room:
+    case True{}:
+      Ho.required_cfg(st, key, ue, ctx, nh, t, cause, items, container, S.State.config(st))
+    case False{}:
+      Ho.fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()))
+
 # The target is neither the source nor a side the UE's last handover released
 # before it answered, so no answer to that attempt can be taken for this one's.
-def Ho.required_other(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +t: U32, cause: G.Cause, items: G.PDUSessionResourceListHORqd(), container: B.Bytes(), refused: Bool) -> N.GOut():
+def Ho.required_other(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, nh: S.Nh, +t: U32, cause: G.Cause, items: G.PDUSessionResourceListHORqd(), container: B.Bytes(), refused: Bool) -> N.GOut():
   match refused:
     case True{}:
       Ho.fail(key, ue, Ho.radio(G.CauseRadioNetwork.ho_target_not_allowed()))
     case False{}:
-      Ho.required_cfg(st, key, ue, ctx, nh, t, cause, items, container, S.State.config(st))
+      Ho.required_room(st, key, ue, ctx, nh, t, cause, items, container, N.Out.room(ctx))
 
 def Ho.required_target(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, released: Maybe<&2, S.Side>, cause: G.Cause, items: G.PDUSessionResourceListHORqd(), container: B.Bytes(), m: Maybe<&2, U32>) -> N.GOut():
   match m:

@@ -3016,6 +3016,48 @@ law smf.handover.release_obligation:
   & {Ho.Ho.lost(k, u, St.Asked{assoc}) == [Ho.Ho.preparation_failure(k, u, Ho.Ho.radio(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system()))] : List<&2, Ng.Act>}
   & {Ho.Ho.lost(k, u, St.Acked{assoc, ran, stream, ts}) == [] : List<&2, Ng.Act>}
 
+# TS 38.413 §8.4.1.3, §10.4: a registered UE whose NAS context has no room left
+# waits for the guard that releases it (nas_sec.spent_released), so a Handover
+# Required for it, which would start that guard again, gets Handover
+# Preparation Failure and changes no state, whatever target it names; a
+# target that is another gNB, with no answer of it still to come, with cause
+# message-not-compatible-with-receiver-state.
+law amf.handover.spent_refused:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +amf: B.Bytes()
+  for +ran: B.Bytes()
+  for +k: U32
+  for +u: St.Ue
+  for +ctx: N.Nas.Ctx
+  for +nh: St.Nh
+  for +side: Maybe<&2, St.Side>
+  for +kind: G.HandoverType()
+  for +hcause: G.Cause
+  for +id: G.TargetID
+  for +direct: Maybe<&2, G.DirectForwardingPathAvailability()>
+  for +items: G.PDUSessionResourceListHORqd()
+  for +container: B.Bytes()
+  for +t: U32
+  for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 12, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +ev: {GV.HandoverRequired.view(ies) == Done{GV.HandoverRequired.View{amf, ran, kind, hcause, id, direct, items, container}} : Result<&2, &2, B.Err, GV.HandoverRequired.View>}
+  for +eid: {Ng.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}
+  for +eo: {Ng.Owner.of(Tb.Table.get(St.Ue, k, St.State.ues(st)), assoc, ran) == Some{u} : Maybe<&2, St.Ue>}
+  for +eph: {St.Ue.phase(u) == St.Registered{ctx, nh, side} : St.Phase}
+  for +er: {N.Nas.Count.room(N.Nas.Ctx.dl(ctx)) == False{} : Bool}
+  Sigma<&2, &2, G.Cause, cause => {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ho.Ho.preparation_failure(k, u, cause), Ng.Note{F.Warn{}, "NGAP: Handover Required refused"}]) : Ng.Step()}>
+  & ({Ho.Ho.target(st, Ho.Ho.intra_type(kind), Ho.Ho.node(id)) == Some{t} : Maybe<&2, U32>} -> {St.Side.unanswered(side, t) == False{} : Bool} -> {U32.is_eq(t, St.Ue.assoc(u)) == False{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ho.Ho.preparation_failure(k, u, Ng.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state())), Ng.Note{F.Warn{}, "NGAP: Handover Required refused"}]) : Ng.Step()})
+
 # TS 38.413 §8.4.1.3, §9.3.1.2: the AMF's own guard over an N2 handover (its
 # step, smf.handover.release_obligation) reports the handover failed on the
 # target side: Handover Preparation Failure to the source and the target's

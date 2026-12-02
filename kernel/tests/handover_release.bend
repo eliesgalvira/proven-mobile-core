@@ -1,5 +1,6 @@
 import Base
 import ../bytes.bend as B
+import ../aper.bend as Ap
 import ../ngap/gen/types.bend as G
 import ../pfcp.bend as Pf
 import ../frame.bend as F
@@ -324,6 +325,15 @@ def last_counts(+msgs: List<&2, V.Vec>, +hands: List<&2, V.Vec>, +st_b: S.State)
     C.Check.report("Handover Failure at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 2, released there by its guard", put_off(2, st_x, H.step(st_x, H.on(1, ours(H.hand("HandoverFailure", hands))))))
     C.Check.report("the target's association goes down at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 2, released there by its guard", put_off(2, st_x, H.step(st_x, F.NgapAssocDown{1})))
 
+# In the window before that guard fires, Handover Required would start the
+# guard again for a UE that can be told nothing, so it is refused.
+def no_handover(+msgs: List<&2, V.Vec>, +hands: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +st_f : S.State = H.after(at_count(st_b, Sec.Count{65535, 255}), H.on(1, ours(H.hand("HandoverFailure", hands))))
+    +o_r : N.Step() = H.step(st_f, H.on(2, H.hex(msgs, 59n)))
+    +fail : B.Bytes() = H.sent_on(2, K.Kernel.frames(o_r))
+    C.Check.report("Handover Required for a registered UE at a COUNT without room: Handover Preparation Failure, message not compatible with receiver state, nothing to the target, its guard left as it runs", Bool.and(A.phase_is(st_f, "registered"), Bool.and(H.is_pdu(fail, 2, 12), Bool.and(B.bytes_eq(H.ie(15, fail), Ap.pack(G.Cause.write(N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), 0n, []))), Bool.and(Nat.is_eq(List.length(&2, F.Action, A.sends(K.Kernel.frames(o_r))), 1n), Bool.and(Nat.is_eq(A.timer_starts(K.Kernel.frames(o_r)), 0n), H.unchanged(st_f, o_r)))))))
+
 def main() -> IO(Unit):
   do IO<Unit>:
     +msgs : List<&2, V.Vec> = V.Vec.items(V.Vec.field(Capture.data(), "messages"))
@@ -345,3 +355,4 @@ def main() -> IO(Unit):
     refusal(msgs, st)
     unreadable(msgs, st1)
     last_counts(msgs, V.Vec.items(V.Vec.field(Hand.data(), "messages")), st_b)
+    no_handover(msgs, V.Vec.items(V.Vec.field(Hand.data(), "messages")), st_b)
