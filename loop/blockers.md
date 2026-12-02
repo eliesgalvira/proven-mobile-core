@@ -1,3 +1,11 @@
 # Blockers
 
 One entry per blocker: ticket, what was tried, smallest reproduction, what would unblock it.
+
+## Ticket 47: persistence as "owed, or no NAS context, or the release sent"
+
+The review of ticket 47 asked `smf.handover.release_obligation` to replace "still owed, or no handover pending under k" by "still owed, or no NAS context after, or psi's release sent to k in the step", so that the UE's release, its eviction and its source's reset cannot end the handover and drop the debt silently.
+
+- **The statement is false as asked.** A ticket 46 decision in `loop/decisions.md` has `Ho.back` and `Ho.complete` seal nothing at a COUNT without room and leave the UE Registered, to be released on its own next step. Reproduction: `kernel/tests/handover_release.bend`, "Handover Cancel at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered". With a release owed, the row after holds a NAS context, owes nothing, and the step sends nothing. The strongest form the kernel can meet is "still owed, or the row after holds no NAS context with room (none, or one at a COUNT without room), or psi's release is sent to k".
+- **That form needs evidence no proof carries.** The shared row walk (`Rb.walk`) reads a row property from `PL.Lv.ob`, a fact about the phase written. "The release sent" is a fact about the step's actions, so it needs a per-transaction predicate over the actions, like `PL.Lv.seeds`: an idle phase written with a NAS context with room, under a key whose row owed releases, comes with those releases in the actions. `PL.Lv.free` accepts any idle phase without looking at the row before, so about 270 outcome leaves (`PL.Lv.okf`) would each have to show that their row owed nothing. Most of them match a phase other than N2 handover, but none carries that fact today.
+- **What would unblock it:** that predicate threaded through `PL.Lv.does` (a refactor of `kernel/proofs/liveness.bend` across every outcome writing an idle phase), or a kernel change through which only `Ho.back` and `Ho.complete` can write an idle phase over a row in N2 handover. A human should also decide whether a drain that runs the COUNT out should release the UE: that decision rejected it because of `amf.takeover.authenticated`. Releasing the UE there would let "no NAS context" cover that case.
