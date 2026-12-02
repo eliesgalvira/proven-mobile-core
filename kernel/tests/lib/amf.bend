@@ -307,7 +307,7 @@ def fresh(+st: S.State, +k: U32, +o: N.Step()) -> Bool:
 # The same, a renewal's new keys taken too (N.Fresh.okay).
 def okay(+st: S.State, +k: U32, +o: N.Step()) -> Bool:
   +after = Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o)))
-  N.Fresh.okay(S.Ue.nas(Tb.Table.get(S.Ue, k, S.State.ues(st))), S.Ue.nas(after), S.Ue.retired(after), N.Acts.nas(k, K.Kernel.actions(o)))
+  N.Fresh.okay(S.Ue.nas(Tb.Table.get(S.Ue, k, S.State.ues(st))), S.Ue.retired(Tb.Table.get(S.Ue, k, S.State.ues(st))), S.Ue.nas(after), S.Ue.retired(after), N.Acts.nas(k, K.Kernel.actions(o)))
 
 def head_or(bs: B.Bytes()) -> U32:
   match bs:

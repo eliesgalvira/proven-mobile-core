@@ -299,8 +299,8 @@ def Rb.at_of(+st0: S.State, +k: U32, r: PH.Rw, +wo: Rb.Ok(st0, k, r), +p: S.Phas
       Empty.absurd({PH.Hs.holds(PH.Idle{}, p) == True{} : Bool}, wo)
     case PH.From{m, key, acts}:
       Empty.absurd({PH.Hs.holds(PH.From{m, key, acts}, p) == True{} : Bool}, wo)
-    case PH.Fresh{b, msgs}:
-      Empty.absurd({PH.Hs.holds(PH.Fresh{b, msgs}, p) == True{} : Bool}, wo)
+    case PH.Fresh{b, rb, msgs}:
+      Empty.absurd({PH.Hs.holds(PH.Fresh{b, rb, msgs}, p) == True{} : Bool}, wo)
 
 def Rb.under(+st0: S.State, +k: U32, +r: PH.Rw, +wo: Rb.Ok(st0, k, r), +key: U32, +p: S.Phase, +ek: {key == k : U32}, +h: {PL.Lv.ob(st0, key, p) == True{} : Bool}) -> {PH.Hs.holds(r, p) == True{} : Bool}:
   Rb.at_of(st0, k, r, wo, p, (%ek : {PL.Lv.ob(st0, _, p) == True{} : Bool}; h))
@@ -574,21 +574,31 @@ def Rb.none_sealed(ms: List<&2, B.Bytes()>, +kb: Sec.Nas.Keys, +db: Sec.Nas.Coun
 
 # A context c holding b's keys and downlink COUNT, and what nas_sec.downlink_fresh
 # asks of the messages ms against it: none.
-def Rb.quiet_ctx(+b: Maybe<&2, Sec.Nas.Ctx>, +c: Sec.Nas.Ctx, +ms: List<&2, B.Bytes()>, +hk: {N.Fresh.holds(b, Some{c}, []) == True{} : Bool}, +hf: {N.Fresh.okay(b, Some{c}, None{}, ms) == True{} : Bool}) -> {ms == [] : List<&2, B.Bytes()>}:
+# With none retired after, a context written holds Ng.Fresh.holds.
+def Rb.held(+b: Maybe<&2, Sec.Nas.Ctx>, +rb: Maybe<&2, Sec.Nas.Ctx>, +c: Sec.Nas.Ctx, +ms: List<&2, B.Bytes()>, +hf: {N.Fresh.okay(b, rb, Some{c}, None{}, ms) == True{} : Bool}) -> {N.Fresh.holds(b, Some{c}, ms) == True{} : Bool}:
+  match b rb c:
+    case Some{Sec.Ctx{+kb, +db, +ub}} None{} Sec.Ctx{+ka, +da, +ua}:
+      PF.Fs.or_got(N.Fresh.holds(Some{Sec.Ctx{kb, db, ub}}, Some{Sec.Ctx{ka, da, ua}}, ms), hf)
+    case Some{Sec.Ctx{+kb, +db, +ub}} Some{+x} Sec.Ctx{+ka, +da, +ua}:
+      PF.Fs.or_got(N.Fresh.holds(Some{Sec.Ctx{kb, db, ub}}, Some{Sec.Ctx{ka, da, ua}}, ms), hf)
+    case None{} +y Sec.Ctx{+ka, +da, +ua}:
+      PF.Fs.or_got(N.Fresh.holds(None{}, Some{Sec.Ctx{ka, da, ua}}, ms), hf)
+
+def Rb.quiet_ctx(+b: Maybe<&2, Sec.Nas.Ctx>, +c: Sec.Nas.Ctx, +ms: List<&2, B.Bytes()>, +hk: {N.Fresh.holds(b, Some{c}, []) == True{} : Bool}, +hf: {N.Fresh.holds(b, Some{c}, ms) == True{} : Bool}) -> {ms == [] : List<&2, B.Bytes()>}:
   match b:
     case None{}:
       match c:
         case Sec.Ctx{+ka, +da, ua}:
-          Rb.none_sealed(ms, ka, Sec.Nas.Count.zero(), da, hk, PF.Fs.or_got(N.Fresh.into(None{}, ka, da, ms), hf))
+          Rb.none_sealed(ms, ka, Sec.Nas.Count.zero(), da, hk, hf)
     case Some{Sec.Ctx{+kb, +db, ub}}:
       match c:
         case Sec.Ctx{+ka, +da, ua}:
-          Rb.none_sealed(ms, kb, db, da, P.Bool.and_true_r(Sec.Nas.Keys.same(kb, ka), Sec.Nas.Count.same(db, da), hk), P.Bool.and_true_r(Sec.Nas.Keys.same(kb, ka), N.Fresh.at(N.Fresh.run(ms, kb, db), da), PF.Fs.or_got(N.Fresh.into(Some{Sec.Ctx{kb, db, ub}}, ka, da, ms), hf)))
+          Rb.none_sealed(ms, kb, db, da, P.Bool.and_true_r(Sec.Nas.Keys.same(kb, ka), Sec.Nas.Count.same(db, da), hk), P.Bool.and_true_r(Sec.Nas.Keys.same(kb, ka), N.Fresh.at(N.Fresh.run(ms, kb, db), da), hf))
 
-def Rb.quiet_phase(p: S.Phase, +b: Maybe<&2, Sec.Nas.Ctx>, +ms: List<&2, B.Bytes()>, +hp: {Tb.Table.present(U32, S.Phase.pending(p)) == True{} : Bool}, +hk: {PH.Hs.holds(PH.Holds{b}, p) == True{} : Bool}, hf: N.Fresh.Law(b, S.Phase.nas(p), S.Phase.retired(p), ms)) -> {ms == [] : List<&2, B.Bytes()>}:
+def Rb.quiet_phase(p: S.Phase, +b: Maybe<&2, Sec.Nas.Ctx>, +rb: Maybe<&2, Sec.Nas.Ctx>, +ms: List<&2, B.Bytes()>, +hp: {Tb.Table.present(U32, S.Phase.pending(p)) == True{} : Bool}, +hk: {PH.Hs.holds(PH.Holds{b}, p) == True{} : Bool}, hf: N.Fresh.Law(b, rb, S.Phase.nas(p), S.Phase.retired(p), ms)) -> {ms == [] : List<&2, B.Bytes()>}:
   match p:
     case S.Handover{+c, nh, source, leg, owed}:
-      Rb.quiet_ctx(b, c, ms, hk, hf)
+      Rb.quiet_ctx(b, c, ms, hk, Rb.held(b, rb, c, ms, hf))
     case S.Created{}:
       Empty.absurd({ms == [] : List<&2, B.Bytes()>}, P.Refute.bool(hp))
     case S.Identifying{guard}:
@@ -608,12 +618,12 @@ def Rb.quiet_phase(p: S.Phase, +b: Maybe<&2, Sec.Nas.Ctx>, +ms: List<&2, B.Bytes
     case S.Releasing{guard}:
       Empty.absurd({ms == [] : List<&2, B.Bytes()>}, P.Refute.bool(hp))
 
-def Rb.quiet_ue(m: Maybe<&2, S.Ue>, +b: Maybe<&2, Sec.Nas.Ctx>, +ms: List<&2, B.Bytes()>, +hp: {Tb.Table.present(U32, S.Ue.pending(m)) == True{} : Bool}, +hk: {Rb.Row(PH.Holds{b}, m) == True{} : Bool}, hf: N.Fresh.Law(b, S.Ue.nas(m), S.Ue.retired(m), ms)) -> {ms == [] : List<&2, B.Bytes()>}:
+def Rb.quiet_ue(m: Maybe<&2, S.Ue>, +b: Maybe<&2, Sec.Nas.Ctx>, +rb: Maybe<&2, Sec.Nas.Ctx>, +ms: List<&2, B.Bytes()>, +hp: {Tb.Table.present(U32, S.Ue.pending(m)) == True{} : Bool}, +hk: {Rb.Row(PH.Holds{b}, m) == True{} : Bool}, hf: N.Fresh.Law(b, rb, S.Ue.nas(m), S.Ue.retired(m), ms)) -> {ms == [] : List<&2, B.Bytes()>}:
   match m:
     case None{}:
       Empty.absurd({ms == [] : List<&2, B.Bytes()>}, P.Refute.bool(hp))
     case Some{+u}:
-      Rb.quiet_phase(S.Ue.phase(u), b, ms, hp, hk, hf)
+      Rb.quiet_phase(S.Ue.phase(u), b, rb, ms, hp, hk, hf)
 
 # Under every key, a row holds the NAS context it holds.
 def Rb.holds_self(m: Maybe<&2, S.Ue>) -> {Rb.Row(PH.Holds{S.Ue.nas(m)}, m) == True{} : Bool}:
@@ -627,7 +637,7 @@ def L.amf.handover.quiet(st, ev, entropy, k, eu, ep):
   +o = K.Kernel.step(st, ev, entropy)
   +m = Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o)))
   +b = PF.Fs.ctx(st, k)
-  Rb.quiet_ue(m, b, N.Acts.nas(k, K.Kernel.actions(o)), ep, Rb.walk(st, ev, entropy, k, PH.Holds{b}, {==}, eu, Rb.holds_self(Tb.Table.get(S.Ue, k, S.State.ues(st)))), PDl.Fq.step(st, ev, entropy, k, eu))
+  Rb.quiet_ue(m, b, PF.Fs.old(st, k), N.Acts.nas(k, K.Kernel.actions(o)), ep, Rb.walk(st, ev, entropy, k, PH.Holds{b}, {==}, eu, Rb.holds_self(Tb.Table.get(S.Ue, k, S.State.ues(st)))), PDl.Fq.step(st, ev, entropy, k, eu))
 
 # amf.handover.owed_once
 # ----------------------

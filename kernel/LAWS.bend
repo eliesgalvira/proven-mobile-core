@@ -592,8 +592,9 @@ law nas_sec.renewal_completes:
 # Mode (TS 24.501 §5.4.2), so keys that seal alike cannot start a held
 # context's COUNT again. The one exception is a renewal's (Ng.Fresh.renews,
 # TS 33.501 §6.9.4): before a COUNT runs out, Security Mode takes new keys
-# into use while the context held before stays, untouched, as the retired
-# one k holds after (St.Ue.retired); its keys are not the new ones, and the
+# into use while the context held before, with none retired beside it,
+# stays, untouched, as the retired one k holds after (St.Ue.retired); its
+# keys are not the new ones, and the
 # new keys' COUNT starts at 0 with no uplink COUNT yet, so no COUNT is used
 # twice under either. If k holds a context after the step, its downlink
 # COUNT is the one after the last of them: unchanged when there is none, so
@@ -611,7 +612,7 @@ law nas_sec.downlink_fresh:
   for +entropy: B.Bytes()
   for +k: U32
   for +eu: {St.Ues.unique(St.State.ues(st)) == True{} : Bool}
-  Ng.Fresh.Law(St.Ue.nas(Tb.Table.get(St.Ue, k, St.State.ues(st))), St.Ue.nas(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))))), St.Ue.retired(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))))), Ng.Acts.nas(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy))))
+  Ng.Fresh.Law(St.Ue.nas(Tb.Table.get(St.Ue, k, St.State.ues(st))), St.Ue.retired(Tb.Table.get(St.Ue, k, St.State.ues(st))), St.Ue.nas(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))))), St.Ue.retired(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))))), Ng.Acts.nas(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy))))
 
 # NAS 5GMM codec (ticket 10)
 # --------------------------

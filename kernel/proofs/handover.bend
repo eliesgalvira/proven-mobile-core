@@ -694,7 +694,7 @@ def Hp.fired_ends(+st: S.State, +k: U32, +t: U32, +m: Maybe<&2, S.Ue>, +em: {Tb.
 type Rw is Data:
   Idle{}
   From{m: Maybe<&2, S.Ue>, key: U32, acts: List<&2, N.Act>}
-  Fresh{b: Maybe<&2, Sec.Nas.Ctx>, msgs: List<&2, B.Bytes()>}
+  Fresh{b: Maybe<&2, Sec.Nas.Ctx>, rb: Maybe<&2, Sec.Nas.Ctx>, msgs: List<&2, B.Bytes()>}
   Owes{psi: U32}
   Holds{b: Maybe<&2, Sec.Nas.Ctx>}
   Once{}
@@ -705,8 +705,8 @@ def Hs.holds(+r: Rw, +p: S.Phase) -> Bool:
       S.Phase.idle(p)
     case From{+m, +key, +acts}:
       Bool.or(PL.Lv.chains(S.Phase.nh(p), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(p), S.Ue.mode_k_amf(m), key, acts)))
-    case Fresh{+b, +msgs}:
-      N.Fresh.okay(b, S.Phase.nas(p), S.Phase.retired(p), msgs)
+    case Fresh{+b, +rb, +msgs}:
+      N.Fresh.okay(b, rb, S.Phase.nas(p), S.Phase.retired(p), msgs)
     case Owes{+psi}:
       Bool.or(S.Phase.owes(p, psi), S.Phase.idle(p))
     case Holds{+b}:
@@ -853,8 +853,8 @@ def Hs.owe_phase(+r: Rw, +p: S.Phase, +psi: U32, +h: {Hs.holds(r, p) == True{} :
     case From{+m, +key, +acts}:
       +f = PT.Owe.blind(+q => Bool.or(PL.Lv.chains(S.Phase.nh(q), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(q), S.Ue.mode_k_amf(m), key, acts))), psi, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)
       (%Equal.sym(Bool, Bool.or(PL.Lv.chains(S.Phase.nh(S.Phase.owe(p, psi)), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(S.Phase.owe(p, psi)), S.Ue.mode_k_amf(m), key, acts))), Bool.or(PL.Lv.chains(S.Phase.nh(p), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(p), S.Ue.mode_k_amf(m), key, acts))), f) : {_ == True{} : Bool}; h)
-    case Fresh{+b, +msgs}:
-      (%Equal.sym(Bool, N.Fresh.okay(b, S.Phase.nas(S.Phase.owe(p, psi)), S.Phase.retired(S.Phase.owe(p, psi)), msgs), N.Fresh.okay(b, S.Phase.nas(p), S.Phase.retired(p), msgs), PT.Owe.blind(+q => N.Fresh.okay(b, S.Phase.nas(q), S.Phase.retired(q), msgs), psi, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)) : {_ == True{} : Bool}; h)
+    case Fresh{+b, +rb, +msgs}:
+      (%Equal.sym(Bool, N.Fresh.okay(b, rb, S.Phase.nas(S.Phase.owe(p, psi)), S.Phase.retired(S.Phase.owe(p, psi)), msgs), N.Fresh.okay(b, rb, S.Phase.nas(p), S.Phase.retired(p), msgs), PT.Owe.blind(+q => N.Fresh.okay(b, rb, S.Phase.nas(q), S.Phase.retired(q), msgs), psi, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)) : {_ == True{} : Bool}; h)
     case Owes{+x}:
       h2 : {Bool.or(S.Phase.owes(p, x), S.Phase.idle(S.Phase.owe(p, psi))) == True{} : Bool} = (%Equal.sym(Bool, Tb.Table.present(U32, S.Phase.pending(S.Phase.owe(p, psi))), Tb.Table.present(U32, S.Phase.pending(p)), POw.Ow.phase_pend(p, psi)) : {Bool.or(S.Phase.owes(p, x), Bool.not(_)) == True{} : Bool}; h)
       P.Bool.or_mono_l(S.Phase.owes(p, x), S.Phase.owes(S.Phase.owe(p, psi), x), S.Phase.idle(S.Phase.owe(p, psi)), h2, e => POw.Ow.phase_keep(p, x, psi, e))
@@ -1243,7 +1243,7 @@ def Hs.from(s: Rk, +m: Maybe<&2, S.Ue>) -> Rw:
     case Chain{key, acts}:
       From{m, key, acts}
     case Kept{}:
-      Fresh{S.Ue.nas(m), []}
+      Fresh{S.Ue.nas(m), S.Ue.retired(m), []}
 
 def Hs.self(+s: Rk, +u: S.Ue) -> {Hs.holds(Hs.from(s, Some{u}), S.Ue.phase(u)) == True{} : Bool}:
   match s:
@@ -1252,7 +1252,7 @@ def Hs.self(+s: Rk, +u: S.Ue) -> {Hs.holds(Hs.from(s, Some{u}), S.Ue.phase(u)) =
       P.Bool.or_l(PL.Lv.chains(n, n), Bool.and(Bool.not(Tb.Table.present(S.Nh, n)), PL.Lv.firsts(n, S.Phase.mode_k_amf(S.Ue.phase(u)), key, acts)), PL.Lv.chains_self(n))
     case Kept{}:
       +b = S.Phase.nas(S.Ue.phase(u))
-      PF.Fs.okay_of(b, b, S.Phase.retired(S.Ue.phase(u)), [], PF.Fs.holds_self(b))
+      PF.Fs.okay_of(b, S.Phase.retired(S.Ue.phase(u)), b, S.Phase.retired(S.Ue.phase(u)), [], PF.Fs.holds_self(b))
 
 def Nc.base_row(+k: U32, +k0: U32, +u0: S.Ue, +more: Tb.Table(S.Ue), +s: Rk, +b: Bool, +eb: {U32.is_eq(k0, k) == b : Bool}, +hc: {S.Ues.clear(k0, u0, more) == True{} : Bool}, ih: {Hs.rows(k, Hs.from(s, Tb.Table.get(S.Ue, k, more)), more) == True{} : Bool}) -> {Hs.rows(k, Hs.from(s, Tb.Table.hit(S.Ue, u0, Tb.Table.get(S.Ue, k, more), b)), (k0, u0) <> more) == True{} : Bool}:
   match b:
