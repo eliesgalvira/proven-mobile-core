@@ -425,46 +425,249 @@ def ABits.sx(+n: Nat, +rem: Nat, +bits: Ap.Bits(), +bs: Ap.Bits(), +rem2: Nat, +
 def ABits.sx_n(+n: Nat, +rem: Nat, +bits: Ap.Bits(), +bs: Ap.Bits(), +rem2: Nat, +bits2: Ap.Bits(), e: {Ap.ABits.read(n, Ap.Cur{rem, bits}) == Done{(bs, Ap.Cur{rem2, bits2})} : Ap.Rd(Ap.Bits())}) -> Canon(bits, Ap.ABits.write(bs, rem, bits2), rem2, Ap.ABits.after(n, rem)):
   Fst(Canon(bits, Ap.ABits.write(bs, rem, bits2), rem2, Ap.ABits.after(n, rem)), {List.length(&2, Bool, bs) == n : Nat}, ABits.sx(n, rem, bits, bs, rem2, bits2, e))
 
+# Fragments
+# ---------
+def Nt.lt_zero(y: Nat) -> {Nat.is_lt(y, 0n) == False{} : Bool}:
+  match y:
+    case 0n:
+      {==}
+    case 1n+p:
+      {==}
+
+def Nt.add_nlt(k: Nat, +y: Nat) -> {Nat.is_lt(Nat.add(k, y), k) == False{} : Bool}:
+  match k:
+    case 0n:
+      Nt.lt_zero(y)
+    case 1n+p:
+      Nt.add_nlt(p, y)
+
+def Ls.take_none(-A: Data, xs: List<&2, A>) -> {List.take(&2, A, xs, 0n) == [] : List<&2, A>}:
+  match xs:
+    case Nil{}:
+      {==}
+    case h <> t:
+      {==}
+
+def Ls.drop_none(-A: Data, xs: List<&2, A>) -> {List.drop(&2, A, xs, 0n) == xs : List<&2, A>}:
+  match xs:
+    case Nil{}:
+      {==}
+    case h <> t:
+      {==}
+
+def Ls.take_app(-A: Data, xs: List<&2, A>, +ys: List<&2, A>) -> {List.take(&2, A, List.append(&2, A, xs, ys), List.length(&2, A, xs)) == xs : List<&2, A>}:
+  match xs:
+    case Nil{}:
+      Ls.take_none(A, ys)
+    case +h <> +t:
+      Equal.cong(List<&2, A>, List<&2, A>, l => h <> l, List.take(&2, A, List.append(&2, A, t, ys), List.length(&2, A, t)), t, Ls.take_app(A, t, ys))
+
+def Ls.drop_app(-A: Data, xs: List<&2, A>, +ys: List<&2, A>) -> {List.drop(&2, A, List.append(&2, A, xs, ys), List.length(&2, A, xs)) == ys : List<&2, A>}:
+  match xs:
+    case Nil{}:
+      Ls.drop_none(A, ys)
+    case h <> t:
+      Ls.drop_app(A, t, ys)
+
+# What was read is what its writer makes of it, and the cursor ends where after says.
+def Fg.Same(+b: Ap.Bits(), +w: Ap.Bits(), +r: Nat, +a: Nat) -> Data:
+  Sigma<&2, &2, {b == w : Ap.Bits()}, _ => {r == a : Nat}>
+
+def Fg.of(b: Ap.Bits(), w: Ap.Bits(), r: Nat, a: Nat, c: Canon(b, w, r, a)) -> Fg.Same(b, w, r, a):
+  (c1, c2) = c
+  (c1, c2)
+
+def Fg.elem_len(+n: Nat, +bits: Ap.Bits(), +bs: Ap.Bits(), +rem2: Nat, +b2: Ap.Bits(), c: Canon(bits, Ap.Bits.write(bs, 0n, b2), rem2, Ap.Bits.after(n, 0n)) & {List.length(&2, Bool, bs) == n : Nat}) -> Fg.Same(bits, List.append(&2, Bool, bs, b2), rem2, Ap.Rem.add(List.length(&2, Bool, bs), 0n)):
+  (c1, el) = c
+  (e1, e2) = c1
+  (e1, (%Equal.sym(Nat, List.length(&2, Bool, bs), n, el) : {rem2 == Ap.Rem.add(_, 0n) : Nat}; e2))
+
+def Fg.elem_oct(+n: Nat, +bits: Ap.Bits(), +bs: B.Bytes(), +rem2: Nat, +b2: Ap.Bits(), c: Canon(bits, Ap.Octets.write(bs, 0n, b2), rem2, 0n) & {List.length(&2, U32, bs) == n : Nat}) -> Fg.Same(bits, Ap.Octets.write(bs, 0n, b2), rem2, 0n):
+  (c1, el) = c
+  Fg.of(bits, Ap.Octets.write(bs, 0n, b2), rem2, 0n, c1)
+
+def Fg.elem(+e: Ap.Elem, +n: Nat, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), +h: {Ap.Elem.read(e, n, bits) == Done{(xs, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))}) -> Fg.Same(bits, Ap.Elem.write(e, xs, b2), rem2, Ap.Elem.after(e, xs)):
+  match e:
+    case Ap.EBit{}:
+      Fg.elem_len(n, bits, xs, rem2, b2, Bits.sx(n, 0n, bits, xs, rem2, b2, h))
+    case Ap.EOct{}:
+      Fg.elem_oct(n, bits, xs, rem2, b2, Octets.sx(n, 0n, bits, xs, rem2, b2, h))
+
+def Fg.last_of(+e: Ap.Elem, +bits: Ap.Bits(), +n: Nat, +rem: Nat, +rest: Ap.Bits(), +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), hl: Fg.Same(bits, Ap.Len.body(n, Nat.is_lt(n, 128n), rest), rem, 0n), hx: Fg.Same(rest, Ap.Elem.write(e, xs, b2), rem2, Ap.Elem.after(e, xs)), +el: {List.length(&2, Ap.Elem.of(e), xs) == n : Nat}) -> Fg.Same(bits, Ap.Frag.put_last(e, xs, b2), rem2, Ap.Elem.after(e, xs)):
+  match hl:
+    case (+l1, l2):
+      match hx:
+        case (+x1, +x2):
+          +w = Ap.Elem.write(e, xs, b2)
+          ((%Equal.sym(Nat, List.length(&2, Ap.Elem.of(e), xs), n, el) : {bits == Ap.Len.body(_, Nat.is_lt(_, 128n), w) : Ap.Bits()}; (%x1 : {bits == Ap.Len.body(n, Nat.is_lt(n, 128n), _) : Ap.Bits()}; l1)), x2)
+
+def Fg.items(+e: Ap.Elem, +bits: Ap.Bits(), r: Ap.Rd(Nat), +er: {Ap.Len.first(bits) == r : Ap.Rd(Nat)}, +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), +h: {Ap.Frag.items(e, r) == Done{(xs, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))}) -> Fg.Same(bits, Ap.Frag.put_last(e, xs, b2), rem2, Ap.Elem.after(e, xs)):
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(Ap.Elem.list(e), Fg.Same(bits, Ap.Frag.put_last(e, xs, b2), rem2, Ap.Elem.after(e, xs)), err, xs, Ap.Cur{rem2, b2}, h)
+    case Done{(+n, Ap.Cur{+rem, +rest})}:
+      Fg.last_of(e, bits, n, rem, rest, xs, rem2, b2, Fg.of(bits, Ap.Len.body(n, Nat.is_lt(n, 128n), rest), rem, 0n, Len.sx.first(bits, n, rem, rest, er)), Fg.elem(e, n, rest, xs, rem2, b2, h), PA.El.len(e, n, rest, xs, Ap.Cur{rem2, b2}, h))
+
+def Fg.last(+e: Ap.Elem, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), +h: {Ap.Frag.last(e, bits) == Done{(xs, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))}) -> Fg.Same(bits, Ap.Frag.put_last(e, xs, b2), rem2, Ap.Elem.after(e, xs)):
+  Fg.items(e, bits, Ap.Len.first(bits), {==}, xs, rem2, b2, h)
+
+# Of 16K items a and what follows them, ys, the writer takes a and goes on with ys.
+def Fg.take(+e: Ap.Elem, +a: Ap.Elem.list(e), +ys: Ap.Elem.list(e), +ea: {List.length(&2, Ap.Elem.of(e), a) == 16384n : Nat}) -> {List.take(&2, Ap.Elem.of(e), List.append(&2, Ap.Elem.of(e), a, ys), 16384n) == a : Ap.Elem.list(e)}:
+  (%ea : {List.take(&2, Ap.Elem.of(e), List.append(&2, Ap.Elem.of(e), a, ys), _) == a : Ap.Elem.list(e)}; Ls.take_app(Ap.Elem.of(e), a, ys))
+
+def Fg.drop(+e: Ap.Elem, +a: Ap.Elem.list(e), +ys: Ap.Elem.list(e), +ea: {List.length(&2, Ap.Elem.of(e), a) == 16384n : Nat}) -> {Ap.Frag.after(e, List.append(&2, Ap.Elem.of(e), a, ys)) == ys : Ap.Elem.list(e)}:
+  (%ea : {List.drop(&2, Ap.Elem.of(e), List.append(&2, Ap.Elem.of(e), a, ys), _) == ys : Ap.Elem.list(e)}; Ls.drop_app(Ap.Elem.of(e), a, ys))
+
+def Fg.unit(+e: Ap.Elem, +p: Nat, +o: Maybe<&2, Nat>, +bits: Ap.Bits(), +a: Ap.Elem.list(e), +ys: Ap.Elem.list(e), +xs: Ap.Elem.list(e), +r: Nat, +b: Ap.Bits(), +rem2: Nat, +b2: Ap.Bits(), +ea: {List.length(&2, Ap.Elem.of(e), a) == 16384n : Nat}, +ex: {List.append(&2, Ap.Elem.of(e), a, ys) == xs : Ap.Elem.list(e)}, ha: Fg.Same(bits, Ap.Elem.write(e, a, b), r, Ap.Elem.after(e, a)), hy: Fg.Same(b, Ap.Frag.put(e, p, ys, +zs => PA.Fr.then(e, o, zs, b2)), rem2, Ap.Elem.after(e, ys))) -> Fg.Same(bits, Ap.Frag.put(e, 1n+p, xs, +zs => PA.Fr.then(e, o, zs, b2)), rem2, Ap.Elem.after(e, xs)):
+  match ha:
+    case (+a1, a2):
+      match hy:
+        case (+y1, +y2):
+          +z = List.append(&2, Ap.Elem.of(e), a, ys)
+          %ex : Fg.Same(bits, Ap.Frag.put(e, 1n+p, _, +zs => PA.Fr.then(e, o, zs, b2)), rem2, Ap.Elem.after(e, _))
+          ((%Equal.sym(Ap.Elem.list(e), List.take(&2, Ap.Elem.of(e), z, 16384n), a, Fg.take(e, a, ys, ea)) : {bits == Ap.Elem.write(e, _, Ap.Frag.put(e, p, Ap.Frag.after(e, z), +zs => PA.Fr.then(e, o, zs, b2))) : Ap.Bits()}; (%Equal.sym(Ap.Elem.list(e), Ap.Frag.after(e, z), ys, Fg.drop(e, a, ys, ea)) : {bits == Ap.Elem.write(e, a, Ap.Frag.put(e, p, _, +zs => PA.Fr.then(e, o, zs, b2))) : Ap.Bits()}; (%y1 : {bits == Ap.Elem.write(e, a, _) : Ap.Bits()}; a1))), (%Equal.sym(Nat, Ap.Elem.after(e, z), Ap.Elem.after(e, ys), PA.El.after(e, a, ys, 16384n, ea, PA.Rm.unit())) : {rem2 == _ : Nat}; y2))
+
+def Fg.units(+e: Ap.Elem, m: Nat, +o: Maybe<&2, Nat>, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), +h: {Ap.Frag.units(e, m, z => PA.Fr.rest(e, o, z), bits) == Done{(xs, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))}, hm: @b:Ap.Bits() -> @ys:Ap.Elem.list(e) -> {PA.Fr.rest(e, o, b) == Done{(ys, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))} -> Fg.Same(b, PA.Fr.then(e, o, ys, b2), rem2, Ap.Elem.after(e, ys))) -> Fg.Same(bits, Ap.Frag.put(e, m, xs, +zs => PA.Fr.then(e, o, zs, b2)), rem2, Ap.Elem.after(e, xs)):
+  match m:
+    case 0n:
+      hm(bits, xs, h)
+    case 1n++p:
+      -G = Fg.Same(bits, Ap.Frag.put(e, 1n+p, xs, +zs => PA.Fr.then(e, o, zs, b2)), rem2, Ap.Elem.after(e, xs))
+      PA.Fr.then_out(e, G, b => Ap.Frag.units(e, p, z => PA.Fr.rest(e, o, z), b), 16384n, bits, Ap.Elem.read(e, 16384n, bits), {==}, xs, Ap.Cur{rem2, b2}, h, +a => +r => +b => +ha => +hj => PA.Fr.join_out(e, G, a, Ap.Frag.units(e, p, z => PA.Fr.rest(e, o, z), b), Ap.Frag.units(e, p, z => PA.Fr.rest(e, o, z), b), {==}, xs, Ap.Cur{rem2, b2}, hj, +ys => +hy => +ex => Fg.unit(e, p, o, bits, a, ys, xs, r, b, rem2, b2, PA.El.len(e, 16384n, bits, a, Ap.Cur{r, b}, ha), ex, Fg.elem(e, 16384n, bits, a, r, b, ha), Fg.units(e, p, o, b, ys, rem2, b2, hy, hm))))
+
+# The writer counts the 16K items the reader found, up to q more.
+def Fg.whole_unit(+e: Ap.Elem, +p: Nat, +q: Nat, +a: Ap.Elem.list(e), +ys: Ap.Elem.list(e), +xs: Ap.Elem.list(e), +ea: {List.length(&2, Ap.Elem.of(e), a) == 16384n : Nat}, +ex: {List.append(&2, Ap.Elem.of(e), a, ys) == xs : Ap.Elem.list(e)}, +hy: {Ap.Frag.whole(e, Nat.add(p, q), ys) == p : Nat}) -> {Ap.Frag.whole(e, 1n+Nat.add(p, q), xs) == 1n+p : Nat}:
+  +z = List.append(&2, Ap.Elem.of(e), a, ys)
+  +y = List.length(&2, Ap.Elem.of(e), ys)
+  %ex : {Ap.Frag.whole(e, 1n+Nat.add(p, q), _) == 1n+p : Nat}
+  +el : {List.length(&2, Ap.Elem.of(e), z) == Nat.add(16384n, y) : Nat} = (%ea : {List.length(&2, Ap.Elem.of(e), z) == Nat.add(_, y) : Nat}; PA.Ls.app_len(Ap.Elem.of(e), a, ys))
+  +eb : {Nat.is_lt(List.length(&2, Ap.Elem.of(e), z), 16384n) == False{} : Bool} = (%Equal.sym(Nat, List.length(&2, Ap.Elem.of(e), z), Nat.add(16384n, y), el) : {Nat.is_lt(_, 16384n) == False{} : Bool}; Nt.add_nlt(16384n, y))
+  %Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), z), 16384n), False{}, eb) : {Ap.Frag.whole_if(x => Ap.Frag.whole(e, Nat.add(p, q), Ap.Frag.after(e, z)), _) == 1n+p : Nat}
+  %Equal.sym(Ap.Elem.list(e), Ap.Frag.after(e, z), ys, Fg.drop(e, a, ys, ea)) : {1n+Ap.Frag.whole(e, Nat.add(p, q), _) == 1n+p : Nat}
+  Equal.cong(Nat, Nat, n => 1n+n, Ap.Frag.whole(e, Nat.add(p, q), ys), p, hy)
+
+def Fg.whole(+e: Ap.Elem, m: Nat, +q: Nat, +o: Maybe<&2, Nat>, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.units(e, m, z => PA.Fr.rest(e, o, z), bits) == Done{(xs, c2)} : Ap.Rd(Ap.Elem.list(e))}, hm: @b:Ap.Bits() -> @ys:Ap.Elem.list(e) -> {PA.Fr.rest(e, o, b) == Done{(ys, c2)} : Ap.Rd(Ap.Elem.list(e))} -> {Ap.Frag.whole(e, q, ys) == 0n : Nat}) -> {Ap.Frag.whole(e, Nat.add(m, q), xs) == m : Nat}:
+  match m:
+    case 0n:
+      hm(bits, xs, h)
+    case 1n++p:
+      -G = {Ap.Frag.whole(e, 1n+Nat.add(p, q), xs) == 1n+p : Nat}
+      PA.Fr.then_out(e, G, b => Ap.Frag.units(e, p, z => PA.Fr.rest(e, o, z), b), 16384n, bits, Ap.Elem.read(e, 16384n, bits), {==}, xs, c2, h, +a => +r => +b => +ha => +hj => PA.Fr.join_out(e, G, a, Ap.Frag.units(e, p, z => PA.Fr.rest(e, o, z), b), Ap.Frag.units(e, p, z => PA.Fr.rest(e, o, z), b), {==}, xs, c2, hj, +ys => +hy => +ex => Fg.whole_unit(e, p, q, a, ys, xs, PA.El.len(e, 16384n, bits, a, Ap.Cur{r, b}, ha), ex, Fg.whole(e, p, q, o, b, ys, c2, hy, hm))))
+
+# Nothing whole in a value below 16K.
+def Fg.none(+e: Ap.Elem, q: Nat, +ys: Ap.Elem.list(e), +h: {Nat.is_lt(List.length(&2, Ap.Elem.of(e), ys), 16384n) == True{} : Bool}) -> {Ap.Frag.whole(e, q, ys) == 0n : Nat}:
+  match q:
+    case 0n:
+      {==}
+    case 1n++p:
+      (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), ys), 16384n), True{}, h) : {Ap.Frag.whole_if(x => Ap.Frag.whole(e, p, Ap.Frag.after(e, ys)), _) == 0n : Nat}; {==})
+
+def Fg.none_read(+e: Ap.Elem, +q: Nat, +b: Ap.Bits(), +ys: Ap.Elem.list(e), +c2: Ap.Cur, +h: {Ap.Frag.last(e, b) == Done{(ys, c2)} : Ap.Rd(Ap.Elem.list(e))}) -> {Ap.Frag.whole(e, q, ys) == 0n : Nat}:
+  Fg.none(e, q, ys, P.Bool.and_true_l(Nat.is_lt(List.length(&2, Ap.Elem.of(e), ys), 16384n), Ap.Elem.valid(e, ys), PA.Fr.last_dv(e, b, ys, c2, h)))
+
+def Fg.Out(+e: Ap.Elem, +q: Nat, +b: Ap.Bits(), +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits()) -> Data:
+  Fg.Same(b, Ap.Frag.all(e, q, xs, b2), rem2, Ap.Elem.after(e, xs))
+
+# The fragment under its header, as the writer gives it for m counted.
+def Fg.picked(+e: Ap.Elem, +p: Nat, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), +m: Nat, +w: Ap.Bits(), +em: {Ap.Frag.whole(e, 4n, xs) == m : Nat}, +ep: {Ap.Frag.pick(e, +ys => Ap.Frag.all(e, p, ys, b2), xs, b2, m) == Ap.Frag.head(m, w) : Ap.Bits()}, h: Fg.Same(bits, w, rem2, Ap.Elem.after(e, xs))) -> Fg.Out(e, 4n+p, Ap.Frag.head(m, bits), xs, rem2, b2):
+  match h:
+    case (+h1, h2):
+      ((%Equal.sym(Nat, Ap.Frag.whole(e, 4n, xs), m, em) : {Ap.Frag.head(m, bits) == Ap.Frag.pick(e, +ys => Ap.Frag.all(e, p, ys, b2), xs, b2, _) : Ap.Bits()}; (%Equal.sym(Ap.Bits(), Ap.Frag.pick(e, +ys => Ap.Frag.all(e, p, ys, b2), xs, b2, m), Ap.Frag.head(m, w), ep) : {Ap.Frag.head(m, bits) == _ : Ap.Bits()}; (%h1 : {Ap.Frag.head(m, bits) == Ap.Frag.head(m, _) : Ap.Bits()}; {==}))), h2)
+
+def Fg.size(+e: Ap.Elem, +p: Nat, +m: Nat, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), +h: {Ap.Frag.size(e, b => Ap.Frag.go(e, p, b), m, bits) == Done{(xs, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))}, ih: @b:Ap.Bits() -> @ys:Ap.Elem.list(e) -> {Ap.Frag.go(e, p, b) == Done{(ys, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))} -> Fg.Out(e, p, b, ys, rem2, b2)) -> Fg.Out(e, 4n+p, Ap.Frag.head(m, bits), xs, rem2, b2):
+  match m:
+    case 0n:
+      PA.Rd.absurd(Ap.Elem.list(e), Fg.Out(e, 4n+p, Ap.Frag.head(0n, bits), xs, rem2, b2), B.Invalid{192}, xs, Ap.Cur{rem2, b2}, h)
+    case 1n:
+      Fg.picked(e, p, bits, xs, rem2, b2, 1n, Ap.Frag.put(e, 1n, xs, +ys => Ap.Frag.put_last(e, ys, b2)), Fg.whole(e, 1n, 3n, None{}, bits, xs, Ap.Cur{rem2, b2}, h, +b => +ys => +hy => Fg.none_read(e, 3n, b, ys, Ap.Cur{rem2, b2}, hy)), {==}, Fg.units(e, 1n, None{}, bits, xs, rem2, b2, h, +b => +ys => +hy => Fg.last(e, b, ys, rem2, b2, hy)))
+    case 2n:
+      Fg.picked(e, p, bits, xs, rem2, b2, 2n, Ap.Frag.put(e, 2n, xs, +ys => Ap.Frag.put_last(e, ys, b2)), Fg.whole(e, 2n, 2n, None{}, bits, xs, Ap.Cur{rem2, b2}, h, +b => +ys => +hy => Fg.none_read(e, 2n, b, ys, Ap.Cur{rem2, b2}, hy)), {==}, Fg.units(e, 2n, None{}, bits, xs, rem2, b2, h, +b => +ys => +hy => Fg.last(e, b, ys, rem2, b2, hy)))
+    case 3n:
+      Fg.picked(e, p, bits, xs, rem2, b2, 3n, Ap.Frag.put(e, 3n, xs, +ys => Ap.Frag.put_last(e, ys, b2)), Fg.whole(e, 3n, 1n, None{}, bits, xs, Ap.Cur{rem2, b2}, h, +b => +ys => +hy => Fg.none_read(e, 1n, b, ys, Ap.Cur{rem2, b2}, hy)), {==}, Fg.units(e, 3n, None{}, bits, xs, rem2, b2, h, +b => +ys => +hy => Fg.last(e, b, ys, rem2, b2, hy)))
+    case 4n:
+      Fg.picked(e, p, bits, xs, rem2, b2, 4n, Ap.Frag.put(e, 4n, xs, +ys => Ap.Frag.all(e, p, ys, b2)), Fg.whole(e, 4n, 0n, Some{p}, bits, xs, Ap.Cur{rem2, b2}, h, b => ys => hy => {==}), {==}, Fg.units(e, 4n, Some{p}, bits, xs, rem2, b2, h, ih))
+    case 5n++q:
+      PA.Rd.absurd(Ap.Elem.list(e), Fg.Out(e, 4n+p, Ap.Frag.head(5n+q, bits), xs, rem2, b2), B.Invalid{192}, xs, Ap.Cur{rem2, b2}, h)
+
+def Fg.headed(+m: Ap.Bits(), +bits: Ap.Bits(), +rest: Ap.Bits(), +w: Ap.Bits(), +r: Nat, +a: Nat, +em: {List.length(&2, Bool, m) == 6n : Nat}, +eb: {rest == List.append(&2, Bool, m, bits) : Ap.Bits()}, h: Fg.Same(Ap.Frag.head(Ap.Nat.of_bits(m), bits), w, r, a)) -> Fg.Same(True{} <> True{} <> rest, w, r, a):
+  match h:
+    case (+h1, h2):
+      (Equal.trans(Ap.Bits(), True{} <> True{} <> rest, Ap.Frag.head(Ap.Nat.of_bits(m), bits), w, (%Equal.sym(Ap.Bits(), Ap.Nat.to_bits(6n, Ap.Nat.of_bits(m)), m, Nat.to_of_bits(m, 6n, em)) : {True{} <> True{} <> rest == True{} <> True{} <> List.append(&2, Bool, _, bits) : Ap.Bits()}; (%eb : {True{} <> True{} <> rest == True{} <> True{} <> _ : Ap.Bits()}; {==})), h1), h2)
+
+def Fg.count(+e: Ap.Elem, +p: Nat, +rest: Ap.Bits(), r: Ap.Rd(Ap.Bits()), +er: {Ap.Bits.go(6n, 0n, rest) == r : Ap.Rd(Ap.Bits())}, +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), +h: {Ap.Frag.count(e, b => Ap.Frag.go(e, p, b), r) == Done{(xs, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))}, ih: @b:Ap.Bits() -> @ys:Ap.Elem.list(e) -> {Ap.Frag.go(e, p, b) == Done{(ys, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))} -> Fg.Out(e, p, b, ys, rem2, b2)) -> Fg.Out(e, 4n+p, True{} <> True{} <> rest, xs, rem2, b2):
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(Ap.Elem.list(e), Fg.Out(e, 4n+p, True{} <> True{} <> rest, xs, rem2, b2), err, xs, Ap.Cur{rem2, b2}, h)
+    case Done{(+m, Ap.Cur{+rem, +bits})}:
+      Fg.headed(m, bits, rest, Ap.Frag.all(e, 4n+p, xs, b2), rem2, Ap.Elem.after(e, xs), PA.Bits.len(m, Ap.Cur{rem, bits}, 6n, 0n, PA.Bits.spec(6n, 0n, rest, m, Ap.Cur{rem, bits}, er)), Bits.exact(6n, 0n, rest, m, Ap.Cur{rem, bits}, er), Fg.size(e, p, Ap.Nat.of_bits(m), bits, xs, rem2, b2, h, ih))
+
+# A value below 16K is written with its length, whatever fragments might come.
+def Fg.plain(+e: Ap.Elem, +p: Nat, +b: Ap.Bits(), +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), +h: {Ap.Frag.last(e, b) == Done{(xs, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))}) -> Fg.Out(e, 4n+p, b, xs, rem2, b2):
+  %Equal.sym(Nat, Ap.Frag.whole(e, 4n, xs), 0n, Fg.none_read(e, 4n, b, xs, Ap.Cur{rem2, b2}, h)) : Fg.Same(b, Ap.Frag.pick(e, +ys => Ap.Frag.all(e, p, ys, b2), xs, b2, _), rem2, Ap.Elem.after(e, xs))
+  Fg.last(e, b, xs, rem2, b2, h)
+
+def Fg.next(+e: Ap.Elem, +p: Nat, bits: Ap.Bits(), +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), +h: {Ap.Frag.next(e, b => Ap.Frag.go(e, p, b), bits) == Done{(xs, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))}, ih: @b:Ap.Bits() -> @ys:Ap.Elem.list(e) -> {Ap.Frag.go(e, p, b) == Done{(ys, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))} -> Fg.Out(e, p, b, ys, rem2, b2)) -> Fg.Out(e, 4n+p, bits, xs, rem2, b2):
+  match bits:
+    case True{} <> True{} <> +rest:
+      Fg.count(e, p, rest, Ap.Bits.go(6n, 0n, rest), {==}, xs, rem2, b2, h, ih)
+    case Nil{}:
+      Fg.plain(e, p, [], xs, rem2, b2, h)
+    case True{} <> Nil{}:
+      Fg.plain(e, p, [True{}], xs, rem2, b2, h)
+    case False{} <> +rest:
+      Fg.plain(e, p, False{} <> rest, xs, rem2, b2, h)
+    case True{} <> False{} <> +rest:
+      Fg.plain(e, p, True{} <> False{} <> rest, xs, rem2, b2, h)
+
+def Fg.go(+e: Ap.Elem, q: Nat, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), +h: {Ap.Frag.go(e, q, bits) == Done{(xs, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))}) -> Fg.Out(e, q, bits, xs, rem2, b2):
+  match q:
+    case 0n:
+      Fg.last(e, bits, xs, rem2, b2, h)
+    case 1n:
+      Fg.last(e, bits, xs, rem2, b2, h)
+    case 2n:
+      Fg.last(e, bits, xs, rem2, b2, h)
+    case 3n:
+      Fg.last(e, bits, xs, rem2, b2, h)
+    case 4n++p:
+      Fg.next(e, p, bits, xs, rem2, b2, h, +b => +ys => +hy => Fg.go(e, p, b, ys, rem2, b2, hy))
+
+def Fg.whole_al(+e: Ap.Elem, +rem: Nat, +bits: Ap.Bits(), +r1: Nat, +b1: Ap.Bits(), +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), sa: Canon(bits, Ap.Align.write(rem, b1), r1, 0n), h: Fg.Same(b1, Ap.Frag.all(e, 16n, xs, b2), rem2, Ap.Elem.after(e, xs))) -> Canon(bits, Ap.Frag.write(e, xs, rem, b2), rem2, Ap.Elem.after(e, xs)):
+  (a1, a2) = sa
+  match h:
+    case (+h1, +h2):
+      ((%h1 : {bits == Ap.Align.write(rem, _) : Ap.Bits()}; a1), h2)
+
+def Fg.al(+e: Ap.Elem, +rem: Nat, +bits: Ap.Bits(), ra: Ap.Rd(Unit), +era: {Ap.Align.go(rem, bits) == ra : Ap.Rd(Unit)}, +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), +h: {Ap.Frag.aligned(e, ra) == Done{(xs, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))}) -> Canon(bits, Ap.Frag.write(e, xs, rem, b2), rem2, Ap.Elem.after(e, xs)):
+  match ra:
+    case Fail{err}:
+      PA.Rd.absurd(Ap.Elem.list(e), Canon(bits, Ap.Frag.write(e, xs, rem, b2), rem2, Ap.Elem.after(e, xs)), err, xs, Ap.Cur{rem2, b2}, h)
+    case Done{(u, Ap.Cur{+r1, +b1})}:
+      Fg.whole_al(e, rem, bits, r1, b1, xs, rem2, b2, Align.sx(rem, bits, u, r1, b1, era), Fg.go(e, 16n, b1, xs, rem2, b2, h))
+
+def Fg.sx(+e: Ap.Elem, +rem: Nat, +bits: Ap.Bits(), +xs: Ap.Elem.list(e), +rem2: Nat, +b2: Ap.Bits(), +h: {Ap.Frag.read(e, Ap.Cur{rem, bits}) == Done{(xs, Ap.Cur{rem2, b2})} : Ap.Rd(Ap.Elem.list(e))}) -> Canon(bits, Ap.Frag.write(e, xs, rem, b2), rem2, Ap.Elem.after(e, xs)):
+  Fg.al(e, rem, bits, Ap.Align.go(rem, bits), {==}, xs, rem2, b2, h)
+
 # Open types and unconstrained strings
 # ------------------------------------
 
-def Open.sx.go(+rem: Nat, +bits: Ap.Bits(), +l: Nat, +r1: Nat, +b1: Ap.Bits(), +bs: B.Bytes(), +rem2: Nat, +bits2: Ap.Bits(), sl: Canon(bits, Ap.Len.write(l, rem, b1), r1, 0n), so: Canon(b1, Ap.Octets.write(bs, r1, bits2), rem2, r1) & {List.length(&2, U32, bs) == l : Nat}) -> Canon(bits, Ap.Open.write(bs, rem, bits2), rem2, Ap.Open.after(rem)):
-  (l1, +l2) = sl
-  (so2, len) = so
-  (o1, o2) = so2
-  slen = Equal.sym(Nat, List.length(&2, U32, bs), l, len)
-  ((%slen : {bits == Ap.Len.write(_, rem, Ap.Octets.write(bs, 0n, bits2)) : Ap.Bits()}; (%l2 : {bits == Ap.Len.write(l, rem, Ap.Octets.write(bs, _, bits2)) : Ap.Bits()}; (%o1 : {bits == Ap.Len.write(l, rem, _) : Ap.Bits()}; l1))), (%l2 : {rem2 == _ : Nat}; o2))
+def Open.sx(+rem: Nat, +bits: Ap.Bits(), +bs: B.Bytes(), +rem2: Nat, +bits2: Ap.Bits(), +e: {Ap.Open.read(Ap.Cur{rem, bits}) == Done{(bs, Ap.Cur{rem2, bits2})} : Ap.Rd(B.Bytes())}) -> Canon(bits, Ap.Open.write(bs, rem, bits2), rem2, Ap.Open.after(rem)):
+  Fg.sx(Ap.EOct{}, rem, bits, bs, rem2, bits2, e)
 
-def Open.sx.len(+rem: Nat, +bits: Ap.Bits(), rl: Ap.Rd(Nat), +erl: {Ap.Len.read(Ap.Cur{rem, bits}) == rl : Ap.Rd(Nat)}, +bs: B.Bytes(), +rem2: Nat, +bits2: Ap.Bits(), +e: {Ap.Open.count(rl) == Done{(bs, Ap.Cur{rem2, bits2})} : Ap.Rd(B.Bytes())}) -> Canon(bits, Ap.Open.write(bs, rem, bits2), rem2, Ap.Open.after(rem)):
-  match rl:
-    case Fail{err}:
-      PA.Rd.absurd(B.Bytes(), Canon(bits, Ap.Open.write(bs, rem, bits2), rem2, Ap.Open.after(rem)), err, bs, Ap.Cur{rem2, bits2}, e)
-    case Done{(+l, c)}:
-      match c:
-        case Ap.Cur{+r1, +b1}:
-          Open.sx.go(rem, bits, l, r1, b1, bs, rem2, bits2, Len.sx(rem, bits, l, r1, b1, erl), Octets.sx(l, r1, b1, bs, rem2, bits2, e))
+def UBitStr.sx(+rem: Nat, +bits: Ap.Bits(), +bs: Ap.Bits(), +rem2: Nat, +bits2: Ap.Bits(), +e: {Ap.UBitStr.read(Ap.Cur{rem, bits}) == Done{(bs, Ap.Cur{rem2, bits2})} : Ap.Rd(Ap.Bits())}) -> Canon(bits, Ap.UBitStr.write(bs, rem, bits2), rem2, Ap.UBitStr.after(bs, rem)):
+  Fg.sx(Ap.EBit{}, rem, bits, bs, rem2, bits2, e)
 
-def Open.sx(+rem: Nat, +bits: Ap.Bits(), +bs: B.Bytes(), +rem2: Nat, +bits2: Ap.Bits(), e: {Ap.Open.read(Ap.Cur{rem, bits}) == Done{(bs, Ap.Cur{rem2, bits2})} : Ap.Rd(B.Bytes())}) -> Canon(bits, Ap.Open.write(bs, rem, bits2), rem2, Ap.Open.after(rem)):
-  Open.sx.len(rem, bits, Ap.Len.read(Ap.Cur{rem, bits}), {==}, bs, rem2, bits2, e)
+def Open.exact(+rem: Nat, +bits: Ap.Bits(), +body: B.Bytes(), +r2: Nat, +rest: Ap.Bits(), c: Canon(bits, Ap.Open.write(body, rem, rest), r2, Ap.Open.after(rem))) -> {bits == Ap.Open.write(body, rem, rest) : Ap.Bits()} & {r2 == 0n : Nat} & ({Nat.is_lt(List.length(&2, U32, body), 16384n) == True{} : Bool} -> {Ap.Len.read(Ap.Cur{rem, bits}) == Done{(List.length(&2, U32, body), Ap.Cur{0n, Ap.Octets.write(body, 0n, rest)})} : Ap.Rd(Nat)}):
+  (+c1, c2) = c
+  +n = List.length(&2, U32, body)
+  +w = Ap.Octets.write(body, 0n, rest)
+  (c1, (c2, +hl => (%Equal.sym(Ap.Bits(), bits, Ap.Open.write(body, rem, rest), c1) : {Ap.Len.read(Ap.Cur{rem, _}) == Done{(n, Ap.Cur{0n, w})} : Ap.Rd(Nat)}; (%Equal.sym(Nat, Ap.Frag.whole(Ap.EOct{}, 4n, body), 0n, Fg.none(Ap.EOct{}, 4n, body, hl)) : {Ap.Len.read(Ap.Cur{rem, Ap.Align.write(rem, Ap.Frag.pick(Ap.EOct{}, +zs => Ap.Frag.all(Ap.EOct{}, 12n, zs, rest), body, rest, _))}) == Done{(n, Ap.Cur{0n, w})} : Ap.Rd(Nat)}; L.aper.len.roundtrip(n, rem, w, hl)))))
 
-def UBitStr.sx.go(+rem: Nat, +bits: Ap.Bits(), +l: Nat, +r1: Nat, +b1: Ap.Bits(), +bs: Ap.Bits(), +rem2: Nat, +bits2: Ap.Bits(), sl: Canon(bits, Ap.Len.write(l, rem, b1), r1, 0n), sb: Canon(b1, Ap.Bits.write(bs, r1, bits2), rem2, Ap.Bits.after(l, r1)) & {List.length(&2, Bool, bs) == l : Nat}) -> Canon(bits, Ap.UBitStr.write(bs, rem, bits2), rem2, Ap.UBitStr.after(bs, rem)):
-  (l1, +l2) = sl
-  (sb2, len) = sb
-  (b1e, b2e) = sb2
-  +slen = Equal.sym(Nat, List.length(&2, Bool, bs), l, len)
-  ((%slen : {bits == Ap.Len.write(_, rem, List.append(&2, Bool, bs, bits2)) : Ap.Bits()}; (%b1e : {bits == Ap.Len.write(l, rem, _) : Ap.Bits()}; l1)), (%slen : {rem2 == Ap.Rem.add(_, 0n) : Nat}; (%l2 : {rem2 == Ap.Rem.add(l, _) : Nat}; b2e)))
+def L.aper.open_type.exact(rem, bits, body, r2, rest, e):
+  Open.exact(rem, bits, body, r2, rest, Open.sx(rem, bits, body, r2, rest, e))
 
-def UBitStr.sx.len(+rem: Nat, +bits: Ap.Bits(), rl: Ap.Rd(Nat), +erl: {Ap.Len.read(Ap.Cur{rem, bits}) == rl : Ap.Rd(Nat)}, +bs: Ap.Bits(), +rem2: Nat, +bits2: Ap.Bits(), +e: {Ap.UBitStr.count(rl) == Done{(bs, Ap.Cur{rem2, bits2})} : Ap.Rd(Ap.Bits())}) -> Canon(bits, Ap.UBitStr.write(bs, rem, bits2), rem2, Ap.UBitStr.after(bs, rem)):
-  match rl:
-    case Fail{err}:
-      PA.Rd.absurd(Ap.Bits(), Canon(bits, Ap.UBitStr.write(bs, rem, bits2), rem2, Ap.UBitStr.after(bs, rem)), err, bs, Ap.Cur{rem2, bits2}, e)
-    case Done{(+l, c)}:
-      match c:
-        case Ap.Cur{+r1, +b1}:
-          UBitStr.sx.go(rem, bits, l, r1, b1, bs, rem2, bits2, Len.sx(rem, bits, l, r1, b1, erl), Bits.sx(l, r1, b1, bs, rem2, bits2, e))
-
-def UBitStr.sx(+rem: Nat, +bits: Ap.Bits(), +bs: Ap.Bits(), +rem2: Nat, +bits2: Ap.Bits(), e: {Ap.UBitStr.read(Ap.Cur{rem, bits}) == Done{(bs, Ap.Cur{rem2, bits2})} : Ap.Rd(Ap.Bits())}) -> Canon(bits, Ap.UBitStr.write(bs, rem, bits2), rem2, Ap.UBitStr.after(bs, rem)):
-  UBitStr.sx.len(rem, bits, Ap.Len.read(Ap.Cur{rem, bits}), {==}, bs, rem2, bits2, e)
+def L.aper.fragments.sent(e, xs, bits, body, rem, rest, p):
+  ({==}, ({==}, ({==}, ({==}, ({==}, ((+e0 => (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n), True{}, e0) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, Ap.Frag.whole_if(y => Ap.Frag.whole(e, 3n, Ap.Frag.after(e, xs)), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 0n) : Ap.Bits()}; {==})), ((+e0 => +e1 => (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n), False{}, e0) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, Ap.Frag.whole_if(y => Ap.Frag.whole(e, 3n, Ap.Frag.after(e, xs)), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 1n) : Ap.Bits()}; (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, xs)), 16384n), True{}, e1) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 1n+Ap.Frag.whole_if(y => Ap.Frag.whole(e, 2n, Ap.Frag.after(e, Ap.Frag.after(e, xs))), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 1n) : Ap.Bits()}; {==}))), ((+e0 => +e1 => +e2 => (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n), False{}, e0) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, Ap.Frag.whole_if(y => Ap.Frag.whole(e, 3n, Ap.Frag.after(e, xs)), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 2n) : Ap.Bits()}; (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, xs)), 16384n), False{}, e1) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 1n+Ap.Frag.whole_if(y => Ap.Frag.whole(e, 2n, Ap.Frag.after(e, Ap.Frag.after(e, xs))), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 2n) : Ap.Bits()}; (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, xs))), 16384n), True{}, e2) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 1n+1n+Ap.Frag.whole_if(y => Ap.Frag.whole(e, 1n, Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs)))), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 2n) : Ap.Bits()}; {==})))), ((+e0 => +e1 => +e2 => +e3 => (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n), False{}, e0) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, Ap.Frag.whole_if(y => Ap.Frag.whole(e, 3n, Ap.Frag.after(e, xs)), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 3n) : Ap.Bits()}; (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, xs)), 16384n), False{}, e1) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 1n+Ap.Frag.whole_if(y => Ap.Frag.whole(e, 2n, Ap.Frag.after(e, Ap.Frag.after(e, xs))), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 3n) : Ap.Bits()}; (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, xs))), 16384n), False{}, e2) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 1n+1n+Ap.Frag.whole_if(y => Ap.Frag.whole(e, 1n, Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs)))), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 3n) : Ap.Bits()}; (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs)))), 16384n), True{}, e3) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 1n+1n+1n+Ap.Frag.whole_if(y => Ap.Frag.whole(e, 0n, Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs))))), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 3n) : Ap.Bits()}; {==}))))), (+e0 => +e1 => +e2 => +e3 => (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), xs), 16384n), False{}, e0) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, Ap.Frag.whole_if(y => Ap.Frag.whole(e, 3n, Ap.Frag.after(e, xs)), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 4n) : Ap.Bits()}; (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, xs)), 16384n), False{}, e1) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 1n+Ap.Frag.whole_if(y => Ap.Frag.whole(e, 2n, Ap.Frag.after(e, Ap.Frag.after(e, xs))), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 4n) : Ap.Bits()}; (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, xs))), 16384n), False{}, e2) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 1n+1n+Ap.Frag.whole_if(y => Ap.Frag.whole(e, 1n, Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs)))), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 4n) : Ap.Bits()}; (%Equal.sym(Bool, Nat.is_lt(List.length(&2, Ap.Elem.of(e), Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs)))), 16384n), False{}, e3) : {Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 1n+1n+1n+Ap.Frag.whole_if(y => Ap.Frag.whole(e, 0n, Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, Ap.Frag.after(e, xs))))), _)) == Ap.Frag.pick(e, +zs => Ap.Frag.all(e, p, zs, rest), xs, rest, 4n) : Ap.Bits()}; {==}))))))))))))))
 
 def WBitStr.sx.ok(+rem: Nat, +bits: Ap.Bits(), +bs0: Ap.Bits(), +r3: Nat, +b3: Ap.Bits(), ok: Bool, +bs: Ap.Bits(), +rem2: Nat, +bits2: Ap.Bits(), +e: {Ap.XBits.of(bs0, Ap.Cur{r3, b3}, ok) == Done{(bs, Ap.Cur{rem2, bits2})} : Ap.Rd(Ap.Bits())}, su: Canon(bits, Ap.UBitStr.write(bs0, rem, b3), r3, Ap.UBitStr.after(bs0, rem))) -> Canon(bits, Ap.UBitStr.write(bs, rem, bits2), rem2, Ap.UBitStr.after(bs, rem)):
   match ok:

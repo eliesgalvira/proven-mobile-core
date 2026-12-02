@@ -281,6 +281,28 @@ def Ies.no_dups(ies: List<&2, Ie>) -> Bool:
     case +ie <> +more:
       Bool.and(Bool.not(Ies.has(Ie.id(ie), more)), Ies.no_dups(more))
 
+# At most n IEs.
+def Ies.few(n: Nat, ies: List<&2, Ie>) -> Bool:
+  match n ies:
+    case _ Nil{}:
+      True{}
+    case 0n ie <> more:
+      False{}
+    case 1n+p ie <> more:
+      Ies.few(p, more)
+
+# No id repeats, among 256 IEs at most: comparing ids costs the square of their
+# number, and a message of 262144 octets holds 52000. No message of §9.2 has 64.
+def Ies.once_if(ies: List<&2, Ie>, few: Bool) -> Bool:
+  match few:
+    case True{}:
+      Ies.no_dups(ies)
+    case False{}:
+      False{}
+
+def Ies.once(+ies: List<&2, Ie>) -> Bool:
+  Ies.once_if(ies, Ies.few(256n, ies))
+
 def Ids.has(+id: U32, ids: List<&2, U32>) -> Bool:
   match ids:
     case Nil{}:
@@ -332,7 +354,7 @@ def View.gate(ies: List<&2, Ie>, ok: Bool) -> Result<&2, &2, B.Err, List<&2, Ie>
       Fail{B.Invalid{0}}
 
 def View.prelude(+known: List<&2, U32>, +ies: List<&2, Ie>) -> Result<&2, &2, B.Err, List<&2, Ie>>:
-  View.gate(ies, Bool.and(Ies.no_dups(ies), Ies.comprehended(known, ies)))
+  View.gate(ies, Bool.and(Ies.once(ies), Ies.comprehended(known, ies)))
 
 def View.whole(-A: Data, v: A, ok: Bool) -> Result<&2, &2, B.Err, A>:
   match ok:

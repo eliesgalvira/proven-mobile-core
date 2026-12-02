@@ -49,33 +49,37 @@ def Tx.kept(+tx: S.Tx, +st: S.State, +e: {S.Tx.keeps_sessions(tx) == True{} : Bo
       eh
     case S.Put{key, ue}:
       Empty.absurd({Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, P.Refute.bool(e))
-    case S.Rephase{key, phase}:
+    case S.Rephase{key, phase, +sent}:
+      match st:
+        case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+          eh
+    case S.Owe{key, psi}:
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           eh
     case S.Del{key}:
       Empty.absurd({Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, P.Refute.bool(e))
-    case S.PutSession{key, s}:
+    case S.Aside{S.PutSession{key, s}}:
       Empty.absurd({Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, P.Refute.bool(e))
-    case S.Revar{+key, +v}:
+    case S.Aside{S.Revar{+key, +v}}:
       match st:
         case S.State{config, subs, assocs, ues, +sessions, pfcp_seq, next_ue, n4}:
           Re.none(key, v, sessions, k, eh)
-    case S.DelSession{key}:
+    case S.Aside{S.DelSession{key}}:
       Empty.absurd({Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, P.Refute.bool(e))
-    case S.Subs{new}:
+    case S.Aside{S.Subs{new}}:
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           eh
-    case S.SetLink{link}:
+    case S.Aside{S.SetLink{link}}:
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           eh
-    case S.BumpUe{bk}:
+    case S.Aside{S.BumpUe{bk}}:
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           eh
-    case S.BumpSeq{n}:
+    case S.Aside{S.BumpSeq{n}}:
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           eh
@@ -92,8 +96,15 @@ def L.kernel.bad_pdu.only_error_indication(st, entropy, assoc, stream, len, byte
   %se : {R.Route.of_pdu(st, assoc, stream, entropy, _) == (st, N.Ngap.bad_pdu(assoc)) : N.Step()}
   {==}
 
+def Early.if(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +b: Bool, +eb: {N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)) == b : Bool}, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)) == False{} : Bool}, +ea: {S.Assocs.has(assoc, S.State.assocs(st)) == False{} : Bool}) -> {K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : S.State} & ({N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)) == False{} : Bool} -> {N.Acts.refusal(assoc, K.Kernel.actions(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == True{} : Bool}):
+  match b:
+    case True{}:
+      (%Equal.sym(Result<&2, &2, B.Err, Fr.Pdu>, Fr.Pdu.read(bytes), Done{Fr.Pdu{kind, code, crit, value}}, ep) : {K.Kernel.state(R.Route.of_pdu(st, assoc, stream, entropy, _)) == st : S.State} & ({N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)) == False{} : Bool} -> {N.Acts.refusal(assoc, K.Kernel.actions(R.Route.of_pdu(st, assoc, stream, entropy, _))) == True{} : Bool}); (%Equal.sym(Bool, N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)), True{}, eb) : {K.Kernel.state(R.Route.of_kind(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), entropy, value, _)) == st : S.State} & ({_ == False{} : Bool} -> {N.Acts.refusal(assoc, K.Kernel.actions(R.Route.of_kind(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), entropy, value, _))) == True{} : Bool}); ({==}, ne => Empty.absurd({N.Acts.refusal(assoc, [N.Note{F.Warn{}, "NGAP: Error Indication received"}]) == True{} : Bool}, P.Refute.true_false(ne)))))
+    case False{}:
+      (%Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), R.Route.ready(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, False{}), PW.Rt.refused(st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, ep, ei, P.Bool.or_false(N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)), N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)), en, eb), ea)) : {K.Kernel.state(_) == st : S.State} & ({N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)) == False{} : Bool} -> {N.Acts.refusal(assoc, K.Kernel.actions(_)) == True{} : Bool}); ({==}, ne => PW.Walk.refusal(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy)))
+
 def L.amf.ng_setup.first(st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, ep, ei, en, ea):
-  PW.Rt.refused(st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, ep, ei, en, ea)
+  Early.if(st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)), {==}, ep, ei, en, ea)
 
 # Sieves
 # ------
@@ -197,7 +208,7 @@ def Key.split(-P: Type, +amf: B.Bytes(), some: {N.Ngap.ue_key(amf) == Some{N.Nga
 # A UE message whose AMF-UE-NGAP-ID names no context, or a context another
 # association has, keeps the state (ed, ef, eg, hn, ho: {==} for a given
 # message).
-def Owner.kept(-A: Data, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, -view: List<&2, Fr.Ie> -> Result<&2, &2, B.Err, A>, -f: Result<&2, &2, B.Err, A> -> N.GOut(), -g: Maybe<&2, U32> -> N.GOut(), -h: Maybe<&2, S.Ue> -> N.GOut(), +v: A, +amf: B.Bytes(), +ran: B.Bytes(), +ue: S.Ue, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)) == False{} : Bool}, +ed: {f(view(ies)) == R.Route.d2(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(kind), U32.to_nat(code))) : N.GOut()}, +ev: {view(ies) == Done{v} : Result<&2, &2, B.Err, A>}, +ef: {g(N.Ngap.ue_key(amf)) == f(Done{v}) : N.GOut()}, eg: {h(Gmm.Gmm.owner(st, assoc, N.Ngap.of_big(amf), ran)) == g(Some{N.Ngap.of_big(amf)}) : N.GOut()}, eu: {Tb.Table.get(S.Ue, N.Ngap.of_big(amf), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, ea: {U32.is_eq(S.Ue.assoc(ue), assoc) == False{} : Bool}, hn: {K.Kernel.state(N.Step.of(st, g(None{}))) == st : S.State}, ho: {K.Kernel.state(N.Step.of(st, h(None{}))) == st : S.State}) -> {K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : S.State}:
+def Owner.kept(-A: Data, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, -view: List<&2, Fr.Ie> -> Result<&2, &2, B.Err, A>, -f: Result<&2, &2, B.Err, A> -> N.GOut(), -g: Maybe<&2, U32> -> N.GOut(), -h: Maybe<&2, S.Ue> -> N.GOut(), +v: A, +amf: B.Bytes(), +ran: B.Bytes(), +ue: S.Ue, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {PW.Rt.apart(kind, code) == False{} : Bool}, +ed: {f(view(ies)) == R.Route.d2(True{}, st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(kind), U32.to_nat(code))) : N.GOut()}, +ev: {view(ies) == Done{v} : Result<&2, &2, B.Err, A>}, +ef: {g(N.Ngap.ue_key(amf)) == f(Done{v}) : N.GOut()}, eg: {h(Gmm.Gmm.owner(st, assoc, N.Ngap.of_big(amf), ran)) == g(Some{N.Ngap.of_big(amf)}) : N.GOut()}, eu: {Tb.Table.get(S.Ue, N.Ngap.of_big(amf), S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, ea: {U32.is_eq(S.Ue.assoc(ue), assoc) == False{} : Bool}, hn: {K.Kernel.state(N.Step.of(st, g(None{}))) == st : S.State}, ho: {K.Kernel.state(N.Step.of(st, h(None{}))) == st : S.State}) -> {K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : S.State}:
   PW.Rt.keeps(st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, ep, ei, en, +eup => Key.split({K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : S.State}, amf, eid => PW.Rt.owned(A, x => {K.Kernel.state(x) == st : S.State}, st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, view, f, g, h, v, amf, N.Ngap.of_big(amf), ran, None{}, ep, ei, en, eup, ed, ev, ef, eid, eg, PW.Rt.other(st, assoc, N.Ngap.of_big(amf), ran, ue, eu, ea), ho), none => PW.Rt.ue(A, x => {K.Kernel.state(x) == st : S.State}, st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, view, f, g, v, amf, None{}, ep, ei, en, eup, ed, ev, ef, none, hn)))
 
 def L.amf.ue_context_release.owner_only(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, pdus, cause, uli, rel, diag, oks, fails, nas, loc, ue, eu, ea, ei):
@@ -227,7 +238,7 @@ def L.amf.release.complete_forgets(st, entropy, assoc, stream, len, bytes, crit,
   PW.Rt.owned(V.UEContextReleaseComplete.View, x => {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(x))) == None{} : Maybe<&2, S.Ue>} & {S.Sessions.of_ue(k, S.State.sessions(K.Kernel.state(x))) == [] : Tb.Table(S.Session)}, st, entropy, assoc, stream, len, bytes, 1, 41, crit, value, ies, c, i => V.UEContextReleaseComplete.view(i), r => Gmm.Gmm.release_complete_of_view(st, assoc, r), m => Gmm.Gmm.release_complete_key(st, assoc, ran, m), o => Gmm.Gmm.release_complete_ue(st, assoc, k, o, S.Ue.released(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran)), V.UEContextReleaseComplete.View{amf, ran, uli, rel, diag}, amf, k, ran, Some{ue}, ep, ei, {==}, eup, {==}, ev, {==}, eid, {==}, eo, Tx.forget(k, Up.N4.deletions(S.Sessions.of_ue(k, S.State.sessions(st)), S.State.pfcp_seq(st)), List.append(&2, N.Act, N.Guard.cancel(k, S.Ue.guard(ue)), List.append(&2, N.Act, Ho.Ho.leg_drop(k, S.Ue.phase(ue), N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())), [N.Note{F.Info{}, "NGAP: UE context released"}])), st))
 
 # A phase change in place leaves every conflict as it was.
-def Ue.conflicts_rephase(hit: Bool, u: S.Ue, v: S.Ue, p: S.Phase) -> {S.Ue.conflicts(u, S.Ue.rephase_if(v, p, hit)) == S.Ue.conflicts(u, v) : Bool}:
+def Ue.conflicts_rephase(hit: Bool, u: S.Ue, v: S.Ue, p: S.Phase, +sent: Maybe<&2, S.Sent>) -> {S.Ue.conflicts(u, S.Ue.rephase_if(v, p, sent, hit)) == S.Ue.conflicts(u, v) : Bool}:
   match hit:
     case False{}:
       {==}
@@ -236,7 +247,7 @@ def Ue.conflicts_rephase(hit: Bool, u: S.Ue, v: S.Ue, p: S.Phase) -> {S.Ue.confl
         case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
           {==}
 
-def Ue.conflicts_rephase_l(hit: Bool, u: S.Ue, v: S.Ue, p: S.Phase) -> {S.Ue.conflicts(S.Ue.rephase_if(u, p, hit), v) == S.Ue.conflicts(u, v) : Bool}:
+def Ue.conflicts_rephase_l(hit: Bool, u: S.Ue, v: S.Ue, p: S.Phase, +sent: Maybe<&2, S.Sent>) -> {S.Ue.conflicts(S.Ue.rephase_if(u, p, sent, hit), v) == S.Ue.conflicts(u, v) : Bool}:
   match hit:
     case False{}:
       {==}
@@ -245,48 +256,48 @@ def Ue.conflicts_rephase_l(hit: Bool, u: S.Ue, v: S.Ue, p: S.Phase) -> {S.Ue.con
         case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
           {==}
 
-def Row.conflicts_rephase(key: U32, u: S.Ue, k: U32, v: S.Ue, p: S.Phase, hit: Bool) -> {S.Row.conflicts(key, u, k, S.Ue.rephase_if(v, p, hit)) == S.Row.conflicts(key, u, k, v) : Bool}:
-  e = Equal.sym(Bool, S.Ue.conflicts(u, S.Ue.rephase_if(v, p, hit)), S.Ue.conflicts(u, v), Ue.conflicts_rephase(hit, u, v, p))
+def Row.conflicts_rephase(key: U32, u: S.Ue, k: U32, v: S.Ue, p: S.Phase, +sent: Maybe<&2, S.Sent>, hit: Bool) -> {S.Row.conflicts(key, u, k, S.Ue.rephase_if(v, p, sent, hit)) == S.Row.conflicts(key, u, k, v) : Bool}:
+  e = Equal.sym(Bool, S.Ue.conflicts(u, S.Ue.rephase_if(v, p, sent, hit)), S.Ue.conflicts(u, v), Ue.conflicts_rephase(hit, u, v, p, sent))
   %e : {Bool.or(U32.is_eq(k, key), _) == Bool.or(U32.is_eq(k, key), S.Ue.conflicts(u, v)) : Bool}
   {==}
 
-def Row.conflicts_rephase_l(key: U32, u: S.Ue, k: U32, v: S.Ue, p: S.Phase, hit: Bool) -> {S.Row.conflicts(key, S.Ue.rephase_if(u, p, hit), k, v) == S.Row.conflicts(key, u, k, v) : Bool}:
-  e = Equal.sym(Bool, S.Ue.conflicts(S.Ue.rephase_if(u, p, hit), v), S.Ue.conflicts(u, v), Ue.conflicts_rephase_l(hit, u, v, p))
+def Row.conflicts_rephase_l(key: U32, u: S.Ue, k: U32, v: S.Ue, p: S.Phase, +sent: Maybe<&2, S.Sent>, hit: Bool) -> {S.Row.conflicts(key, S.Ue.rephase_if(u, p, sent, hit), k, v) == S.Row.conflicts(key, u, k, v) : Bool}:
+  e = Equal.sym(Bool, S.Ue.conflicts(S.Ue.rephase_if(u, p, sent, hit), v), S.Ue.conflicts(u, v), Ue.conflicts_rephase_l(hit, u, v, p, sent))
   %e : {Bool.or(U32.is_eq(k, key), _) == Bool.or(U32.is_eq(k, key), S.Ue.conflicts(u, v)) : Bool}
   {==}
 
-def Clear.rephase(+key2: U32, +u: S.Ue, +key: U32, +p: S.Phase, ues: Tb.Table(S.Ue)) -> {S.Ues.clear(key2, u, S.Ues.rephase(key, p, ues)) == S.Ues.clear(key2, u, ues) : Bool}:
+def Clear.rephase(+key2: U32, +u: S.Ue, +key: U32, +p: S.Phase, +sent: Maybe<&2, S.Sent>, ues: Tb.Table(S.Ue)) -> {S.Ues.clear(key2, u, S.Ues.rephase(key, p, sent, ues)) == S.Ues.clear(key2, u, ues) : Bool}:
   match ues:
     case Nil{}:
       {==}
     case (+k, +v) <> +more:
-      e1 = Equal.sym(Bool, S.Row.conflicts(key2, u, k, S.Ue.rephase_if(v, p, U32.is_eq(k, key))), S.Row.conflicts(key2, u, k, v), Row.conflicts_rephase(key2, u, k, v, p, U32.is_eq(k, key)))
-      %e1 : {Bool.and(Bool.not(_), S.Ues.clear(key2, u, S.Ues.rephase(key, p, more))) == Bool.and(Bool.not(S.Row.conflicts(key2, u, k, v)), S.Ues.clear(key2, u, more)) : Bool}
-      e2 = Equal.sym(Bool, S.Ues.clear(key2, u, S.Ues.rephase(key, p, more)), S.Ues.clear(key2, u, more), Clear.rephase(key2, u, key, p, more))
+      e1 = Equal.sym(Bool, S.Row.conflicts(key2, u, k, S.Ue.rephase_if(v, p, sent, U32.is_eq(k, key))), S.Row.conflicts(key2, u, k, v), Row.conflicts_rephase(key2, u, k, v, p, sent, U32.is_eq(k, key)))
+      %e1 : {Bool.and(Bool.not(_), S.Ues.clear(key2, u, S.Ues.rephase(key, p, sent, more))) == Bool.and(Bool.not(S.Row.conflicts(key2, u, k, v)), S.Ues.clear(key2, u, more)) : Bool}
+      e2 = Equal.sym(Bool, S.Ues.clear(key2, u, S.Ues.rephase(key, p, sent, more)), S.Ues.clear(key2, u, more), Clear.rephase(key2, u, key, p, sent, more))
       %e2 : {Bool.and(Bool.not(S.Row.conflicts(key2, u, k, v)), _) == Bool.and(Bool.not(S.Row.conflicts(key2, u, k, v)), S.Ues.clear(key2, u, more)) : Bool}
       {==}
 
-def Clear.subject_rephase(+key: U32, +u: S.Ue, +p: S.Phase, +hit: Bool, ues: Tb.Table(S.Ue)) -> {S.Ues.clear(key, S.Ue.rephase_if(u, p, hit), ues) == S.Ues.clear(key, u, ues) : Bool}:
+def Clear.subject_rephase(+key: U32, +u: S.Ue, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +hit: Bool, ues: Tb.Table(S.Ue)) -> {S.Ues.clear(key, S.Ue.rephase_if(u, p, sent, hit), ues) == S.Ues.clear(key, u, ues) : Bool}:
   match ues:
     case Nil{}:
       {==}
     case (+k, +v) <> +more:
-      e1 = Equal.sym(Bool, S.Row.conflicts(key, S.Ue.rephase_if(u, p, hit), k, v), S.Row.conflicts(key, u, k, v), Row.conflicts_rephase_l(key, u, k, v, p, hit))
-      %e1 : {Bool.and(Bool.not(_), S.Ues.clear(key, S.Ue.rephase_if(u, p, hit), more)) == Bool.and(Bool.not(S.Row.conflicts(key, u, k, v)), S.Ues.clear(key, u, more)) : Bool}
-      e2 = Equal.sym(Bool, S.Ues.clear(key, S.Ue.rephase_if(u, p, hit), more), S.Ues.clear(key, u, more), Clear.subject_rephase(key, u, p, hit, more))
+      e1 = Equal.sym(Bool, S.Row.conflicts(key, S.Ue.rephase_if(u, p, sent, hit), k, v), S.Row.conflicts(key, u, k, v), Row.conflicts_rephase_l(key, u, k, v, p, sent, hit))
+      %e1 : {Bool.and(Bool.not(_), S.Ues.clear(key, S.Ue.rephase_if(u, p, sent, hit), more)) == Bool.and(Bool.not(S.Row.conflicts(key, u, k, v)), S.Ues.clear(key, u, more)) : Bool}
+      e2 = Equal.sym(Bool, S.Ues.clear(key, S.Ue.rephase_if(u, p, sent, hit), more), S.Ues.clear(key, u, more), Clear.subject_rephase(key, u, p, sent, hit, more))
       %e2 : {Bool.and(Bool.not(S.Row.conflicts(key, u, k, v)), _) == Bool.and(Bool.not(S.Row.conflicts(key, u, k, v)), S.Ues.clear(key, u, more)) : Bool}
       {==}
 
-def Unique.rephase(+key: U32, +p: S.Phase, ues: Tb.Table(S.Ue)) -> {S.Ues.unique(S.Ues.rephase(key, p, ues)) == S.Ues.unique(ues) : Bool}:
+def Unique.rephase(+key: U32, +p: S.Phase, +sent: Maybe<&2, S.Sent>, ues: Tb.Table(S.Ue)) -> {S.Ues.unique(S.Ues.rephase(key, p, sent, ues)) == S.Ues.unique(ues) : Bool}:
   match ues:
     case Nil{}:
       {==}
     case (+k, +u) <> +more:
-      e1 = Equal.sym(Bool, S.Ues.clear(k, S.Ue.rephase_if(u, p, U32.is_eq(k, key)), S.Ues.rephase(key, p, more)), S.Ues.clear(k, u, S.Ues.rephase(key, p, more)), Clear.subject_rephase(k, u, p, U32.is_eq(k, key), S.Ues.rephase(key, p, more)))
-      %e1 : {Bool.and(_, S.Ues.unique(S.Ues.rephase(key, p, more))) == Bool.and(S.Ues.clear(k, u, more), S.Ues.unique(more)) : Bool}
-      e2 = Equal.sym(Bool, S.Ues.clear(k, u, S.Ues.rephase(key, p, more)), S.Ues.clear(k, u, more), Clear.rephase(k, u, key, p, more))
-      %e2 : {Bool.and(_, S.Ues.unique(S.Ues.rephase(key, p, more))) == Bool.and(S.Ues.clear(k, u, more), S.Ues.unique(more)) : Bool}
-      e3 = Equal.sym(Bool, S.Ues.unique(S.Ues.rephase(key, p, more)), S.Ues.unique(more), Unique.rephase(key, p, more))
+      e1 = Equal.sym(Bool, S.Ues.clear(k, S.Ue.rephase_if(u, p, sent, U32.is_eq(k, key)), S.Ues.rephase(key, p, sent, more)), S.Ues.clear(k, u, S.Ues.rephase(key, p, sent, more)), Clear.subject_rephase(k, u, p, sent, U32.is_eq(k, key), S.Ues.rephase(key, p, sent, more)))
+      %e1 : {Bool.and(_, S.Ues.unique(S.Ues.rephase(key, p, sent, more))) == Bool.and(S.Ues.clear(k, u, more), S.Ues.unique(more)) : Bool}
+      e2 = Equal.sym(Bool, S.Ues.clear(k, u, S.Ues.rephase(key, p, sent, more)), S.Ues.clear(k, u, more), Clear.rephase(k, u, key, p, sent, more))
+      %e2 : {Bool.and(_, S.Ues.unique(S.Ues.rephase(key, p, sent, more))) == Bool.and(S.Ues.clear(k, u, more), S.Ues.unique(more)) : Bool}
+      e3 = Equal.sym(Bool, S.Ues.unique(S.Ues.rephase(key, p, sent, more)), S.Ues.unique(more), Unique.rephase(key, p, sent, more))
       %e3 : {Bool.and(S.Ues.clear(k, u, more), _) == Bool.and(S.Ues.clear(k, u, more), S.Ues.unique(more)) : Bool}
       {==}
 
@@ -305,9 +316,8 @@ def Down.unique(st: S.State, +assoc: U32, e: {S.Ues.unique(S.State.ues(st)) == T
 # ------------------------
 
 def Plain.keyed(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, len: U32, +bytes: B.Bytes(), crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, c: Ap.Cur, +amf: B.Bytes(), +k: U32, +ran: B.Bytes(), +nas: B.Bytes(), uli: G.UserLocationInformation, +ue: S.Ue, +ctx: Sec.Nas.Ctx, err: B.Err, ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 46, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, ev: {V.UplinkNASTransport.view(ies) == Done{V.UplinkNASTransport.View{amf, ran, nas, uli}} : Result<&2, &2, B.Err, V.UplinkNASTransport.View>}, eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, eo: {Gmm.Gmm.owner(st, assoc, k, ran) == Some{ue} : Maybe<&2, S.Ue>}, ec: {S.Phase.ctx(S.Ue.phase(ue)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}, ef: {Sec.Nas.unprotect(ctx, nas) == Fail{err} : Result<&2, &2, B.Err, Sec.Nas.Unprotected>}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : S.State}:
-  sec = Equal.sym(Maybe<&2, Sec.Nas.Ctx>, S.Phase.ctx(S.Ue.phase(ue)), Some{ctx}, ec)
   sef = Equal.sym(Result<&2, &2, B.Err, Sec.Nas.Unprotected>, Sec.Nas.unprotect(ctx, nas), Fail{err}, ef)
-  PW.Rt.owned(V.UplinkNASTransport.View, x => {K.Kernel.state(x) == st : S.State}, st, entropy, assoc, stream, len, bytes, 0, 46, crit, value, ies, c, i => V.UplinkNASTransport.view(i), r => Gmm.Gmm.uplink_of_view(st, assoc, stream, entropy, r), m => Gmm.Gmm.uplink_key(st, assoc, ran, nas, entropy, m), o => Gmm.Gmm.uplink_ue(st, assoc, k, nas, entropy, o), V.UplinkNASTransport.View{amf, ran, nas, uli}, amf, k, ran, Some{ue}, ep, ei, {==}, eup, {==}, ev, {==}, eid, {==}, eo, (%sec : {K.Kernel.state(N.Step.of(st, Gmm.Gmm.secured(st, k, ue, entropy, nas, _))) == st : S.State}; (%sef : {K.Kernel.state(N.Step.of(st, Gmm.Gmm.opened(st, k, ue, entropy, _))) == st : S.State}; {==})))
+  PW.Rt.owned(V.UplinkNASTransport.View, x => {K.Kernel.state(x) == st : S.State}, st, entropy, assoc, stream, len, bytes, 0, 46, crit, value, ies, c, i => V.UplinkNASTransport.view(i), r => Gmm.Gmm.uplink_of_view(st, assoc, stream, entropy, r), m => Gmm.Gmm.uplink_key(st, assoc, ran, nas, entropy, m), o => Gmm.Gmm.uplink_ue(st, assoc, k, nas, entropy, o), V.UplinkNASTransport.View{amf, ran, nas, uli}, amf, k, ran, Some{ue}, ep, ei, {==}, eup, {==}, ev, {==}, eid, {==}, eo, (%Equal.sym(N.GOut(), Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Ue.phase(ue)), Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{ctx}), PW.Ul.ctx(st, k, ue, entropy, nas, S.Ue.phase(ue), ctx, ec)) : {K.Kernel.state(N.Step.of(st, _)) == st : S.State}; (%sef : {K.Kernel.state(N.Step.of(st, Gmm.Gmm.opened(st, k, ue, entropy, _))) == st : S.State}; {==})))
 
 def L.amf.nas.plaintext_after_security(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, nas, uli, ue, ctx, err, ep, ei, ev, eo, ec, ef):
   PW.Rt.keeps(st, entropy, assoc, stream, len, bytes, 0, 46, crit, value, ies, c, ep, ei, {==}, +eup => Key.split({K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : S.State}, amf, eid => Plain.keyed(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, N.Ngap.of_big(amf), ran, nas, uli, ue, ctx, err, ep, ei, ev, eid, eo, ec, ef, eup), none => PW.Rt.ue(V.UplinkNASTransport.View, x => {K.Kernel.state(x) == st : S.State}, st, entropy, assoc, stream, len, bytes, 0, 46, crit, value, ies, c, i => V.UplinkNASTransport.view(i), r => Gmm.Gmm.uplink_of_view(st, assoc, stream, entropy, r), m => Gmm.Gmm.uplink_key(st, assoc, ran, nas, entropy, m), V.UplinkNASTransport.View{amf, ran, nas, uli}, amf, None{}, ep, ei, {==}, eup, {==}, ev, {==}, none, {==})))
@@ -324,7 +334,11 @@ def Cfgv.tx(tx: S.Tx, +st: S.State) -> {S.State.config(S.Tx.apply(tx, st)) == S.
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           {==}
-    case S.Rephase{key, phase}:
+    case S.Rephase{key, phase, +sent}:
+      match st:
+        case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+          {==}
+    case S.Owe{key, psi}:
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           {==}
@@ -332,31 +346,7 @@ def Cfgv.tx(tx: S.Tx, +st: S.State) -> {S.State.config(S.Tx.apply(tx, st)) == S.
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           {==}
-    case S.PutSession{key, s}:
-      match st:
-        case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          {==}
-    case S.Revar{key, v}:
-      match st:
-        case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          {==}
-    case S.DelSession{key}:
-      match st:
-        case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          {==}
-    case S.Subs{new}:
-      match st:
-        case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          {==}
-    case S.SetLink{link}:
-      match st:
-        case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          {==}
-    case S.BumpUe{bk}:
-      match st:
-        case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          {==}
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           {==}
@@ -411,7 +401,7 @@ def Cfgv.config(complete: Bool, +st: S.State, +tlvs: List<&2, T.Tlv>, +entropy: 
     case True{}:
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          +st2 : S.State = S.State{Some{S.Cfg.of(tlvs)}, Au.Subscribers.of(S.Cfg.subscribers(S.Cfg.of(tlvs))), assocs, ues, sessions, pfcp_seq, next_ue, S.N4{List.take(&2, U32, entropy, 4n), S.Idle{}}}
+          +st2 : S.State = S.State{Some{S.Cfg.of(tlvs)}, Au.Subscribers.of(S.Cfg.subscribers(S.Cfg.of(tlvs))), assocs, ues, sessions, N.Ngap.of_big(List.take(&2, U32, List.drop(&2, U32, entropy, 4n), 3n)), next_ue, S.N4{List.take(&2, U32, entropy, 4n), S.Idle{}}}
           +o : N.GOut() = N.Out.also(Up.N4.start(st2), [N.Note{F.Info{}, "Config: loaded; PFCP association requested"}])
           Cfgv.kept(st2, K.Kernel.state(N.Step.of(st2, o)), Cfgv.render(st2, o), P.Bool.and_true_r(S.Cfg.given_all(tlvs), S.Cfg.valid(S.Cfg.of(tlvs)), ek))
 

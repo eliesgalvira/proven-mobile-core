@@ -16,6 +16,7 @@ import ../../step.bend as K
 import ../../amf/ngap.bend as N
 import ./check.bend as C
 import ./vec.bend as V
+import ./pfcp.bend as Pc
 import ../vectors/capture-vectors.bend as Capture
 
 # Helpers for the AMF tests: the capture's network and subscriber as Config
@@ -247,10 +248,12 @@ def phase_of(p: S.Phase) -> String:
       "context_setup"
     case S.Registered{ctx, nh, released}:
       "registered"
-    case S.Switching{g, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       "switching"
-    case S.Handover{ctx, nh, source, leg}:
+    case S.Handover{ctx, nh, source, leg, owed}:
       "handover"
+    case S.Renewing{g, ctx, nh, step}:
+      "renewing"
     case S.Created{}:
       "created"
     case S.Releasing{g}:
@@ -290,7 +293,8 @@ def set_up(st: S.State, +msgs: List<&2, V.Vec>) -> S.State:
 def registered_with(cfg: List<&2, T.Tlv>, +msgs: List<&2, V.Vec>) -> S.State:
   +initial : B.Bytes() = hex_of(entry(14n, msgs), "hex")
   +view : Result<&2, &2, B.Err, W.InitialUEMessage.View> = W.InitialUEMessage.view(ies_of(Fr.Pdu.read(initial)))
-  +st0 : S.State = set_up(after(after(S.State.initial(), F.Evt.config_make(cfg)), F.Evt.pfcp_make(hex_of(entry(1n, msgs), "hex"))), msgs)
+  +o0 : N.Step() = K.Kernel.step(S.State.initial(), F.Evt.config_make(cfg), entropy())
+  +st0 : S.State = set_up(after(K.Kernel.state(o0), Pc.node_answer(hex_of(entry(1n, msgs), "hex"), K.Kernel.frames(o0))), msgs)
   +st2 : S.State = after(after(st0, data(1, initial)), data(1, uplink(ran_of(view), uli_of(view), hex_of(entry(19n, msgs), "plaintext_hex"))))
   after(after(after(st2, data(1, hex_of(entry(22n, msgs), "hex"))), data(1, hex_of(entry(27n, msgs), "hex"))), data(1, hex_of(entry(28n, msgs), "hex")))
 
@@ -302,6 +306,11 @@ def registered(msgs: List<&2, V.Vec>) -> S.State:
 def fresh(+st: S.State, +k: U32, +o: N.Step()) -> Bool:
   N.Fresh.holds(S.Ue.nas(Tb.Table.get(S.Ue, k, S.State.ues(st))), S.Ue.nas(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o)))), N.Acts.nas(k, K.Kernel.actions(o)))
 
+# The same, a renewal's new keys taken too (N.Fresh.okay).
+def okay(+st: S.State, +k: U32, +o: N.Step()) -> Bool:
+  +after = Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(o)))
+  N.Fresh.okay(S.Ue.nas(Tb.Table.get(S.Ue, k, S.State.ues(st))), S.Ue.retired(Tb.Table.get(S.Ue, k, S.State.ues(st))), S.Ue.nas(after), S.Ue.retired(after), N.Acts.nas(k, K.Kernel.actions(o)))
+
 def head_or(bs: B.Bytes()) -> U32:
   match bs:
     case s <> rest:
@@ -312,3 +321,15 @@ def head_or(bs: B.Bytes()) -> U32:
 # The sequence number of a protected NAS message.
 def sqn(m: B.Bytes()) -> U32:
   head_or(List.drop(&2, U32, m, 6n))
+
+def unreadable_items(psis: List<&2, U32>) -> G.PDUSessionResourceSetupListSURes():
+  match psis:
+    case Nil{}:
+      []
+    case p <> more:
+      G.PDUSessionResourceSetupItemSURes{p, [], None{}} <> unreadable_items(more)
+
+# A PDU Session Resource Setup Response from AMF-UE-NGAP-ID 1's gNB naming
+# the PDU sessions set up, each with a transfer that does not decode.
+def setup_unreadable(ran: B.Bytes(), psis: List<&2, U32>) -> B.Bytes():
+  N.Ngap.pdu(Fr.Pdu.successful(), 29, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), N.Ngap.ie(75, Fr.Criticality.ignore(), G.PDUSessionResourceSetupListSURes.write(unreadable_items(psis), 0n, []))])

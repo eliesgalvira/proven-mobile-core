@@ -3,7 +3,7 @@
 # stops it, so the quick checks come first. `--verdict` runs the everyday
 # checker before its own kernel, so the spec's step 2 is inside it. With
 # --strict, the acceptance list requires every law it names, done ticket or
-# not.
+# not, and every stated law needs a proof PROOF.bend reaches.
 
 def step [name: string] {
   print $"\n== ($name)"
@@ -23,7 +23,8 @@ def main [--strict] {
     error make {msg: "unsafe or foreign code outside kernel/main.bend"}
   }
 
-  step "acceptance list, and laws restated since main"
+  step "acceptance list, and laws whose meaning changed since main"
+  ^python3 -I scripts/acceptance.py --self-test
   ^python3 -I scripts/acceptance.py --base origin/main ...(if $strict { [--strict] } else { [] })
 
   step "bend kernel/PROOF.bend --verdict"

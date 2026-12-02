@@ -25,7 +25,8 @@ def Kernel.actions(o: N.Step()) -> List<&2, N.Act>:
 def Kernel.frames(o: N.Step()) -> List<&2, F.Action>:
   N.Acts.render(Kernel.actions(o))
 
-# Config: keep it, choose the PFCP recovery stamp, ask the UPF for an association.
+# Config: keep it, draw the PFCP recovery stamp and the first PFCP sequence
+# number, ask the UPF for an association.
 def Kernel.config(complete: Bool, st: S.State, +tlvs: List<&2, T.Tlv>, +entropy: B.Bytes()) -> N.Step():
   match complete:
     case False{}:
@@ -34,14 +35,14 @@ def Kernel.config(complete: Bool, st: S.State, +tlvs: List<&2, T.Tlv>, +entropy:
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           +cfg = S.Cfg.of(tlvs)
-          +st2 : S.State = S.State{Some{cfg}, Au.Subscribers.of(S.Cfg.subscribers(cfg)), assocs, ues, sessions, pfcp_seq, next_ue, S.N4{List.take(&2, U32, entropy, 4n), S.Idle{}}}
+          +st2 : S.State = S.State{Some{cfg}, Au.Subscribers.of(S.Cfg.subscribers(cfg)), assocs, ues, sessions, N.Ngap.of_big(List.take(&2, U32, List.drop(&2, U32, entropy, 4n), 3n)), next_ue, S.N4{List.take(&2, U32, entropy, 4n), S.Idle{}}}
           N.Step.of(st2, N.Out.also(Up.N4.start(st2), [N.Note{F.Info{}, "Config: loaded; PFCP association requested"}]))
 
 # A guard timer fired: a UE's, a session's, or the N4 association's (timer 0).
 def Kernel.node_timer(+st: S.State, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      Up.N4.fired(st)
+      Gsm.Gsm.node_fired(st, S.N4.link(S.State.n4(st)))
     case False{}:
       (S.Keep{}, [])
 

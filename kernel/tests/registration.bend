@@ -126,6 +126,14 @@ def reg_of(m: Maybe<&2, S.Ue>) -> B.Bytes():
     case Some{u}:
       S.Ue.reg(u)
 
+# UE 1 in Context Setup, its downlink COUNT at 0xFFFFFF.
+def setup_last(+st: S.State, m: Maybe<&2, S.Ue>) -> S.State:
+  match m:
+    case Some{S.Ue{a, r, s, sp, t, rg, n, S.ContextSetup{g, Sec.Ctx{k, d, u}, nh, response, complete}, ld}}:
+      S.Tx.apply(S.Rephase{1, S.ContextSetup{g, Sec.Ctx{k, Sec.Count{65535, 255}, u}, nh, response, complete}, None{}}, st)
+    case _:
+      st
+
 def main() -> IO(Unit):
   do IO<Unit>:
     +msgs : List<&2, V.Vec> = V.Vec.items(V.Vec.field(Capture.data(), "messages"))
@@ -181,6 +189,8 @@ def main() -> IO(Unit):
     +o5b : N.Step() = K.Kernel.step(K.Kernel.state(K.Kernel.step(st3, A.data(1, A.hex_of(A.entry(28n, msgs), "hex")), A.entropy())), A.data(1, A.hex_of(A.entry(27n, msgs), "hex")), A.entropy())
     C.Check.report("Registered: the UE still keeps NH 1, NCC 1", nh_first_of(A.ue1(st5), V.Vec.secret(s, "k_amf"), V.Vec.secret(s, "k_gnb")))
     C.Check.report("Registration Complete, then Initial Context Setup Response: registered", A.phase_is(K.Kernel.state(o5b), "registered"))
+    +st_l : S.State = K.Kernel.state(K.Kernel.step(setup_last(st3, A.ue1(st3)), A.data(1, A.hex_of(A.entry(27n, msgs), "hex")), A.entropy()))
+    C.Check.report("both with the downlink COUNT at 0xFFFFFF, where nothing can be sealed: the UE released, not left registered with nothing to release it", Bool.and(A.phase_is(st_l, "context_setup"), A.phase_is(K.Kernel.state(K.Kernel.step(st_l, A.data(1, A.hex_of(A.entry(28n, msgs), "hex")), A.entropy())), "releasing")))
     +o_rel2 : N.Step() = K.Kernel.step(st5, A.data_on(2, A.release_request(ran)), A.entropy())
     C.Check.report("UE Context Release Request from another association: Error Indication, state unchanged", Bool.and(A.phase_is(K.Kernel.state(o_rel2), "registered"), A.pdu_is(Fr.Pdu.read(A.first_bytes(A.sends(K.Kernel.frames(o_rel2)))), Fr.Pdu.initiating(), 9)))
     +o_rel : N.Step() = K.Kernel.step(st5, A.data(1, A.release_request(ran)), A.entropy())

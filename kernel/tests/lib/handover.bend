@@ -43,15 +43,28 @@ def hand_of(+name: String, msgs: List<&2, V.Vec>) -> Maybe<&2, B.Bytes()>:
 def hand(+name: String, msgs: List<&2, V.Vec>) -> B.Bytes():
   A.ie_or_empty(hand_of(name, msgs))
 
-# The capture as far as the active PDU session on gNB 1 (association 1),
-# both gNBs set up; gNB 2 is association 2.
-def active(+msgs: List<&2, V.Vec>) -> S.State:
-  +st0 : S.State = after(after(after(S.State.initial(), F.Evt.config_make(A.config([T.Tlv.make(32, A.subscriber([0, 0, 0, 0, 0, 32]))]))), Pc.pfcp_event(hex(msgs, 1n))), F.NgapAssocUp{1})
+# The capture as far as the UE registered on gNB 1 (association 1), both gNBs
+# set up; gNB 2 is association 2.
+def registered(+msgs: List<&2, V.Vec>) -> S.State:
+  +o0 : N.Step() = step(S.State.initial(), F.Evt.config_make(A.config([T.Tlv.make(32, A.subscriber([0, 0, 0, 0, 0, 32]))])))
+  +st0 : S.State = after(after(K.Kernel.state(o0), Pc.node_answer(hex(msgs, 1n), K.Kernel.frames(o0))), F.NgapAssocUp{1})
   +st1 : S.State = after(after(after(st0, F.NgapAssocUp{2}), on(1, hex(msgs, 8n))), on(2, hex(msgs, 10n)))
-  +st2 : S.State = after(after(after(after(after(st1, on(1, hex(msgs, 12n))), on(1, hex(msgs, 16n))), on(1, hex(msgs, 20n))), on(1, hex(msgs, 25n))), on(1, hex(msgs, 26n)))
-  +o3 : N.Step() = step(st2, on(1, hex(msgs, 28n)))
-  +st4 : S.State = after(K.Kernel.state(o3), Pc.pfcp_event(Pc.with_seq(hex(msgs, 36n), Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o3))))))
-  +o5 : N.Step() = step(st4, on(1, hex(msgs, 40n)))
+  after(after(after(after(after(st1, on(1, hex(msgs, 12n))), on(1, hex(msgs, 16n))), on(1, hex(msgs, 20n))), on(1, hex(msgs, 25n))), on(1, hex(msgs, 26n)))
+
+# Then the PDU session asked for.
+def asked(+msgs: List<&2, V.Vec>) -> N.Step():
+  step(registered(msgs), on(1, hex(msgs, 28n)))
+
+# The session waiting for the UPF, then for the gNB, then active.
+def establishing(msgs: List<&2, V.Vec>) -> S.State:
+  K.Kernel.state(asked(msgs))
+
+def setting(+msgs: List<&2, V.Vec>) -> S.State:
+  +o3 : N.Step() = asked(msgs)
+  after(K.Kernel.state(o3), Pc.pfcp_event(Pc.with_seq(hex(msgs, 36n), Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o3))))))
+
+def active(+msgs: List<&2, V.Vec>) -> S.State:
+  +o5 : N.Step() = step(setting(msgs), on(1, hex(msgs, 40n)))
   after(K.Kernel.state(o5), Pc.pfcp_event(Pc.with_seq(hex(msgs, 42n), Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o5))))))
 
 # The state with a copy of its first session after it, under PDU session
@@ -97,15 +110,34 @@ def swap(+id: U32, +value: B.Bytes(), ies: List<&2, Fr.Ie>) -> List<&2, Fr.Ie>:
     case Fr.Ie{+i, crit, v} <> more:
       swap_if(i, crit, v, value, U32.is_eq(i, id)) <> swap(id, value, more)
 
-def with_of(+id: U32, +bits: Ap.Bits(), +pdu: B.Bytes(), r: Result<&2, &2, B.Err, Fr.Pdu>) -> B.Bytes():
+# An IE list without one IE.
+def drop_if(ie: Fr.Ie, rest: List<&2, Fr.Ie>, hit: Bool) -> List<&2, Fr.Ie>:
+  match hit:
+    case True{}:
+      rest
+    case False{}:
+      ie <> rest
+
+def without(+id: U32, ies: List<&2, Fr.Ie>) -> List<&2, Fr.Ie>:
+  match ies:
+    case Nil{}:
+      []
+    case +ie <> more:
+      drop_if(ie, without(id, more), U32.is_eq(Fr.Ie.id(ie), id))
+
+# An NGAP PDU with its IE list changed by f.
+def rebuilt(+pdu: B.Bytes(), f: List<&2, Fr.Ie> -> List<&2, Fr.Ie>, r: Result<&2, &2, B.Err, Fr.Pdu>) -> B.Bytes():
   match r:
     case Fail{e}:
       []
     case Done{Fr.Pdu{kind, code, crit, value}}:
-      N.Ngap.pdu(kind, code, crit, swap(id, Ap.pack(bits), A.ies_of(Fr.Pdu.read(pdu))))
+      N.Ngap.pdu(kind, code, crit, f(A.ies_of(Fr.Pdu.read(pdu))))
 
 def with_ie(+id: U32, +bits: Ap.Bits(), +pdu: B.Bytes()) -> B.Bytes():
-  with_of(id, bits, pdu, Fr.Pdu.read(pdu))
+  rebuilt(pdu, ies => swap(id, Ap.pack(bits), ies), Fr.Pdu.read(pdu))
+
+def without_ie(+id: U32, +pdu: B.Bytes()) -> B.Bytes():
+  rebuilt(pdu, ies => without(id, ies), Fr.Pdu.read(pdu))
 
 def sent_pick(+bytes: B.Bytes(), later: B.Bytes(), hit: Bool, all: Bool) -> B.Bytes():
   match hit all:

@@ -79,6 +79,16 @@ def Bool.not_true(a: Bool, e: {Bool.not(a) == True{} : Bool}) -> {a == False{} :
     case False{}:
       {==}
 
+def Bool.not_false(+x: Bool, +e: {x == False{} : Bool}) -> {Bool.not(x) == True{} : Bool}:
+  (%Equal.sym(Bool, x, False{}, e) : {Bool.not(_) == True{} : Bool}; {==})
+
+def Bool.excluded(+b: Bool) -> {Bool.or(b, Bool.not(b)) == True{} : Bool}:
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
 def Bool.or_false_l(a: Bool, b: Bool, e: {Bool.or(a, b) == False{} : Bool}) -> {a == False{} : Bool}:
   match a:
     case True{}:
@@ -398,6 +408,15 @@ def Cmp.eq_false_of_lt(c: Cmp, e: {Cmp.is_lt(c) == True{} : Bool}) -> {Cmp.is_eq
 
 def U32.eq_false_of_lt(a: U32, b: U32, e: {U32.is_lt(a, b) == True{} : Bool}) -> {U32.is_eq(a, b) == False{} : Bool}:
   Cmp.eq_false_of_lt(U32.cmp(a, b), e)
+
+def Cmp.of_lt(r: Cmp, h: {Cmp.is_lt(r) == True{} : Bool}) -> {r == LT{} : Cmp}:
+  match r:
+    case LT{}:
+      {==}
+    case EQ{}:
+      Empty.absurd({EQ{} == LT{} : Cmp}, Refute.bool(h))
+    case GT{}:
+      Empty.absurd({GT{} == LT{} : Cmp}, Refute.bool(h))
 
 # Maybe
 # -----

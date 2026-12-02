@@ -49,6 +49,13 @@ def Sw.admitted(items: G.PDUSessionResourceAdmittedList()) -> List<&2, S.Tunnel>
     case G.PDUSessionResourceAdmittedItem{psi, transfer, x} <> more:
       Sw.ack_tunnel(psi, G.HandoverRequestAcknowledgeTransfer.read(Ap.Cur{0n, Ap.unpack(transfer)}), Sw.admitted(more))
 
+def Sw.psis(ts: List<&2, S.Tunnel>) -> List<&2, U32>:
+  match ts:
+    case Nil{}:
+      []
+    case S.Tunnel{psi, teid, addr} <> more:
+      psi <> Sw.psis(more)
+
 def Sw.find(+psi: U32, ts: List<&2, S.Tunnel>) -> Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>:
   match ts:
     case Nil{}:
@@ -89,11 +96,11 @@ def Sw.session(+skey: U32, +s: S.Session, +seq: U32, t: Maybe<&2, Sigma<&2, &2, 
       Up.N4.deletions([(skey, s)], seq)
     case Some{(teid, addr)}:
       +request = Up.N4.modify(S.Session.up_seid(s), teid, addr, seq)
-      (S.Revar{skey, S.SVar{S.Session.up_seid(s), seq, S.Repointing{S.Guard{0}, request}}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{S.Session.tag(s), skey, Up.N4.t1_ms()}])
+      (S.Aside{S.Revar{skey, S.SVar{S.Session.up_seid(s), seq, S.Repointing{S.Guard{0}, request}}}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{S.Session.tag(s), skey, Up.N4.t1_ms()}])
 
 def Sw.sessions(+ts: List<&2, S.Tunnel>, rows: Tb.Table(S.Session), +seq: U32) -> N.GOut():
   match rows:
     case Nil{}:
       (S.Keep{}, [])
     case (+skey, +s) <> more:
-      N.Out.join(N.Out.join((S.BumpSeq{1}, []), Sw.session(skey, s, seq, Sw.tunnel_for(ts, s))), Sw.sessions(ts, more, U32.add(seq, 1)))
+      N.Out.join(N.Out.join((S.Aside{S.BumpSeq{1}}, []), Sw.session(skey, s, seq, Sw.tunnel_for(ts, s))), Sw.sessions(ts, more, U32.add(seq, 1)))

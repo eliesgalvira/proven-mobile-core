@@ -107,8 +107,8 @@ def primitives() -> IO(Unit):
     C.Check.report("length 258 is 0x81 0x02", nat_is(258n, 0n, [], A.Len.read(bits([129, 2]))))
     C.Check.report("length 5 written back", B.bytes_eq(A.pack(A.Len.write(5n, 0n, [])), [5]))
     C.Check.report("length 258 written back", B.bytes_eq(A.pack(A.Len.write(258n, 0n, [])), [129, 2]))
-    C.Check.report("length 16383 is the largest", nat_is(16383n, 0n, [], A.Len.read(bits([191, 255]))))
-    C.Check.report("a fragmented length is Unsupported", fails_nat(A.Len.read(bits([193, 0, 0]))))
+    C.Check.report("length 16383 is the largest unfragmented", nat_is(16383n, 0n, [], A.Len.read(bits([191, 255]))))
+    C.Check.report("a fragment's header is no length of its own", fails_nat(A.Len.read(bits([193, 0, 0]))))
     C.Check.report("a two-octet length below 128 is Invalid", fails_nat(A.Len.read(bits([128, 5]))))
     C.Check.report("the length aligns first", nat_is(5n, 0n, [], A.Len.read(at(3n, A.Len.write(5n, 3n, [])))))
     C.Check.report("small number 5", u32_is(5, 1n, tail(), A.Small.read(at(0n, A.Small.write(5, 0n, tail())))))
@@ -332,9 +332,62 @@ def run(msgs: List<&2, V.Vec>) -> IO(Unit):
         one(m, V.Vec.text(V.Vec.field(m, "protocol")))
         run(rest)
 
+# Lengths from 16K on go in fragments (X.691 §11.9.3.8): an octet 0xC0 + m, m
+# the largest of 1 to 4 that fits, then m x 16K items, then the rest with its
+# own length, 0 where nothing is left. The streams are laid out by hand.
+def octs(n: Nat, +v: U32) -> List<&2, U32>:
+  match n:
+    case 0n:
+      []
+    case 1n+p:
+      v <> octs(p, v)
+
+def cat(xss: List<&2, List<&2, U32>>) -> List<&2, U32>:
+  match xss:
+    case Nil{}:
+      []
+    case xs <> more:
+      List.append(&2, U32, xs, cat(more))
+
+# The stream reads as the bit string of these octets and is what writes it.
+def bitmap(+content: List<&2, U32>, +stream: List<&2, U32>) -> Bool:
+  +v : List<&2, Bool> = A.unpack(content)
+  Bool.and(bits_is(v, 0n, [], A.WBitStr.read(1n, 131071n, bits(stream))), B.bytes_eq(A.pack(A.UBitStr.write(v, 0n, [])), stream))
+
+def opened(+content: List<&2, U32>, +stream: List<&2, U32>) -> Bool:
+  Bool.and(bytes_is(content, 0n, [], A.Open.read(bits(stream))), B.bytes_eq(A.pack(A.Open.write(content, 0n, [])), stream))
+
+def fails_bits(r: A.Rd(List<&2, Bool>)) -> Bool:
+  Result.is_fail(&2, &2, B.Err, Sigma<&2, &2, List<&2, Bool>, _ => A.Cur>, r)
+
+def fragments() -> IO(Unit):
+  do IO<Unit>:
+    +k2 : List<&2, U32> = octs(2048n, 165)
+    +k8 : List<&2, U32> = octs(8192n, 90)
+    +most : List<&2, Bool> = List.take(&2, Bool, A.unpack(k2), 16383n)
+    C.Check.report("16383 bits: one length 0xBFFF, no fragment", Bool.and(bits_is(most, 1n, [True{}], A.WBitStr.read(1n, 131071n, at(0n, A.unpack(cat([[191, 255], k2]))))), B.bytes_eq(A.pack(A.UBitStr.write(most, 0n, [True{}])), cat([[191, 255], k2]))))
+    C.Check.report("16384 bits: a fragment of 16K, then length 0", bitmap(k2, cat([[193], k2, [0]])))
+    C.Check.report("16392 bits: a fragment of 16K, then length 8", bitmap(cat([k2, [7]]), cat([[193], k2, [8, 7]])))
+    C.Check.report("32768 and 49160 bits: one fragment of 32K and 48K", Bool.and(bitmap(cat([k2, k2]), cat([[194], k2, k2, [0]])), bitmap(cat([k2, k2, k2, [9]]), cat([[195], k2, k2, k2, [8, 9]]))))
+    C.Check.report("131072 bits, the longest UL PDCP SN18 receive status: two fragments of 64K, then length 0", bitmap(cat([k8, k8]), cat([[196], k8, [196], k8, [0]])))
+    C.Check.report("131073 bits: longer than that bitmap may be", fails_bits(A.WBitStr.read(1n, 131071n, bits(cat([[196], k8, [196], k8, [1, 128]])))))
+    C.Check.report("a fragment cut short fails", fails_bits(A.UBitStr.read(bits(cat([[194], k2])))))
+    C.Check.report("two fragments of 16K where one of 32K fits are Invalid", fails_bits(A.UBitStr.read(bits(cat([[193], k2, [193], k2, [0]])))))
+    C.Check.report("a fragment of none or of 80K is Invalid", Bool.and(fails_bits(A.UBitStr.read(bits(cat([[192], k2, [0]])))), fails_bits(A.UBitStr.read(bits(cat([[197], k8, k2, [0]]))))))
+
+def opens() -> IO(Unit):
+  do IO<Unit>:
+    +k16 : List<&2, U32> = octs(16384n, 3)
+    +cut : List<&2, U32> = octs(16383n, 3)
+    C.Check.report("an open type of 16383 octets: one length 0xBFFF", opened(cut, cat([[191, 255], cut])))
+    C.Check.report("one of 16384 octets: a fragment of 16K, then length 0", opened(k16, cat([[193], k16, [0]])))
+    C.Check.report("one of 65541 octets: a fragment of 64K, then length 5", opened(cat([k16, k16, k16, k16, octs(5n, 4)]), cat([[196], k16, k16, k16, k16, [5, 4, 4, 4, 4, 4]])))
+
 def main() -> IO(Unit):
   do IO<Unit>:
     primitives()
+    fragments()
+    opens()
     C.Check.report("the captured GlobalRANNodeID is gNB 1 of PLMN 001/01", gnb_id(A.Bit.read(bits([0, 0, 241, 16, 80, 0, 0, 0, 1]))))
     C.Check.report("the captured gNB tunnel is 10.33.0.30 TEID 1", tunnel())
     run(V.Vec.items(V.Vec.field(Capture.data(), "messages")))

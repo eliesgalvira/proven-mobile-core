@@ -11,6 +11,7 @@ import ../table.bend as Tb
 import ../state.bend as S
 import ../step.bend as K
 import ../amf/ngap.bend as N
+import ../smf/gsm.bend as Gsm
 import ./lib/check.bend as C
 import ./lib/vec.bend as V
 import ./lib/amf.bend as A
@@ -54,12 +55,69 @@ def expire(n: Nat, +timer: U32, st: S.State) -> N.Step():
     case 1n+p:
       expire(p, timer, K.Kernel.state(H.step(st, F.TimerFired{timer})))
 
+# The request's to-be-switched list with its items doubled.
+def doubled(r: Result<&2, &2, B.Err, W.PathSwitchRequest.View>) -> Ap.Bits():
+  match r:
+    case Done{W.PathSwitchRequest.View{ran, amf, uli, caps, +items, failed, rrc}}:
+      G.PDUSessionResourceToBeSwitchedDLList.write(List.append(&2, G.PDUSessionResourceToBeSwitchedDLItem, items, items), 0n, [])
+    case _:
+      []
+
+# The request naming PDU session 2 to switch too, to the tunnel of session 1.
+def and_two(items: G.PDUSessionResourceToBeSwitchedDLList()) -> G.PDUSessionResourceToBeSwitchedDLList():
+  match items:
+    case G.PDUSessionResourceToBeSwitchedDLItem{psi, +transfer, x} <> more:
+      [G.PDUSessionResourceToBeSwitchedDLItem{1, transfer, None{}}, G.PDUSessionResourceToBeSwitchedDLItem{2, transfer, None{}}]
+    case _:
+      []
+
+def switching_two(r: Result<&2, &2, B.Err, W.PathSwitchRequest.View>) -> Ap.Bits():
+  match r:
+    case Done{W.PathSwitchRequest.View{ran, amf, uli, caps, items, failed, rrc}}:
+      G.PDUSessionResourceToBeSwitchedDLList.write(and_two(items), 0n, [])
+    case _:
+      []
+
 def second(xs: List<&2, B.Bytes()>) -> B.Bytes():
   match xs:
     case x <> y <> more:
       y
     case _:
       []
+
+# The hand-built request, which names session 1 to switch and session 2
+# failed, naming session psi failed instead.
+def failing(+psi: U32, +psr: B.Bytes()) -> B.Bytes():
+  H.with_ie(57, G.PDUSessionResourceFailedToSetupListPSReq.write([G.PDUSessionResourceFailedToSetupItemPSReq{psi, N.Ngap.unsuccessful(N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())), None{}}], 0n, []), psr)
+
+# The PDU session the state after the first answer holds as active.
+def switched_of(+o: N.Step()) -> List<&2, U32>:
+  Gsm.Gsm.active_psis(1, S.State.sessions(K.Kernel.state(o)))
+
+def other(psis: List<&2, U32>) -> U32:
+  match psis:
+    case 1 <> more:
+      2
+    case _:
+      1
+
+# The switch's guard fires with one session switched and the other still
+# waiting for the UPF: acknowledged (TS 38.413 §8.4.4.2), the one waiting
+# counted as refused, its late answer ignored.
+def guard_after_one(+msgs: List<&2, V.Vec>, +st: S.State, +psr: B.Bytes()) -> IO(Unit):
+  do IO<Unit>:
+    +o1 : N.Step() = H.step(H.with_session(st, 2), H.on(2, H.with_ie(76, switching_two(W.PathSwitchRequest.view(A.ies_of(Fr.Pdu.read(psr)))), psr)))
+    +mods : List<&2, B.Bytes()> = Pc.pfcp_sends(K.Kernel.frames(o1))
+    +o2 : N.Step() = H.step(K.Kernel.state(o1), Pc.pfcp_event(Pc.with_seq(H.hex(msgs, 53n), Pc.pfcp_seq(Pc.head_or_empty(mods)))))
+    C.Check.report("two sessions to switch, the UPF accepts the first: nothing answered yet", Bool.and(A.phase_is(K.Kernel.state(o2), "switching"), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), mods), 2n), Nat.is_eq(List.length(&2, F.Action, A.sends(K.Kernel.frames(o2))), 0n))))
+    +o3 : N.Step() = H.step(K.Kernel.state(o2), F.TimerFired{1})
+    +sent : List<&2, F.Action> = A.sends(K.Kernel.frames(o3))
+    +ack : B.Bytes() = A.first_bytes(sent)
+    +left : B.Bytes() = H.ie(77, ack)
+    C.Check.report("the switch's guard fires then: Path Switch Request Acknowledge to gNB 2, one session switched and the other released, the UE registered, no Failure and no UE release", Bool.and(H.is_pdu(ack, 1, 25), Bool.and(A.phase_is(K.Kernel.state(o3), "registered"), Bool.and(B.bytes_eq(left, Ap.pack(G.PDUSessionResourceSwitchedList.write(N.Ngap.switched(switched_of(o2)), 0n, []))), Bool.and(Bool.not(B.bytes_eq(H.ie(68, ack), [])), Nat.is_eq(List.length(&2, F.Action, sent), 2n))))))
+    C.Check.report("the session still waiting: its Session Deletion Request, then PDU Session Release Command #26 to the UE", Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o3))), 54), B.bytes_eq(H.dl_plain(A.first_bytes(List.drop(&2, F.Action, sent, 1n))), H.release_plain(other(switched_of(o2))))))
+    +o4 : N.Step() = H.step(K.Kernel.state(o3), Pc.pfcp_event(Pc.with_seq(H.hex(msgs, 53n), Pc.pfcp_seq(second(mods)))))
+    C.Check.report("the UPF's late acceptance of it: logged, nothing sent, nothing changed", Bool.and(H.unchanged(K.Kernel.state(o3), o4), Nat.is_eq(List.length(&2, F.Action, A.sends(K.Kernel.frames(o4))), 0n)))
 
 def main() -> IO(Unit):
   do IO<Unit>:
@@ -87,13 +145,15 @@ def main() -> IO(Unit):
     C.Check.report("gNB 1's UE Context Release Request afterwards: Error Indication, the UE stays with gNB 2", Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o_src)), 0, 9), Bool.and(U32.is_eq(H.ue_on(K.Kernel.state(o_src)), 2), A.phase_is(K.Kernel.state(o_src), "registered"))))
     +o_unknown : N.Step() = H.step(st, H.on(2, H.with_ie(100, G.AMF_UE_NGAP_ID.write([3], 0n, []), psr)))
     C.Check.report("an unknown UE: Path Switch Request Failure, no state change", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_unknown)), 2, 25), H.unchanged(st, o_unknown)))
+    +o_dup : N.Step() = H.step(st, H.on(2, H.with_ie(76, doubled(W.PathSwitchRequest.view(A.ies_of(Fr.Pdu.read(psr)))), psr)))
+    C.Check.report("the same PDU session listed twice to switch: Path Switch Request Failure naming it once, cause multiple-PDU-session-ID-instances, nothing sent to the UPF, no state change", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_dup)), 2, 25), Bool.and(B.bytes_eq(H.ie(69, H.sent_on(2, K.Kernel.frames(o_dup))), Ap.pack(G.PDUSessionResourceReleasedListPSFail.write(N.Ngap.released_fail([1], N.Ngap.radio_cause(G.CauseRadioNetwork.multiple_PDU_session_ID_instances())), 0n, []))), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_dup))), 0n), H.unchanged(st, o_dup)))))
     +st_three : S.State = H.after(st, F.NgapAssocUp{3})
     +o_bare : N.Step() = H.step(st_three, H.on(3, psr))
-    C.Check.report("a gNB without NG Setup: Error Indication, no state change", Bool.and(H.is_pdu(H.sent_on(3, K.Kernel.frames(o_bare)), 0, 9), H.unchanged(st_three, o_bare)))
+    C.Check.report("a gNB without NG Setup: Path Switch Request Failure, no state change", Bool.and(H.is_pdu(H.sent_on(3, K.Kernel.frames(o_bare)), 2, 25), H.unchanged(st_three, o_bare)))
     +o_caps : N.Step() = H.step(st, H.on(2, H.with_ie(119, G.UESecurityCapabilities.write(N.Ngap.ue_caps([128, 128, 0, 0]), 0n, []), psr)))
     +o_caps2 : N.Step() = H.step(K.Kernel.state(o_caps), Pc.pfcp_event(Pc.with_seq(H.hex(msgs, 53n), Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o_caps))))))
     C.Check.report("mismatched UE security capabilities: logged, and the acknowledgement carries the stored ones", Bool.and(Nat.is_eq(H.warns(K.Kernel.frames(o_caps)), 1n), Bool.and(Nat.is_eq(H.warns(K.Kernel.frames(o1)), 0n), B.bytes_eq(H.ie(119, H.sent_on(2, K.Kernel.frames(o_caps2))), H.ie(119, ack)))))
-    +st_reg : S.State = H.after(H.after(H.after(H.after(H.after(H.after(H.after(H.after(H.after(H.after(H.after(S.State.initial(), F.Evt.config_make(A.config([T.Tlv.make(32, A.subscriber([0, 0, 0, 0, 0, 32]))]))), Pc.pfcp_event(H.hex(msgs, 1n))), F.NgapAssocUp{1}), F.NgapAssocUp{2}), H.on(1, H.hex(msgs, 8n))), H.on(2, H.hex(msgs, 10n))), H.on(1, H.hex(msgs, 12n))), H.on(1, H.hex(msgs, 16n))), H.on(1, H.hex(msgs, 20n))), H.on(1, H.hex(msgs, 25n))), H.on(1, H.hex(msgs, 26n)))
+    +st_reg : S.State = H.registered(msgs)
     +o_none : N.Step() = H.step(st_reg, H.on(2, H.hand("PathSwitchRequest", hands)))
     C.Check.report("no PDU session to switch: the hand-built Path Switch Request Failure byte for byte, no state change", Bool.and(B.bytes_eq(H.sent_on(2, K.Kernel.frames(o_none)), H.hand("PathSwitchRequestFailure", hands)), H.unchanged(st_reg, o_none)))
     +o_hand : N.Step() = H.step(st, H.on(2, H.hand("PathSwitchRequest", hands)))
@@ -118,4 +178,10 @@ def main() -> IO(Unit):
     +o_late : N.Step() = expire(3n, skey, st1)
     C.Check.report("no Session Modification Response after the third retransmission: as refused", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_late)), 2, 25), Bool.and(Pc.sphase_is(K.Kernel.state(o_late), "deleting"), A.phase_is(K.Kernel.state(o_late), "releasing"))))
     +o_guard : N.Step() = H.step(st1, F.TimerFired{1})
-    C.Check.report("the switch's guard fires: the UE released by gNB 2", Bool.and(A.phase_is(K.Kernel.state(o_guard), "releasing"), H.is_pdu(H.sent_on(2, K.Kernel.frames(o_guard)), 0, 41)))
+    +sent_guard : List<&2, F.Action> = A.sends(K.Kernel.frames(o_guard))
+    C.Check.report("the switch's guard fires: Path Switch Request Failure to gNB 2 naming the session still waiting for the UPF (TS 38.413 §8.4.4.3), then the UE released by gNB 2", Bool.and(A.phase_is(K.Kernel.state(o_guard), "releasing"), Bool.and(H.is_pdu(A.first_bytes(sent_guard), 2, 25), Bool.and(B.bytes_eq(H.ie(69, A.first_bytes(sent_guard)), Ap.pack(G.PDUSessionResourceReleasedListPSFail.write(N.Ngap.released_fail([1], N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())), 0n, []))), H.is_pdu(A.first_bytes(List.drop(&2, F.Action, sent_guard, 1n)), 0, 41)))))
+    guard_after_one(msgs, st, psr)
+    +o_contra : N.Step() = H.step(st, H.on(2, failing(1, H.hand("PathSwitchRequest", hands))))
+    +contra : B.Bytes() = H.sent_on(2, K.Kernel.frames(o_contra))
+    C.Check.report("a PDU session both to switch and failed: a logical error (TS 38.413 §10.4), Path Switch Request Failure naming it, cause semantic error, nothing sent to the UPF, no state change", Bool.and(H.is_pdu(contra, 2, 25), Bool.and(B.bytes_eq(H.ie(69, contra), Ap.pack(G.PDUSessionResourceReleasedListPSFail.write(N.Ngap.released_fail([1], N.Ngap.protocol(G.CauseProtocol.semantic_error())), 0n, []))), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_contra))), 0n), H.unchanged(st, o_contra)))))
+    C.Check.report("the same request naming another session failed is taken", A.phase_is(K.Kernel.state(H.step(st, H.on(2, failing(3, H.hand("PathSwitchRequest", hands))))), "switching"))

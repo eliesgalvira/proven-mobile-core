@@ -7,6 +7,7 @@ import ../ngap/gen/views.bend as W
 import ../frame.bend as F
 import ../state.bend as S
 import ../step.bend as K
+import ../table.bend as Tb
 import ../amf/ngap.bend as N
 import ./lib/check.bend as C
 import ./lib/vec.bend as V
@@ -44,7 +45,7 @@ def nh_phase(p: S.Phase) -> U32:
   match p:
     case S.Registered{ctx, nh, released}:
       nh_ncc(nh)
-    case S.Handover{ctx, nh, source, leg}:
+    case S.Handover{ctx, nh, source, leg, owed}:
       nh_ncc(nh)
     case _:
       99
@@ -91,6 +92,76 @@ def releases_on(+assoc: U32, actions: List<&2, F.Action>) -> Nat:
 # The hand-built Handover Request Acknowledge names target RAN-UE-NGAP-ID 3.
 def hand_ran() -> B.Bytes():
   [3]
+
+# The association of the side the UE's last handover released, if any.
+def side_of(p: S.Phase) -> Maybe<&2, U32>:
+  match p:
+    case S.Registered{ctx, nh, released}:
+      S.Side.assoc(released)
+    case _:
+      None{}
+
+def side_on(m: Maybe<&2, S.Ue>) -> Maybe<&2, U32>:
+  match m:
+    case Some{u}:
+      side_of(S.Ue.phase(u))
+    case None{}:
+      None{}
+
+def no_side(m: Maybe<&2, S.Ue>) -> Bool:
+  Bool.not(Tb.Table.present(U32, side_on(m)))
+
+def unserved_tas(items: G.SupportedTAList()) -> G.SupportedTAList():
+  match items:
+    case Nil{}:
+      []
+    case G.SupportedTAItem{tac, plmns, x} <> more:
+      G.SupportedTAItem{[0, 0, 9], plmns, x} <> unserved_tas(more)
+
+def tas_of(r: Result<&2, &2, B.Err, W.NGSetupRequest.View>) -> G.SupportedTAList():
+  match r:
+    case Done{W.NGSetupRequest.View{node, tas, drx}}:
+      tas
+    case _:
+      []
+
+# The NG Setup Request with a TAC we do not serve in every tracking area: it
+# decodes, and is answered with NG Setup Failure.
+def unserved(+pdu: B.Bytes()) -> B.Bytes():
+  H.with_ie(G.Id.SupportedTAList(), G.SupportedTAList.write(unserved_tas(tas_of(W.NGSetupRequest.view(A.ies_of(Fr.Pdu.read(pdu))))), 0n, []), pdu)
+
+# A Handover Required to gNB 1 goes ahead: Handover Request to gNB 1, the UE in handover to it.
+def asks(+o: N.Step()) -> Bool:
+  Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o)), 0, 13), Bool.and(A.phase_is(K.Kernel.state(o), "handover"), S.Maybe.same_u32(S.Ue.pending(A.ue1(K.Kernel.state(o))), Some{1})))
+
+# Refused: Handover Preparation Failure to gNB 2, nothing changed, no Handover Request.
+def refused(+st: S.State, +o: N.Step()) -> Bool:
+  Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o)), 2, 12), Bool.and(H.unchanged(st, o), Nat.is_eq(sends(o), 1n)))
+
+# A side the UE's last handover released before it answered, on an
+# association whose UE contexts are re-initialised (its NG Setup, or its
+# going down), can answer no more (TS 38.413 §8.7.1.1): the UE may be handed
+# to it again. st1 is the UE in handover, gNB 1 asked.
+def reset_sides(+msgs: List<&2, V.Vec>, +st1: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +req : B.Bytes() = H.hex(msgs, 73n)
+    +setup : B.Bytes() = H.hex(msgs, 8n)
+    +st_early : S.State = H.after(st1, H.on(2, H.hex(msgs, 63n)))
+    C.Check.report("Handover Cancel before the Handover Command: gNB 1 kept as the side released", S.Maybe.same_u32(side_on(A.ue1(st_early)), Some{1}))
+    +st_set : S.State = H.after(st_early, H.on(1, setup))
+    C.Check.report("then gNB 1's NG Setup on the same association: the side forgotten, the UE registered on gNB 2 with its session", Bool.and(no_side(A.ue1(st_set)), Bool.and(A.phase_is(st_set, "registered"), Bool.and(U32.is_eq(H.ue_on(st_set), 2), Nat.is_eq(Pc.session_count(st_set), Pc.session_count(st_early))))))
+    C.Check.report("then a Handover Required to gNB 1 goes ahead: Handover Request to gNB 1, the UE in handover to it", asks(H.step(st_set, H.on(2, req))))
+    +st_bad : S.State = H.after(st_early, H.on(1, H.without_ie(G.Id.SupportedTAList(), setup)))
+    C.Check.report("an NG Setup Request from gNB 1 whose view fails instead: the side kept, a Handover Required to gNB 1 still refused", Bool.and(S.Maybe.same_u32(side_on(A.ue1(st_bad)), Some{1}), refused(st_bad, H.step(st_bad, H.on(2, req)))))
+    +o_no : N.Step() = H.step(st_early, H.on(1, unserved(setup)))
+    C.Check.report("an NG Setup Request from gNB 1 for a TAC we do not serve instead: NG Setup Failure, the side forgotten, gNB 1 no target while not set up", Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o_no)), 2, 21), Bool.and(no_side(A.ue1(K.Kernel.state(o_no))), refused(K.Kernel.state(o_no), H.step(K.Kernel.state(o_no), H.on(2, req))))))
+    +st_other : S.State = H.after(st_early, F.NgapAssocDown{3})
+    C.Check.report("another association going down instead: the side kept, a Handover Required to gNB 1 still refused", Bool.and(S.Maybe.same_u32(side_on(A.ue1(st_other)), Some{1}), refused(st_other, H.step(st_other, H.on(2, req)))))
+    +st_down : S.State = H.after(st_early, F.NgapAssocDown{1})
+    C.Check.report("gNB 1's association going down instead: the side forgotten; set up again, gNB 1 takes a Handover Required", Bool.and(no_side(A.ue1(st_down)), asks(H.step(H.after(H.after(st_down, F.NgapAssocUp{1}), H.on(1, setup)), H.on(2, req)))))
+    +st_exp : S.State = H.after(st1, F.TimerFired{1})
+    +st_exp_set : S.State = H.after(st_exp, H.on(1, setup))
+    C.Check.report("the preparation guard fires while gNB 1 is asked, then gNB 1's NG Setup: the side forgotten, gNB 1 takes a Handover Required", Bool.and(S.Maybe.same_u32(side_on(A.ue1(st_exp)), Some{1}), Bool.and(no_side(A.ue1(st_exp_set)), asks(H.step(st_exp_set, H.on(2, req))))))
 
 def main() -> IO(Unit):
   do IO<Unit>:
@@ -148,10 +219,13 @@ def main() -> IO(Unit):
     C.Check.report("Handover Required for a gNB not set up: Handover Preparation Failure, nothing changed", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_far)), 2, 12), Bool.and(A.phase_is(K.Kernel.state(o_far), "registered"), Nat.is_eq(sends(o_far), 1n))))
     +o_prep : N.Step() = H.step(st1, F.TimerFired{1})
     C.Check.report("the preparation guard fires: Handover Preparation Failure to gNB 2, gNB 1 told to release, the UE registered on gNB 2", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_prep)), 2, 12), Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o_prep)), 0, 41), Bool.and(A.phase_is(K.Kernel.state(o_prep), "registered"), U32.is_eq(H.ue_on(K.Kernel.state(o_prep)), 2)))))
+    +amf_fail : B.Bytes() = Ap.pack(G.Cause.write(N.Ngap.radio_cause(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system()), 0n, []))
+    C.Check.report("the preparation guard fires: the AMF's own failure, ho-failure-in-target-5GC-ngran-node-or-target-system, in the Handover Preparation Failure and gNB 1's release, not the source's timer TNGRELOCprep (TS 38.413 §9.3.1.2)", Bool.and(B.bytes_eq(H.ie(15, H.sent_on(2, K.Kernel.frames(o_prep))), amf_fail), B.bytes_eq(H.ie(15, H.sent_on(1, K.Kernel.frames(o_prep))), amf_fail)))
     C.Check.report("an acknowledgement after the preparation guard fired: ignored", ignored(K.Kernel.state(o_prep), 1, H.step(K.Kernel.state(o_prep), H.on(1, ours(H.hex(msgs, 61n))))))
     C.Check.report("gNB 1's UE Context Release Complete after the preparation guard fired, under the RAN-UE-NGAP-ID it never gave: accepted, nothing sent", accepted(K.Kernel.state(o_prep), H.step(K.Kernel.state(o_prep), H.on(1, ours(H.hex(msgs, 65n))))))
     +o_done : N.Step() = H.step(st2, F.TimerFired{1})
     C.Check.report("the completion guard fires: gNB 1 told to release, the UE registered on gNB 2", Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o_done)), 0, 41), Bool.and(Nat.is_eq(sends(o_done), 1n), Bool.and(A.phase_is(K.Kernel.state(o_done), "registered"), U32.is_eq(H.ue_on(K.Kernel.state(o_done)), 2)))))
+    C.Check.report("the completion guard fires: gNB 1 released with ho-failure-in-target-5GC-ngran-node-or-target-system, not the source's timer TNGRELOCoverall", B.bytes_eq(H.ie(15, H.sent_on(1, K.Kernel.frames(o_done))), amf_fail))
     C.Check.report("gNB 1's UE Context Release Complete after the completion guard fired: accepted, nothing sent", accepted(K.Kernel.state(o_done), H.step(K.Kernel.state(o_done), H.on(1, ours(H.hex(msgs, 65n))))))
     +o_early : N.Step() = H.step(st1, H.on(2, H.hex(msgs, 63n)))
     C.Check.report("Handover Cancel before the Handover Command: acknowledged, gNB 1 told to release by AMF-UE-NGAP-ID, the UE registered", Bool.and(B.bytes_eq(H.sent_on(2, K.Kernel.frames(o_early)), H.hex(msgs, 66n)), Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o_early)), 0, 41), A.phase_is(K.Kernel.state(o_early), "registered"))))
@@ -195,3 +269,4 @@ def main() -> IO(Unit):
     C.Check.report("the owner releases the UE during the handover: Release Command to gNB 2 and to gNB 1, the UE releasing", Bool.and(Nat.is_eq(releases_on(2, K.Kernel.frames(o_rel)), 1n), Bool.and(Nat.is_eq(releases_on(1, K.Kernel.frames(o_rel)), 1n), A.phase_is(K.Kernel.state(o_rel), "releasing"))))
     +o_rel1 : N.Step() = H.step(st1, H.on(2, A.release_request(ran2)))
     C.Check.report("the owner releases the UE before the acknowledgement: gNB 1 told to release by AMF-UE-NGAP-ID", Bool.and(Nat.is_eq(releases_on(1, K.Kernel.frames(o_rel1)), 1n), A.phase_is(K.Kernel.state(o_rel1), "releasing")))
+    reset_sides(msgs, st1)
