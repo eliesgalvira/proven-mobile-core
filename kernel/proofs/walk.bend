@@ -532,12 +532,12 @@ def It.told_then(-P: N.GOut() -> Type, join: It.Join(P), +r: N.Told(), +o: N.GOu
       join((S.Keep{}, acts), o, ht, ho)
 
 # A session given up under the context c, or owed to its UE.
-def It.give_up_in(-P: N.GOut() -> Type, join: It.Join(P), +key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +t: Gsm.Tell, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>, ht: @x:Sec.Nas.Ctx -> P((S.Keep{}, Gsm.Gsm.Told.acts(Gsm.Gsm.told(key, ue, x, S.Session.psi(s), t)))), hw: P(Gsm.Gsm.owed(key, S.Session.psi(s), t)), hd: P(Up.N4.deletions([(skey, s)], seq))) -> P(Gsm.Gsm.Item.out(Gsm.Gsm.give_up_in(key, ue, skey, s, t, seq, c))):
+def It.tell(-P: N.GOut() -> Type, join: It.Join(P), +key: U32, +ue: S.Ue, +psi: U32, +t: Gsm.Tell, +gone: N.GOut(), +c: Maybe<&2, Sec.Nas.Ctx>, ht: @x:Sec.Nas.Ctx -> P((S.Keep{}, Gsm.Gsm.Told.acts(Gsm.Gsm.told(key, ue, x, psi, t)))), hw: P(Gsm.Gsm.owed(key, psi, t)), hd: P(gone)) -> P(Gsm.Gsm.Item.out(Gsm.Gsm.tell(key, ue, psi, t, gone, c))):
   match c:
     case None{}:
-      join(Gsm.Gsm.owed(key, S.Session.psi(s), t), Up.N4.deletions([(skey, s)], seq), hw, hd)
+      join(Gsm.Gsm.owed(key, psi, t), gone, hw, hd)
     case Some{+x}:
-      It.told_then(P, join, Gsm.Gsm.told(key, ue, x, S.Session.psi(s), t), Up.N4.deletions([(skey, s)], seq), ht(x), hd)
+      It.told_then(P, join, Gsm.Gsm.told(key, ue, x, psi, t), gone, ht(x), hd)
 
 def Sx.join(+a: N.GOut(), +b: N.GOut(), +ea: {Sx.only(N.Out.tx(a)) == True{} : Bool}, +eb: {Sx.only(N.Out.tx(b)) == True{} : Bool}) -> {Sx.only(N.Out.tx(N.Out.join(a, b))) == True{} : Bool}:
   e = Equal.sym(S.Tx, N.Out.tx(N.Out.join(a, b)), S.Both{N.Out.tx(a), N.Out.tx(b)}, Out.tx_join(a, b))

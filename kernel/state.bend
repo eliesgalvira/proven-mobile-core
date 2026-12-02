@@ -887,10 +887,12 @@ def Session.owned(+s: Session, +ues: Tb.Table(Ue)) -> Bool:
   Bool.or(Bool.not(Tb.Table.present(U32, Session.tag(s))), Tb.Table.has(Ue, Session.ue(s), ues))
 
 # The PFCP request the SMF waits on the answer to: an Association Setup
-# Request, or a Heartbeat Request while the association is up.
+# Request, or a Heartbeat Request while the association is up. An association
+# that is up knows the UPF's Recovery Time Stamp from the first answer to a
+# Heartbeat Request on it.
 type Req is Data:
   Setup{}
-  Heartbeat{}
+  Heartbeat{stamp: Maybe<&2, U32>}
 
 # The PFCP association with the UPF, which the SMF starts: waiting on the
 # answer to a request (its bytes, its sequence number and how often it was
@@ -899,7 +901,7 @@ type Link is Data:
   Idle{}
   Waiting{req: Req, request: B.Bytes(), seq: U32, resent: U32}
   Paused{}
-  Up{}
+  Up{stamp: Maybe<&2, U32>}
 
 # N4: the PFCP recovery stamp chosen at Config, and the association.
 type N4 is Data:
@@ -1268,6 +1270,22 @@ def SPhase.fresh(p: SPhase) -> Bool:
     case _:
       False{}
 
+# No session belongs to a UE: those left are being deleted.
+def Sessions.dying(sessions: Tb.Table(Session)) -> Bool:
+  match sessions:
+    case Nil{}:
+      True{}
+    case (k, s) <> more:
+      Bool.and(Bool.not(SPhase.live(Session.phase(s))), Sessions.dying(more))
+
+# The Accept went out, or the session is being deleted.
+def SPhase.created(p: SPhase) -> Bool:
+  match p:
+    case Creating{guard, pti, accept, request}:
+      False{}
+    case _:
+      True{}
+
 # What every session under a key is: not being deleted, or being deleted
 # under a guard that has not fired yet (its Session Deletion Request has just
 # gone). A key no session holds has every such property.
@@ -1302,6 +1320,7 @@ type SSieve is Data:
   SVictims{key: U32, s: Session}
   SExcept{key: U32}
   SRepointing{ue: U32}
+  SLiving{}
 
 def SSieve.keeps(s: SSieve, k: U32, +t: Session) -> Bool:
   match s:
@@ -1321,6 +1340,8 @@ def SSieve.keeps(s: SSieve, k: U32, +t: Session) -> Bool:
       Bool.not(U32.is_eq(k, key))
     case SRepointing{ue}:
       Bool.and(Maybe.same_u32(Session.tag(t), Some{ue}), SPhase.repointing(Session.phase(t)))
+    case SLiving{}:
+      SPhase.live(Session.phase(t))
 
 def Sessions.sift(+s: SSieve, sessions: Tb.Table(Session)) -> Tb.Table(Session):
   match sessions:

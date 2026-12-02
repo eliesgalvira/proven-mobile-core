@@ -225,7 +225,7 @@ def deleting(+ran: B.Bytes(), +uli: Maybe<&2, G.UserLocationInformation>, +st3: 
     C.Check.report("no Session Deletion Response after the third retransmission: the row gone, its guard stopped, nothing sent", Bool.and(Nat.is_eq(Pc.session_count(K.Kernel.state(o_last)), 0n), Bool.and(Pc.cancels(K.Kernel.frames(o_last), 466), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_last))), 0n), Nat.is_eq(List.length(&2, F.Action, K.Kernel.frames(step(K.Kernel.state(o_last), F.TimerFired{466}))), 0n)))))
 
 # The PFCP association: its setup retransmitted and paused, its heartbeats.
-def association(+msgs: List<&2, V.Vec>, +st_reg: S.State, +o_tick: N.Step()) -> IO(Unit):
+def association(+msgs: List<&2, V.Vec>) -> IO(Unit):
   do IO<Unit>:
     +o_cfg : N.Step() = step(S.State.initial(), F.Evt.config_make(A.config([])))
     +req0 : B.Bytes() = Pc.first_pfcp(K.Kernel.frames(o_cfg))
@@ -238,8 +238,18 @@ def association(+msgs: List<&2, V.Vec>, +st_reg: S.State, +o_tick: N.Step()) -> 
     C.Check.report("no Association Setup Response after the third retransmission: a pause", Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_t4))), 0n), Nat.is_eq(A.timer_starts(K.Kernel.frames(o_t4)), 1n)))
     +st_t4 : S.State = K.Kernel.state(o_t4)
     C.Check.report("the pause over: the association is asked for again", U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(step(st_t4, F.TimerFired{0})))), 5))
-    +o_late_answer : N.Step() = step(st_t4, Pc.pfcp_event(Pc.with_seq(A.hex_of(A.entry(1n, msgs), "hex"), seq0)))
+    +o_late_answer : N.Step() = step(st_t4, Pc.pfcp_event(Pc.node_seq(A.hex_of(A.entry(1n, msgs), "hex"), seq0)))
     C.Check.report("an Association Setup Response during the pause: ignored", Bool.not(Up.N4.up(K.Kernel.state(o_late_answer))))
+
+# The Heartbeat Request outstanding answered.
+def alive(+st: S.State) -> S.State:
+  K.Kernel.state(step(st, Pc.pfcp_event(Up.N4.heartbeat(2, [0, 0, 0, 1], Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(step(st, F.TimerFired{0}))))))))
+
+def heartbeats(+msgs: List<&2, V.Vec>, +st_set: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +st_reg : S.State = alive(st_set)
+    +o_tick : N.Step() = step(st_reg, F.TimerFired{0})
+    C.Check.report("the N4 timer: a Heartbeat Request and the timer again", Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_tick))), 1), Nat.is_eq(A.timer_starts(K.Kernel.frames(o_tick)), 1n)))
     +req_hb : B.Bytes() = Pc.first_pfcp(K.Kernel.frames(o_tick))
     +hb : U32 = Pc.pfcp_seq(req_hb)
     +st_b0 : S.State = K.Kernel.state(o_tick)
@@ -280,6 +290,32 @@ def count_rules() -> IO(Unit):
 def given_up(+ran: B.Bytes(), +rel_cmd: B.Bytes(), +o: N.Step()) -> Bool:
   Bool.and(Pc.sphase_is(K.Kernel.state(o), "deleting"), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o))), 1n), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o))), 54), B.bytes_eq(inner(release_nas(ran, A.first_bytes(A.sends(K.Kernel.frames(o))))), rel_cmd))))
 
+# The gNB's answers to PDU Session Resource Setup that give the session up.
+def gnb_answers(+msgs: List<&2, V.Vec>, +ran: B.Bytes(), +uli: Maybe<&2, G.UserLocationInformation>, +st2: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +rel_cmd : B.Bytes() = [126, 0, 104, 1, 0, 5, 46, 1, 0, 211, 26, 18, 1]
+    +o_twice : N.Step() = step(st2, A.data(1, setup_twice(ran, oks_of(W.PDUSessionResourceSetupResponse.view(A.ies_of(Fr.Pdu.read(A.hex_of(A.entry(40n, msgs), "hex"))))))))
+    C.Check.report("the gNB names the session set up twice, first with a transfer that does not decode: a logical error (TS 38.413 §10.4), the session given up, never confirmed: no Session Modification, its Session Deletion Request, PDU Session Resource Release Command with the PDU Session Release Command inside", given_up(ran, rel_cmd, o_twice))
+    +o_contra : N.Step() = step(st2, A.data(1, setup_and_failed(ran, oks_of(W.PDUSessionResourceSetupResponse.view(A.ies_of(Fr.Pdu.read(A.hex_of(A.entry(40n, msgs), "hex"))))))))
+    C.Check.report("the gNB names the session both set up, with the captured transfer, and failed: given up the same way, never confirmed", given_up(ran, rel_cmd, o_contra))
+    +o_bad : N.Step() = step(st2, A.data(1, A.setup_unreadable(ran, [1])))
+    C.Check.report("the gNB sets the session up with a transfer that does not decode: PDU Session Resource Release Command, PDU Session Release Command #26 inside, Session Deletion, the session being deleted", Bool.and(Pc.sphase_is(K.Kernel.state(o_bad), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_bad))), 54), B.bytes_eq(inner(release_nas(ran, A.first_bytes(A.sends(K.Kernel.frames(o_bad))))), rel_cmd))))
+    +o_open2 : N.Step() = step(st2, A.data(1, A.uplink(ran, uli, A.ue_protect(3, ul_transport([46, 2, 3, 193, 255, 255], [])))))
+    +o_up2 : N.Step() = step(K.Kernel.state(o_open2), Pc.pfcp_event(Pc.with_seq(A.hex_of(A.entry(36n, msgs), "hex"), Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o_open2))))))
+    +st_two : S.State = K.Kernel.state(o_up2)
+    +o_both : N.Step() = step(st_two, A.data(1, A.setup_unreadable(ran, [1, 2])))
+    C.Check.report("two sessions of the UE set up at the gNB, their Accepts sent", Bool.and(Nat.is_eq(Pc.session_count(st_two), 2n), Nat.is_eq(List.length(&2, B.Bytes(), N.Acts.nas(1, K.Kernel.actions(o_up2))), 1n)))
+    C.Check.report("one response sets both up with transfers that do not decode: a PDU Session Resource Release Command for each, their PDU Session Release Commands under consecutive sequence numbers", consecutive(N.Acts.nas(1, K.Kernel.actions(o_both))))
+    C.Check.report("that step keeps nas_sec.downlink_fresh: the two sealed in turn from the context's downlink COUNT, the context left on the COUNT after them", A.fresh(st_two, 1, o_both))
+    C.Check.report("that step spends one PFCP sequence number per session named and one per Session Deletion Request, the two requests under the first two", Bool.and(U32.is_eq(S.State.pfcp_seq(K.Kernel.state(o_both)), U32.add(S.State.pfcp_seq(st_two), 4)), Bool.and(U32.is_eq(Pc.pfcp_seq(Pc.head_or_empty(Pc.pfcp_sends(K.Kernel.frames(o_both)))), S.State.pfcp_seq(st_two)), U32.is_eq(Pc.pfcp_seq(Pc.head_or_empty(List.drop(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_both)), 1n))), U32.add(S.State.pfcp_seq(st_two), 1)))))
+    +o_mixed : N.Step() = step(st_two, A.data(1, setup_mixed(ran)))
+    +mixed : List<&2, B.Bytes()> = N.Acts.nas(1, K.Kernel.actions(o_mixed))
+    C.Check.report("one response sets session 1 up with a transfer that does not decode and fails session 2: PDU Session Release Command for 1, then Establishment Reject #26 for 2, under consecutive sequence numbers, nas_sec.downlink_fresh kept", Bool.and(consecutive(mixed), Bool.and(B.bytes_eq(inner(Pc.head_or_empty(mixed)), rel_cmd), A.fresh(st_two, 1, o_mixed))))
+    +o_gnb : N.Step() = step(st2, A.data(1, setup_failure(ran, [1])))
+    C.Check.report("the gNB fails the setup: Session Deletion at the UPF, Establishment Reject #26, the session being deleted", Bool.and(Pc.sphase_is(K.Kernel.state(o_gnb), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_gnb))), 54), B.bytes_eq(inner(A.nas_of(A.first_bytes(A.sends(K.Kernel.frames(o_gnb))))), [126, 0, 104, 1, 0, 5, 46, 1, 1, 195, 26, 18, 1]))))
+    +o_gnb2 : N.Step() = step(st2, A.data(1, setup_failure(ran, [1, 1])))
+    C.Check.report("the gNB names the session twice, both times as failed: its Accept was never forwarded (TS 24.501 §6.4.1.7 e), so Establishment Reject #26 once, no Release Command, Session Deletion at the UPF", Bool.and(Pc.sphase_is(K.Kernel.state(o_gnb2), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_gnb2))), 54), Bool.and(Nat.is_eq(List.length(&2, F.Action, A.sends(K.Kernel.frames(o_gnb2))), 1n), B.bytes_eq(inner(A.nas_of(A.first_bytes(A.sends(K.Kernel.frames(o_gnb2))))), [126, 0, 104, 1, 0, 5, 46, 1, 1, 195, 26, 18, 1])))))
+
 def main() -> IO(Unit):
   do IO<Unit>:
     count_rules()
@@ -317,9 +353,8 @@ def main() -> IO(Unit):
     C.Check.report("Session Modification Response: the session is active, its guard stopped", Bool.and(Pc.sphase_is(st4, "active"), Nat.is_eq(A.timer_cancels(K.Kernel.frames(o4)), 1n)))
     +o_heart : N.Step() = step(st4, Pc.pfcp_event(A.hex_of(A.entry(2n, msgs), "hex")))
     C.Check.report("Heartbeat Request from the UPF: Heartbeat Response with its sequence number", Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_heart))), 2), U32.is_eq(Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o_heart))), 2)))
-    +o_tick : N.Step() = step(st4, F.TimerFired{0})
-    C.Check.report("the N4 timer: a Heartbeat Request and the timer again", Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_tick))), 1), Nat.is_eq(A.timer_starts(K.Kernel.frames(o_tick)), 1n)))
-    association(msgs, st_reg, o_tick)
+    association(msgs)
+    heartbeats(msgs, st_reg)
     +o_two : N.Step() = step(st4, A.data(1, A.uplink(ran, uli, A.ue_protect(3, ul_transport([46, 2, 3, 193, 255, 255], [])))))
     +two_ies : List<&2, T.Tlv> = Pc.pfcp_ies(Pc.first_pfcp(K.Kernel.frames(o_two)))
     C.Check.report("a TEID and a SEID drawn that a live session holds are drawn again, never evicting it", Bool.and(Nat.is_eq(Pc.session_count(K.Kernel.state(o_two)), 2n), Bool.and(B.bytes_eq(Pc.body(21, Pc.inside(2, Pc.inside(1, two_ies))), [1, 0, 0, 1, 210, 10, 33, 0, 20]), B.bytes_eq(List.take(&2, U32, Pc.body(57, two_ies), 9n), [2, 0, 0, 0, 0, 45, 202, 228, 28]))))
@@ -344,27 +379,7 @@ def main() -> IO(Unit):
     C.Check.report("no Session Modification Response: three retransmissions of the same request, the session still being modified", Bool.and(again(expire(0n, st3), mod), Bool.and(again(expire(1n, st3), mod), Bool.and(again(expire(2n, st3), mod), Pc.sphase_is(K.Kernel.state(expire(2n, st3)), "modifying")))))
     +o_mod_late : N.Step() = expire(3n, st3)
     C.Check.report("no Session Modification Response after the third retransmission: PDU Session Resource Release Command, PDU Session Release Command #26 inside, Session Deletion, the session being deleted", Bool.and(Pc.sphase_is(K.Kernel.state(o_mod_late), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_mod_late))), 54), B.bytes_eq(inner(release_nas(ran, A.first_bytes(A.sends(K.Kernel.frames(o_mod_late))))), rel_cmd))))
-    +o_twice : N.Step() = step(st2, A.data(1, setup_twice(ran, oks_of(W.PDUSessionResourceSetupResponse.view(A.ies_of(Fr.Pdu.read(A.hex_of(A.entry(40n, msgs), "hex"))))))))
-    C.Check.report("the gNB names the session set up twice, first with a transfer that does not decode: a logical error (TS 38.413 §10.4), the session given up, never confirmed: no Session Modification, its Session Deletion Request, PDU Session Resource Release Command with the PDU Session Release Command inside", given_up(ran, rel_cmd, o_twice))
-    +o_contra : N.Step() = step(st2, A.data(1, setup_and_failed(ran, oks_of(W.PDUSessionResourceSetupResponse.view(A.ies_of(Fr.Pdu.read(A.hex_of(A.entry(40n, msgs), "hex"))))))))
-    C.Check.report("the gNB names the session both set up, with the captured transfer, and failed: given up the same way, never confirmed", given_up(ran, rel_cmd, o_contra))
-    +o_bad : N.Step() = step(st2, A.data(1, A.setup_unreadable(ran, [1])))
-    C.Check.report("the gNB sets the session up with a transfer that does not decode: PDU Session Resource Release Command, PDU Session Release Command #26 inside, Session Deletion, the session being deleted", Bool.and(Pc.sphase_is(K.Kernel.state(o_bad), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_bad))), 54), B.bytes_eq(inner(release_nas(ran, A.first_bytes(A.sends(K.Kernel.frames(o_bad))))), rel_cmd))))
-    +o_open2 : N.Step() = step(st2, A.data(1, A.uplink(ran, uli, A.ue_protect(3, ul_transport([46, 2, 3, 193, 255, 255], [])))))
-    +o_up2 : N.Step() = step(K.Kernel.state(o_open2), Pc.pfcp_event(Pc.with_seq(A.hex_of(A.entry(36n, msgs), "hex"), Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o_open2))))))
-    +st_two : S.State = K.Kernel.state(o_up2)
-    +o_both : N.Step() = step(st_two, A.data(1, A.setup_unreadable(ran, [1, 2])))
-    C.Check.report("two sessions of the UE set up at the gNB, their Accepts sent", Bool.and(Nat.is_eq(Pc.session_count(st_two), 2n), Nat.is_eq(List.length(&2, B.Bytes(), N.Acts.nas(1, K.Kernel.actions(o_up2))), 1n)))
-    C.Check.report("one response sets both up with transfers that do not decode: a PDU Session Resource Release Command for each, their PDU Session Release Commands under consecutive sequence numbers", consecutive(N.Acts.nas(1, K.Kernel.actions(o_both))))
-    C.Check.report("that step keeps nas_sec.downlink_fresh: the two sealed in turn from the context's downlink COUNT, the context left on the COUNT after them", A.fresh(st_two, 1, o_both))
-    C.Check.report("that step spends one PFCP sequence number per session named and one per Session Deletion Request, the two requests under the first two", Bool.and(U32.is_eq(S.State.pfcp_seq(K.Kernel.state(o_both)), U32.add(S.State.pfcp_seq(st_two), 4)), Bool.and(U32.is_eq(Pc.pfcp_seq(Pc.head_or_empty(Pc.pfcp_sends(K.Kernel.frames(o_both)))), S.State.pfcp_seq(st_two)), U32.is_eq(Pc.pfcp_seq(Pc.head_or_empty(List.drop(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_both)), 1n))), U32.add(S.State.pfcp_seq(st_two), 1)))))
-    +o_mixed : N.Step() = step(st_two, A.data(1, setup_mixed(ran)))
-    +mixed : List<&2, B.Bytes()> = N.Acts.nas(1, K.Kernel.actions(o_mixed))
-    C.Check.report("one response sets session 1 up with a transfer that does not decode and fails session 2: PDU Session Release Command for 1, then Establishment Reject #26 for 2, under consecutive sequence numbers, nas_sec.downlink_fresh kept", Bool.and(consecutive(mixed), Bool.and(B.bytes_eq(inner(Pc.head_or_empty(mixed)), rel_cmd), A.fresh(st_two, 1, o_mixed))))
-    +o_gnb : N.Step() = step(st2, A.data(1, setup_failure(ran, [1])))
-    C.Check.report("the gNB fails the setup: Session Deletion at the UPF, Establishment Reject #26, the session being deleted", Bool.and(Pc.sphase_is(K.Kernel.state(o_gnb), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_gnb))), 54), B.bytes_eq(inner(A.nas_of(A.first_bytes(A.sends(K.Kernel.frames(o_gnb))))), [126, 0, 104, 1, 0, 5, 46, 1, 1, 195, 26, 18, 1]))))
-    +o_gnb2 : N.Step() = step(st2, A.data(1, setup_failure(ran, [1, 1])))
-    C.Check.report("the gNB names the session twice, both times as failed: its Accept was never forwarded (TS 24.501 §6.4.1.7 e), so Establishment Reject #26 once, no Release Command, Session Deletion at the UPF", Bool.and(Pc.sphase_is(K.Kernel.state(o_gnb2), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_gnb2))), 54), Bool.and(Nat.is_eq(List.length(&2, F.Action, A.sends(K.Kernel.frames(o_gnb2))), 1n), B.bytes_eq(inner(A.nas_of(A.first_bytes(A.sends(K.Kernel.frames(o_gnb2))))), [126, 0, 104, 1, 0, 5, 46, 1, 1, 195, 26, 18, 1])))))
+    gnb_answers(msgs, ran, uli, st2)
     +o_dnn : N.Step() = step(st_reg, A.data(1, A.uplink(ran, uli, A.ue_protect(2, ul_transport(A.hex_of(A.entry(32n, msgs), "hex"), [37, 4, 3, 102, 111, 111])))))
     C.Check.report("an unknown DNN: Establishment Reject #27, no session, no PFCP", Bool.and(Nat.is_eq(Pc.session_count(K.Kernel.state(o_dnn)), 0n), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_dnn))), 0n), B.bytes_eq(inner(A.nas_of(A.first_bytes(A.sends(K.Kernel.frames(o_dnn))))), [126, 0, 104, 1, 0, 5, 46, 1, 1, 195, 27, 18, 1]))))
     +st_small : S.State = A.registered_with(List.append(&2, T.Tlv, A.config([T.Tlv.make(32, A.subscriber([0, 0, 0, 0, 0, 32]))]), [T.Tlv.make(10, [31])]), msgs)

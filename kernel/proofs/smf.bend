@@ -680,7 +680,7 @@ def Ql.owed(+key: U32, +psi: U32, +t: Gsm.Tell) -> {Dl.quiet(N.Out.tx(Gsm.Gsm.ow
       {==}
 
 def Ql.give_up_in(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +t: Gsm.Tell, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>) -> {Dl.quiet(N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.give_up_in(key, ue, skey, s, t, seq, c)))) == True{} : Bool}:
-  PW.It.give_up_in(o => {Dl.quiet(N.Out.tx(o)) == True{} : Bool}, Ql.joined(), key, ue, skey, s, t, seq, c, x => {==}, Ql.owed(key, S.Session.psi(s), t), Ql.deletions([(skey, s)], seq))
+  PW.It.tell(o => {Dl.quiet(N.Out.tx(o)) == True{} : Bool}, Ql.joined(), key, ue, S.Session.psi(s), t, Up.N4.deletions([(skey, s)], seq), c, x => {==}, Ql.owed(key, S.Session.psi(s), t), Ql.deletions([(skey, s)], seq))
 
 def Ql.failed_phase(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, +p: S.SPhase, +c: Maybe<&2, Sec.Nas.Ctx>) -> {Dl.quiet(N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.failed_phase(key, ue, skey, s, seq, p, c)))) == True{} : Bool}:
   match p:
@@ -1184,29 +1184,29 @@ def Dd.of(+o: N.GOut(), +skey: U32, +s: S.Session, h: Rel.Spec(o, skey, s), +kn:
 # The session given up with its release to the gNB, under keys: at a COUNT
 # with room, the release; at one without, nothing sealed and the context
 # left with no room.
-def Dd.told_rel_if(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, +k0: Sec.Nas.Keys, +d: Sec.Nas.Count, +u: Maybe<&2, Sec.Nas.Count>, +ctx: Sec.Nas.Ctx, +kc: {k0 == Sec.Nas.Ctx.keys(ctx) : Sec.Nas.Keys}, +b: Bool, +eb: {Sec.Nas.Count.room(d) == b : Bool}) -> Dd.ISpec(Gsm.Gsm.told_then(N.Out.seal_if(Sec.Ctx{k0, d, u}, Sec.Ciphered{}, Gsm.Gsm.release_plain(S.Session.psi(s)), m => N.PduRelease{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), S.Session.psi(s), m}, b), Up.N4.deletions([(skey, s)], seq)), Released{ue, key, ctx, s}):
+def Dd.told_rel_if(+key: U32, +ue: S.Ue, +s: S.Session, +gone: N.GOut(), +k0: Sec.Nas.Keys, +d: Sec.Nas.Count, +u: Maybe<&2, Sec.Nas.Count>, +ctx: Sec.Nas.Ctx, +kc: {k0 == Sec.Nas.Ctx.keys(ctx) : Sec.Nas.Keys}, +b: Bool, +eb: {Sec.Nas.Count.room(d) == b : Bool}) -> Dd.ISpec(Gsm.Gsm.told_then(N.Out.seal_if(Sec.Ctx{k0, d, u}, Sec.Ciphered{}, Gsm.Gsm.release_plain(S.Session.psi(s)), m => N.PduRelease{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), S.Session.psi(s), m}, b), gone), Released{ue, key, ctx, s}):
   match b:
     case True{}:
       +psi = S.Session.psi(s)
       +x : N.Act = N.PduRelease{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), psi, Sec.Nas.Protected.msg(Sec.Nas.protect(Sec.Ctx{k0, d, u}, Sec.Ciphered{}, Gsm.Gsm.release_plain(psi)))}
       h0 : Gsm.Gsm.told_sealed(ue, key, k0, s, [x]) = (d, ([], ([], {==})))
-      Inl{Dd.join_l((S.Keep{}, [x]), Up.N4.deletions([(skey, s)], seq), Released{ue, key, ctx, s}, (%kc : Gsm.Gsm.told_sealed(ue, key, _, s, [x]); h0))}
+      Inl{Dd.join_l((S.Keep{}, [x]), gone, Released{ue, key, ctx, s}, (%kc : Gsm.Gsm.told_sealed(ue, key, _, s, [x]); h0))}
     case False{}:
       Inr{eb}
 
-def Dd.told_rel(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, c: Maybe<&2, Sec.Nas.Ctx>, +ctx: Sec.Nas.Ctx, kc: Dd.KeyIs(Sec.Nas.Ctx.keys(ctx), c)) -> Dd.ISpec(Gsm.Gsm.give_up_in(key, ue, skey, s, Gsm.Release{}, seq, c), Released{ue, key, ctx, s}):
+def Dd.told_rel(+key: U32, +ue: S.Ue, +s: S.Session, +gone: N.GOut(), c: Maybe<&2, Sec.Nas.Ctx>, +ctx: Sec.Nas.Ctx, kc: Dd.KeyIs(Sec.Nas.Ctx.keys(ctx), c)) -> Dd.ISpec(Gsm.Gsm.tell(key, ue, S.Session.psi(s), Gsm.Release{}, gone, c), Released{ue, key, ctx, s}):
   match c:
     case None{}:
-      Empty.absurd(Dd.ISpec(Gsm.Gsm.give_up_in(key, ue, skey, s, Gsm.Release{}, seq, None{}), Released{ue, key, ctx, s}), kc)
+      Empty.absurd(Dd.ISpec(Gsm.Gsm.tell(key, ue, S.Session.psi(s), Gsm.Release{}, gone, None{}), Released{ue, key, ctx, s}), kc)
     case Some{Sec.Ctx{+k0, +d, +u}}:
-      Dd.told_rel_if(key, ue, skey, s, seq, k0, d, u, ctx, kc, Sec.Nas.Count.room(d), {==})
+      Dd.told_rel_if(key, ue, s, gone, k0, d, u, ctx, kc, Sec.Nas.Count.room(d), {==})
 
 def Dd.give_up(+w: Dd.Want, +key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>, kc: Dd.KeyIf(w, c), +kn: {S.Session.known(s) == True{} : Bool}, +lv: {S.SPhase.live(S.Session.phase(s)) == True{} : Bool}) -> Dd.ISpec(Gsm.Gsm.give_up_in(key, ue, skey, s, Gsm.Release{}, seq, c), Dd.pat(w, key, ue, skey, s)):
   match w:
     case Drop{}:
       Inl{Dd.of(Gsm.Gsm.Item.out(Gsm.Gsm.give_up_in(key, ue, skey, s, Gsm.Release{}, seq, c)), skey, s, Rel.give_up_in(key, ue, skey, s, Gsm.Release{}, seq, c), kn, lv)}
     case Tell{+ctx}:
-      Dd.told_rel(key, ue, skey, s, seq, c, ctx, kc)
+      Dd.told_rel(key, ue, s, Up.N4.deletions([(skey, s)], seq), c, ctx, kc)
 
 # The gNB lists the session set up, in the last item naming it, with a
 # The item that gives the session up, set up with a tunnel that does not
@@ -3036,7 +3036,7 @@ def Nm.owed(+v: B.Bytes(), +key: U32, +psi: U32, +t: Gsm.Tell) -> {Up.N4.modifie
       {==}
 
 def Nm.give_up(+v: B.Bytes(), +key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +t: Gsm.Tell, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>) -> {Up.N4.modified(v, N.Out.acts(Gsm.Gsm.Item.out(Gsm.Gsm.give_up_in(key, ue, skey, s, t, seq, c)))) == False{} : Bool}:
-  PW.It.give_up_in(o => {Up.N4.modified(v, N.Out.acts(o)) == False{} : Bool}, Nm.join(v), key, ue, skey, s, t, seq, c, +x => Nm.told(v, key, ue, x, S.Session.psi(s), t), Nm.owed(v, key, S.Session.psi(s), t), Nm.del_if(v, skey, s, seq, S.Session.known(s)))
+  PW.It.tell(o => {Up.N4.modified(v, N.Out.acts(o)) == False{} : Bool}, Nm.join(v), key, ue, S.Session.psi(s), t, Up.N4.deletions([(skey, s)], seq), c, +x => Nm.told(v, key, ue, x, S.Session.psi(s), t), Nm.owed(v, key, S.Session.psi(s), t), Nm.del_if(v, skey, s, seq, S.Session.known(s)))
 
 # A session named before, at its last naming, whichever list gives it.
 def Nm.none_phase(+v: B.Bytes(), +key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, +p: S.SPhase, +c: Maybe<&2, Sec.Nas.Ctx>) -> {Up.N4.modified(v, N.Out.acts(Gsm.Gsm.Item.out(Gsm.Gsm.set_up_phase(key, ue, skey, s, [], seq, p, c)))) == False{} : Bool}:

@@ -93,9 +93,16 @@ def Bool.to_nat(b: Bool) -> Nat:
     case False{}:
       0n
 
-# A captured PFCP response, its sequence number made ours.
+# A captured PFCP response, its sequence number made ours: after the SEID in a
+# session message, after the length in a node one (TS 29.244 §7.2.2).
+def seq_at(+i: Nat, +bytes: B.Bytes(), seq: U32) -> B.Bytes():
+  List.append(&2, U32, List.take(&2, U32, bytes, i), List.append(&2, U32, List.drop(&2, U32, B.write_u32(seq, []), 1n), List.drop(&2, U32, bytes, Nat.add(i, 3n))))
+
 def with_seq(+bytes: B.Bytes(), seq: U32) -> B.Bytes():
-  List.append(&2, U32, List.take(&2, U32, bytes, 12n), List.append(&2, U32, List.drop(&2, U32, B.write_u32(seq, []), 1n), List.drop(&2, U32, bytes, 15n)))
+  seq_at(12n, bytes, seq)
+
+def node_seq(+bytes: B.Bytes(), seq: U32) -> B.Bytes():
+  seq_at(4n, bytes, seq)
 
 # The captured Session Establishment Response with another cause (its Cause IE sits after the header and the Node ID).
 def with_cause(+bytes: B.Bytes(), cause: U32) -> B.Bytes():

@@ -890,7 +890,7 @@ def Ws.owed(+key: U32, +psi: U32, +t: Gsm.Tell, +k: U32, +u: S.Ue, +hk: {U32.is_
       {==}
 
 def Ws.give_up_in(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +t: Gsm.Tell, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>, +k: U32, +u: S.Ue, +hk: {U32.is_eq(k, key) == False{} : Bool}) -> {Tk.sp(k, u, Gsm.Gsm.Item.out(Gsm.Gsm.give_up_in(key, ue, skey, s, t, seq, c))) == True{} : Bool}:
-  PW.It.give_up_in(o => {Tk.sp(k, u, o) == True{} : Bool}, Ws.join(k, u), key, ue, skey, s, t, seq, c, x => {==}, Ws.owed(key, S.Session.psi(s), t, k, u, hk), Tk.sp_deletions(k, u, [(skey, s)], seq))
+  PW.It.tell(o => {Tk.sp(k, u, o) == True{} : Bool}, Ws.join(k, u), key, ue, S.Session.psi(s), t, Up.N4.deletions([(skey, s)], seq), c, x => {==}, Ws.owed(key, S.Session.psi(s), t, k, u, hk), Tk.sp_deletions(k, u, [(skey, s)], seq))
 
 def Ws.modify(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, +tunnel: Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>, +c: Maybe<&2, Sec.Nas.Ctx>, +k: U32, +u: S.Ue, +hk: {U32.is_eq(k, key) == False{} : Bool}) -> {Tk.sp(k, u, Gsm.Gsm.Item.out(Gsm.Gsm.modify(key, ue, skey, s, seq, tunnel, c))) == True{} : Bool}:
   match tunnel:

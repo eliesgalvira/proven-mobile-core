@@ -29,3 +29,4 @@ import ./proofs/row.bend as PRo
 import ./proofs/owed.bend as POw
 import ./proofs/release.bend as PRb
 import ./proofs/renewal.bend as PRn
+import ./proofs/upf.bend as PUp

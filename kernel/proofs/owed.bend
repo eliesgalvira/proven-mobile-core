@@ -360,7 +360,7 @@ def Om.owed(+key: U32, +psi: U32, +t: Gsm.Tell) -> {Ob.mono(N.Out.tx(Gsm.Gsm.owe
       {==}
 
 def Om.give_up_in(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +t: Gsm.Tell, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>) -> {Ob.mono(N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.give_up_in(key, ue, skey, s, t, seq, c)))) == True{} : Bool}:
-  PW.It.give_up_in(o => {Ob.mono(N.Out.tx(o)) == True{} : Bool}, Om.join(), key, ue, skey, s, t, seq, c, x => {==}, Om.owed(key, S.Session.psi(s), t), Ob.deletions([(skey, s)], seq))
+  PW.It.tell(o => {Ob.mono(N.Out.tx(o)) == True{} : Bool}, Om.join(), key, ue, S.Session.psi(s), t, Up.N4.deletions([(skey, s)], seq), c, x => {==}, Om.owed(key, S.Session.psi(s), t), Ob.deletions([(skey, s)], seq))
 
 def Om.modify(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, +tunnel: Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>, +c: Maybe<&2, Sec.Nas.Ctx>) -> {Ob.mono(N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.modify(key, ue, skey, s, seq, tunnel, c)))) == True{} : Bool}:
   match tunnel:

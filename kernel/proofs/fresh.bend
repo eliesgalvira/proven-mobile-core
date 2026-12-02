@@ -1065,23 +1065,22 @@ def Fs.seal_ii(+key: U32, +k: Sec.Nas.Keys, +d: Sec.Nas.Count, +ul: Maybe<&2, Se
   Fs.seal_ii_if(key, k, d, ul, prot, plain, mk, hk, o, hm, Sec.Nas.Count.room(d), {==})
 
 # A session given up, under whatever context runs through it.
-def Fs.give_up_ii(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +t: Gsm.Tell, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>) -> Fs.Ii(key, c, Gsm.Gsm.give_up_in(key, ue, skey, s, t, seq, c)):
+def Fs.tell_ii(+key: U32, +ue: S.Ue, +psi: U32, +t: Gsm.Tell, +gone: N.GOut(), +c: Maybe<&2, Sec.Nas.Ctx>, +hm: {Fs.mute(N.Out.tx(gone), N.Out.acts(gone)) == True{} : Bool}) -> Fs.Ii(key, c, Gsm.Gsm.tell(key, ue, psi, t, gone, c)):
   match t:
     case Gsm.Reply{+sm}:
       match c:
         case None{}:
-          Fs.ii_mute(key, None{}, N.Out.join((S.Keep{}, []), Up.N4.deletions([(skey, s)], seq)), Fs.join_mute((S.Keep{}, []), Up.N4.deletions([(skey, s)], seq), {==}, Fs.deletions_mute([(skey, s)], seq)))
+          Fs.ii_mute(key, None{}, N.Out.join((S.Keep{}, []), gone), Fs.join_mute((S.Keep{}, []), gone, {==}, hm))
         case Some{Sec.Ctx{+k, +d, +ul}}:
-          +plain = Gsm.Gsm.dl_transport(S.Session.psi(s), sm)
-          Fs.seal_ii(key, k, d, ul, Sec.Ciphered{}, plain, m => N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), m}, +m => h => Fs.dl_carries(S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), m, h), Up.N4.deletions([(skey, s)], seq), Fs.deletions_mute([(skey, s)], seq))
+          +plain = Gsm.Gsm.dl_transport(psi, sm)
+          Fs.seal_ii(key, k, d, ul, Sec.Ciphered{}, plain, m => N.DlNas{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), m}, +m => h => Fs.dl_carries(S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), m, h), gone, hm)
     case Gsm.Release{}:
       match c:
         case None{}:
-          Fs.ii_mute(key, None{}, N.Out.join((S.Owe{key, S.Session.psi(s)}, []), Up.N4.deletions([(skey, s)], seq)), Fs.join_mute((S.Owe{key, S.Session.psi(s)}, []), Up.N4.deletions([(skey, s)], seq), {==}, Fs.deletions_mute([(skey, s)], seq)))
+          Fs.ii_mute(key, None{}, N.Out.join((S.Owe{key, psi}, []), gone), Fs.join_mute((S.Owe{key, psi}, []), gone, {==}, hm))
         case Some{Sec.Ctx{+k, +d, +ul}}:
-          +psi = S.Session.psi(s)
           +plain = Gsm.Gsm.dl_transport(psi, Gsm.Gsm.release_command(psi))
-          Fs.seal_ii(key, k, d, ul, Sec.Ciphered{}, plain, m => N.PduRelease{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), psi, m}, +m => h => Fs.release_carries(S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), psi, m, h), Up.N4.deletions([(skey, s)], seq), Fs.deletions_mute([(skey, s)], seq))
+          Fs.seal_ii(key, k, d, ul, Sec.Ciphered{}, plain, m => N.PduRelease{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), psi, m}, +m => h => Fs.release_carries(S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), psi, m, h), gone, hm)
 
 # The context a phase has in force is one it holds.
 def Fs.nas_of_ctx(+q: S.Phase, +c: Sec.Nas.Ctx, +e: {S.Phase.ctx(q) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}) -> {S.Phase.nas(q) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}:
@@ -1218,6 +1217,15 @@ def Fs.under_ctx_nas(+st: S.State, +key: U32, +ue: S.Ue, f: Maybe<&2, Sec.Nas.Ct
       Fs.none_nas(st, key, f(None{}), hf(None{}))
     case Some{+x}:
       Fs.settled_nas(st, key, ue, x, f(Some{x}), eg, e0, hf(Some{x}))
+
+def Fs.lost_ii(+key: U32, +ue: S.Ue, rows: Tb.Table(S.Session), +c: Maybe<&2, Sec.Nas.Ctx>) -> Fs.Ii(key, c, Gsm.Gsm.lost_tells(key, ue, rows, c)):
+  match rows:
+    case Nil{}:
+      Fs.ii_mute(key, c, (S.Keep{}, []), {==})
+    case (+skey, +s) <> +more:
+      +psi = S.Session.psi(s)
+      +t = Gsm.Gsm.lost_tell(psi, S.Session.phase(s))
+      Fs.ii_then(key, c, Gsm.Gsm.tell(key, ue, psi, t, (S.Keep{}, []), c), c2 => Gsm.Gsm.lost_tells(key, ue, more, c2), Fs.tell_ii(key, ue, psi, t, (S.Keep{}, []), c, {==}), +c2 => Fs.lost_ii(key, ue, more, c2))
 
 # What f does under the UE's NAS context, the context it leaves written once:
 # nas_sec.downlink_fresh's part of the outcome.
@@ -1695,7 +1703,7 @@ def Fs.back_ok(+own: Bool, +st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx
 def Fs.modify_ii(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, +tunnel: Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>, +c: Maybe<&2, Sec.Nas.Ctx>) -> Fs.Ii(key, c, Gsm.Gsm.modify(key, ue, skey, s, seq, tunnel, c)):
   match tunnel:
     case None{}:
-      Fs.give_up_ii(key, ue, skey, s, Gsm.Release{}, seq, c)
+      Fs.tell_ii(key, ue, S.Session.psi(s), Gsm.Release{}, Up.N4.deletions([(skey, s)], seq), c, Fs.deletions_mute([(skey, s)], seq))
     case Some{(+gnb_teid, +gnb_addr)}:
       +request = Up.N4.modify(S.Session.up_seid(s), gnb_teid, gnb_addr, seq)
       Fs.ii_mute(key, c, (S.Both{S.Aside{S.Revar{skey, S.SVar{S.Session.up_seid(s), seq, S.Modifying{S.Guard{0}, request}}}}, S.Aside{S.BumpSeq{1}}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{S.Session.tag(s), skey, Up.N4.t1_ms()}]), {==})
@@ -1740,7 +1748,7 @@ def Fs.set_ups_ii(+st: S.State, +key: U32, +ue: S.Ue, +items: G.PDUSessionResour
 def Fs.failed_phase_ii(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, +p: S.SPhase, +c: Maybe<&2, Sec.Nas.Ctx>) -> Fs.Ii(key, c, Gsm.Gsm.failed_phase(key, ue, skey, s, seq, p, c)):
   match p:
     case S.Setting{guard, +pti}:
-      Fs.give_up_ii(key, ue, skey, s, Gsm.Reply{Gsm.Gsm.reject(S.Session.psi(s), pti, 26)}, seq, c)
+      Fs.tell_ii(key, ue, S.Session.psi(s), Gsm.Reply{Gsm.Gsm.reject(S.Session.psi(s), pti, 26)}, Up.N4.deletions([(skey, s)], seq), c, Fs.deletions_mute([(skey, s)], seq))
     case S.Creating{guard, pti, accept, request}:
       Fs.ii_mute(key, c, N.Out.warn("NGAP: PDU session failed at the gNB while not being set up"), {==})
     case S.Modifying{guard, request}:

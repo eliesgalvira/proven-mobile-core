@@ -351,12 +351,15 @@ def Gsm.owed(+key: U32, +psi: U32, t: Tell) -> N.GOut():
 
 # A session given up: its UE told under the context c, when it holds one,
 # and owed its release otherwise; the session deleted at the UPF.
-def Gsm.give_up_in(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, t: Tell, +seq: U32, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
+def Gsm.tell(+key: U32, +ue: S.Ue, +psi: U32, t: Tell, +gone: N.GOut(), c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
   match c:
     case None{}:
-      (None{}, N.Out.join(Gsm.owed(key, S.Session.psi(s), t), Up.N4.deletions([(skey, s)], seq)))
+      (None{}, N.Out.join(Gsm.owed(key, psi, t), gone))
     case Some{x}:
-      Gsm.told_then(Gsm.told(key, ue, x, S.Session.psi(s), t), Up.N4.deletions([(skey, s)], seq))
+      Gsm.told_then(Gsm.told(key, ue, x, psi, t), gone)
+
+def Gsm.give_up_in(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, t: Tell, +seq: U32, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
+  Gsm.tell(key, ue, S.Session.psi(s), t, Up.N4.deletions([(skey, s)], seq), c)
 
 def Gsm.give_up_ue(+skey: U32, +s: S.Session, t: Tell, +seq: U32, m: Maybe<&2, S.Ue>) -> N.GOut():
   match m:
@@ -728,6 +731,80 @@ def Gsm.modified(st: S.State, msg: Pf.Msg, m: Maybe<&2, Sigma<&2, &2, U32, _ => 
     case Some{(skey, +s)}:
       Gsm.modified_phase(st, skey, s, msg, S.Session.phase(s))
 
+# The sessions the UPF lost
+# -------------------------
+# Every live session is given up, and its UE told as when the UPF refuses it:
+# before its Accept went out it is refused (#38), after it the session is
+# released, and a Path Switch that waits for the UPF fails. A UPF that restarted
+# knows none of the sessions and is sent nothing for them; one that took an
+# association set up anew should have deleted those of the last one (TS 29.244
+# §6.2.6.2.2), and gets a Session Deletion Request for each in case it kept it,
+# numbered after the Heartbeat Request that goes with them. A session being
+# deleted goes by its own guard or the answer to its request.
+
+def Gsm.forgotten(rows: Tb.Table(S.Session)) -> N.GOut():
+  match rows:
+    case Nil{}:
+      (S.Keep{}, [])
+    case (key, s) <> more:
+      N.Out.join((S.Aside{S.DelSession{key}}, []), Gsm.forgotten(more))
+
+def Gsm.lost_tell(+psi: U32, p: S.SPhase) -> Tell:
+  match p:
+    case S.Creating{guard, pti, accept, request}:
+      Reply{Gsm.reject(psi, pti, 38)}
+    case _:
+      Release{}
+
+def Gsm.lost_tells(+key: U32, +ue: S.Ue, rows: Tb.Table(S.Session), c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
+  match rows:
+    case Nil{}:
+      (c, (S.Keep{}, []))
+    case (skey, +s) <> +more:
+      +psi = S.Session.psi(s)
+      Gsm.then(Gsm.tell(key, ue, psi, Gsm.lost_tell(psi, S.Session.phase(s)), (S.Keep{}, []), c), c2 => Gsm.lost_tells(key, ue, more, c2))
+
+def Gsm.lost_phase(+key: U32, +ue: S.Ue, +rows: Tb.Table(S.Session), p: S.Phase) -> N.GOut():
+  match p:
+    case S.Switching{ctx, nh, released}:
+      Gsm.switch_failed(key, ue, List.append(&2, U32, released, Gsm.psis(rows)))
+    case _:
+      Gsm.under(key, ue, c => Gsm.lost_tells(key, ue, rows, c))
+
+def Gsm.lost_ue(+key: U32, +rows: Tb.Table(S.Session), m: Maybe<&2, S.Ue>) -> N.GOut():
+  match rows m:
+    case (+r <> +more) Some{+ue}:
+      Gsm.lost_phase(key, ue, r <> more, S.Ue.phase(ue))
+    case _ _:
+      (S.Keep{}, [])
+
+def Gsm.lost_ues(+st: S.State, ues: Tb.Table(S.Ue)) -> N.GOut():
+  match ues:
+    case Nil{}:
+      (S.Keep{}, [])
+    case (+key, ue) <> more:
+      N.Out.join(Gsm.lost_ue(key, S.Sessions.of_ue(key, S.State.sessions(st)), Tb.Table.get(S.Ue, key, S.State.ues(st))), Gsm.lost_ues(st, more))
+
+def Gsm.living(st: S.State) -> Tb.Table(S.Session):
+  S.Sessions.sift(S.SLiving{}, S.State.sessions(st))
+
+def Gsm.lost(+st: S.State) -> N.GOut():
+  N.Out.join(Gsm.forgotten(Gsm.living(st)), Gsm.lost_ues(st, S.State.ues(st)))
+
+def Gsm.outlived(+st: S.State) -> N.GOut():
+  N.Out.join(Up.N4.deletions(Gsm.living(st), U32.add(S.State.pfcp_seq(st), 1)), Gsm.lost_ues(st, S.State.ues(st)))
+
+# Any phase but a Path Switch, which fails as a whole.
+def Gsm.settles(p: S.Phase) -> Bool:
+  match p:
+    case S.Switching{ctx, nh, released}:
+      False{}
+    case _:
+      True{}
+
+# Responses from the UPF
+# ----------------------
+
 def Gsm.pfcp_k6(+st: S.State, +msg: Pf.Msg, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
@@ -776,21 +853,21 @@ def Gsm.pfcp_k4(st: S.State, +msg: Pf.Msg, +kind: U32, ok: Bool) -> N.GOut():
 def Gsm.pfcp_k3(+st: S.State, +msg: Pf.Msg, +kind: U32, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      Up.N4.assoc_response(st, msg)
+      Up.N4.assoc_response(st, u => Gsm.outlived(st), msg)
     case False{}:
       Gsm.pfcp_k4(st, msg, kind, U32.is_eq(kind, Pf.Type.session_deletion_response()))
 
 def Gsm.pfcp_k2(+st: S.State, +msg: Pf.Msg, +kind: U32, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      Up.N4.alive(st, msg)
+      Up.N4.alive(st, u => Gsm.lost(st), msg)
     case False{}:
       Gsm.pfcp_k3(st, msg, kind, U32.is_eq(kind, Pf.Type.association_setup_response()))
 
 def Gsm.pfcp_k1(+st: S.State, +msg: Pf.Msg, +kind: U32, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      Up.N4.heartbeat_answer(st, msg)
+      Up.N4.heartbeat_answer(st, u => Gsm.lost(st), msg)
     case False{}:
       Gsm.pfcp_k2(st, msg, kind, U32.is_eq(kind, Pf.Type.heartbeat_response()))
 

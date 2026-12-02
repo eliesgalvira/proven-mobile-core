@@ -43,13 +43,20 @@ def hand_of(+name: String, msgs: List<&2, V.Vec>) -> Maybe<&2, B.Bytes()>:
 def hand(+name: String, msgs: List<&2, V.Vec>) -> B.Bytes():
   A.ie_or_empty(hand_of(name, msgs))
 
-# The capture as far as the active PDU session on gNB 1 (association 1),
+# The capture as far as the PDU session asked for on gNB 1 (association 1),
 # both gNBs set up; gNB 2 is association 2.
-def active(+msgs: List<&2, V.Vec>) -> S.State:
+def asked(+msgs: List<&2, V.Vec>) -> N.Step():
   +st0 : S.State = after(after(after(S.State.initial(), F.Evt.config_make(A.config([T.Tlv.make(32, A.subscriber([0, 0, 0, 0, 0, 32]))]))), Pc.pfcp_event(hex(msgs, 1n))), F.NgapAssocUp{1})
   +st1 : S.State = after(after(after(st0, F.NgapAssocUp{2}), on(1, hex(msgs, 8n))), on(2, hex(msgs, 10n)))
   +st2 : S.State = after(after(after(after(after(st1, on(1, hex(msgs, 12n))), on(1, hex(msgs, 16n))), on(1, hex(msgs, 20n))), on(1, hex(msgs, 25n))), on(1, hex(msgs, 26n)))
-  +o3 : N.Step() = step(st2, on(1, hex(msgs, 28n)))
+  step(st2, on(1, hex(msgs, 28n)))
+
+# The session waiting for the UPF, then active.
+def establishing(msgs: List<&2, V.Vec>) -> S.State:
+  K.Kernel.state(asked(msgs))
+
+def active(+msgs: List<&2, V.Vec>) -> S.State:
+  +o3 : N.Step() = asked(msgs)
   +st4 : S.State = after(K.Kernel.state(o3), Pc.pfcp_event(Pc.with_seq(hex(msgs, 36n), Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o3))))))
   +o5 : N.Step() = step(st4, on(1, hex(msgs, 40n)))
   after(K.Kernel.state(o5), Pc.pfcp_event(Pc.with_seq(hex(msgs, 42n), Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o5))))))

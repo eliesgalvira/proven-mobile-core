@@ -2472,6 +2472,70 @@ law smf.sessions.known:
   {St.Sessions.known(St.State.sessions(St.State.initial())) == True{} : Bool}
   & {St.Sessions.known(St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy)))) == True{} : Bool}
 
+# TS 23.007 §19A, TS 23.527 §4.2-4.3: a UPF whose Recovery Time Stamp in a
+# Heartbeat Request or Response is larger than the one known has restarted and
+# lost its PFCP sessions, as has one that accepts a PFCP association set up
+# anew (TS 29.244 §6.2.6.2.2): Up.N4.ends. The sessions are given up then, all
+# in that step, and the UEs stay registered (restoring the sessions at the UPF
+# instead is an option of TS 23.527 §4.3.2):
+# - no session belongs to a UE any more, only those being deleted are left;
+# - where keys name one context each (amf.indexes.unique), a UE with a NAS
+#   context in force is told of each of its sessions past their Accept, the PDU
+#   Session Release Command inside the Command to its gNB (Gs.Gsm.told_gnb), and
+#   one that holds a NAS context but none in force is owed the release;
+# - a Path Switch that waits for the UPF fails: Path Switch Request Failure
+#   naming every session, then the UE's release (TS 38.413 §8.4.4.3);
+# - after a restart, the association is asked for again; after a set-up, the
+#   UPF gets a Session Deletion Request for each session it knows, in case it
+#   kept it, and the session holds its address until that is settled
+#   (smf.deletion.held).
+law smf.upf.sessions_lost:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +msg: Pf.Msg
+  for +rest: B.Bytes()
+  for +k: U32
+  for +ue: St.Ue
+  for +ctx: N.Nas.Ctx
+  for +nh: St.Nh
+  for +released: List<&2, U32>
+  for +skey: U32
+  for +s: St.Session
+  for +cfg: St.Cfg
+  for +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}
+  for +el: {Up.N4.ends(St.N4.link(St.State.n4(st)), msg) == True{} : Bool}
+  {St.Sessions.dying(St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == True{} : Bool}
+  & (({St.Ues.unique(St.State.ues(st)) == True{} : Bool} -> {Tb.Table.get(St.Ue, k, St.State.ues(st)) == Some{ue} : Maybe<&2, St.Ue>} -> {Tb.Table.get(St.Session, skey, St.State.sessions(st)) == Some{s} : Maybe<&2, St.Session>} -> {St.Maybe.same_u32(St.Session.tag(s), Some{k}) == True{} : Bool} -> {St.SPhase.created(St.Session.phase(s)) == True{} : Bool}
+    -> ({St.Phase.ctx(St.Ue.phase(ue)) == Some{ctx} : Maybe<&2, N.Nas.Ctx>} -> {Gs.Gsm.settles(St.Ue.phase(ue)) == True{} : Bool} -> Gs.Gsm.told_gnb(ue, k, ctx, s, Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))))
+    & ({St.Phase.ctx(St.Ue.phase(ue)) == None{} : Maybe<&2, N.Nas.Ctx>} -> {St.Phase.nas(St.Ue.phase(ue)) == Some{ctx} : Maybe<&2, N.Nas.Ctx>} -> {St.Ue.owes(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))), St.Session.psi(s)) == True{} : Bool})
+    & ({St.Ue.phase(ue) == St.Switching{ctx, nh, released} : St.Phase} -> {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == Some{St.Ue.with_phase(ue, St.Releasing{St.Guard{0}})} : Maybe<&2, St.Ue>} & Sigma<&2, &2, List<&2, Ng.Act>, pre => Sigma<&2, &2, List<&2, Ng.Act>, post => {Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)) == List.append(&2, Ng.Act, pre, Ng.SwitchFail{St.Ue.assoc(ue), St.Ue.stream(ue), Some{k}, Ng.Ngap.big(k), St.Ue.ran_id(ue), List.append(&2, U32, released, Gs.Gsm.psis(St.Sessions.of_ue(k, St.State.sessions(st)))), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())} <> Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())} <> post) : List<&2, Ng.Act>}>>))
+  & ({St.State.config(st) == Some{cfg} : Maybe<&2, St.Cfg>} -> {U32.is_eq(Pf.Msg.kind(msg), 6) == False{} : Bool} -> {Ng.Acts.sends(Up.N4.assoc_setup(cfg, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st)), Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == True{} : Bool})
+  & ({Pf.Msg.kind(msg) == 6 : U32} -> {Tb.Table.get(St.Session, skey, St.State.sessions(st)) == Some{s} : Maybe<&2, St.Session>} -> {St.SPhase.live(St.Session.phase(s)) == True{} : Bool} -> {St.Session.known(s) == True{} : Bool} -> Up.N4.deleted(skey, s, Ke.Kernel.actions(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))))
+
+# Any other message of the PFCP node (Heartbeat Request 1, Heartbeat Response 2,
+# Association Setup Response 6), one with a smaller or no Recovery Time Stamp
+# among them, changes no session and no context. The stamp known is that of
+# the first answer to a Heartbeat Request on the association, whose set-up
+# sends one at once and whose own stamp is ignored (TS 23.527 §4.2).
+law smf.upf.heartbeat_keeps:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +msg: Pf.Msg
+  for +rest: B.Bytes()
+  for +request: B.Bytes()
+  for +resent: U32
+  for +v: U32
+  for +t: T.Tlv
+  for +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}
+  ({Bool.or(U32.is_eq(Pf.Msg.kind(msg), 1), Bool.or(U32.is_eq(Pf.Msg.kind(msg), 2), U32.is_eq(Pf.Msg.kind(msg), 6))) == True{} : Bool} -> {Up.N4.ends(St.N4.link(St.State.n4(st)), msg) == False{} : Bool} -> {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)} & {St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy))) == St.State.ues(st) : Tb.Table(St.Ue)})
+  & ({Pf.Msg.kind(msg) == 2 : U32} -> {St.N4.link(St.State.n4(st)) == St.Waiting{St.Heartbeat{None{}}, request, Pf.Msg.seq(msg), resent} : St.Link} -> {Up.N4.stamp(msg) == Some{v} : Maybe<&2, U32>} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Up{Some{v}} : St.Link})
+  & ({Pf.Msg.kind(msg) == 6 : U32} -> {Up.N4.ends(St.N4.link(St.State.n4(st)), msg) == True{} : Bool} -> {St.N4.link(St.State.n4(Ke.Kernel.state(Ke.Kernel.step(st, F.PfcpData{len, bytes}, entropy)))) == St.Waiting{St.Heartbeat{None{}}, Up.N4.heartbeat(1, St.N4.recovery(St.State.n4(st)), St.State.pfcp_seq(st)), St.State.pfcp_seq(st), 0} : St.Link})
+  & ({T.Tlvs.find(96, Pf.Msg.ies(msg)) == Some{t} : Maybe<&2, T.Tlv>} -> {Pf.Word.read(T.Tlv.body(t)) == Done{v} : Result<&2, &2, B.Err, U32>} -> {Up.N4.stamp(msg) == Some{v} : Maybe<&2, U32>})
+
 # GHSA-x8ww-5xvf-qxg6: a PDU Session Modification Request gets Modification
 # Reject #31; the sessions and the PFCP sequence are as they were. Under a
 # context with a COUNT due the request is not read and the actions are the
