@@ -2444,9 +2444,51 @@ law amf.path_switch.listed_twice:
   for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
   {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ng.SwitchFail{assoc, stream, None{}, amf, ran, St.Owed.add_all(Ps.Ps.psis(items), []), Ng.Ngap.radio_cause(G.CauseRadioNetwork.multiple_PDU_session_ID_instances())}, Ng.Note{F.Warn{}, "NGAP: Path Switch Request refused"}]) : Ng.Step()}
 
-# TS 38.413 §9.2.3.10: what a Path Switch Request Failure, named by the two
-# laws around it, says on the wire: the IDs it gives, each echoed, and every
-# PDU session listed, released with the cause.
+# TS 38.413 §10.4: a Path Switch Request naming a PDU session both to switch
+# and failed, each list in itself sound, contradicts itself, a logical error in
+# a request: no session is taken as switched, and it gets Path Switch Request
+# Failure, protocol cause semantic-error, before the UE is looked up: no state
+# change, and nothing to the UPF or the UE.
+law amf.path_switch.contradicted:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +ran: B.Bytes()
+  for +amf: B.Bytes()
+  for +uli: G.UserLocationInformation
+  for +caps: G.UESecurityCapabilities
+  for +items: G.PDUSessionResourceToBeSwitchedDLList()
+  for +failed: Maybe<&2, G.PDUSessionResourceFailedToSetupListPSReq()>
+  for +rrc: Maybe<&2, G.RRCEstablishmentCause()>
+  for +pre: G.PDUSessionResourceToBeSwitchedDLList()
+  for +psi: U32
+  for +t1: B.Bytes()
+  for +x1: Maybe<&2, List<&2, Fr.Ie>>
+  for +post: G.PDUSessionResourceToBeSwitchedDLList()
+  for +fpre: G.PDUSessionResourceFailedToSetupListPSReq()
+  for +t2: B.Bytes()
+  for +x2: Maybe<&2, List<&2, Fr.Ie>>
+  for +fpost: G.PDUSessionResourceFailedToSetupListPSReq()
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 25, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +ev: {GV.PathSwitchRequest.view(ies) == Done{GV.PathSwitchRequest.View{ran, amf, uli, caps, items, failed, rrc}} : Result<&2, &2, B.Err, GV.PathSwitchRequest.View>}
+  for +ed: {St.Owed.distinct(Ps.Ps.psis(items)) == True{} : Bool}
+  for +el: {items == List.append(&2, G.PDUSessionResourceToBeSwitchedDLItem, pre, G.PDUSessionResourceToBeSwitchedDLItem{psi, t1, x1} <> post) : G.PDUSessionResourceToBeSwitchedDLList()}
+  for +ef: {failed == Some{List.append(&2, G.PDUSessionResourceFailedToSetupItemPSReq, fpre, G.PDUSessionResourceFailedToSetupItemPSReq{psi, t2, x2} <> fpost)} : Maybe<&2, G.PDUSessionResourceFailedToSetupListPSReq()>}
+  for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ng.SwitchFail{assoc, stream, None{}, amf, ran, St.Owed.add_all(Ps.Ps.psis(items), []), Ng.Ngap.protocol(G.CauseProtocol.semantic_error())}, Ng.Note{F.Warn{}, "NGAP: Path Switch Request refused"}]) : Ng.Step()}
+
+# TS 38.413 §9.2.3.10: what a Path Switch Request Failure, named by the laws
+# around it, says on the wire: the IDs it gives, each echoed, and every PDU
+# session listed, released with the cause; and what the causes and the sessions
+# a request names are.
 law amf.path_switch.failure_sent:
   for +assoc: U32
   for +stream: U32
@@ -2457,10 +2499,16 @@ law amf.path_switch.failure_sent:
   for +more: List<&2, U32>
   for +cause: G.Cause
   for +i: U32
+  for +t: B.Bytes()
+  for +x: Maybe<&2, List<&2, Fr.Ie>>
+  for +items: G.PDUSessionResourceToBeSwitchedDLList()
   {Ng.Act.render(Ng.SwitchFail{assoc, stream, ue, amf, ran, p <> more, cause}) == F.Action.send_make(assoc, stream, Fr.Pdu.write(Fr.Pdu{2, 25, 0, Ap.pack(Ap.Bit.write(False{}, 0n, Fr.Ies.write([Fr.Ie{10, 1, Ap.pack(G.AMF_UE_NGAP_ID.write(amf, 0n, []))}, Fr.Ie{85, 1, Ap.pack(G.RAN_UE_NGAP_ID.write(ran, 0n, []))}, Fr.Ie{69, 1, Ap.pack(G.PDUSessionResourceReleasedListPSFail.write(Ng.Ngap.released_fail(p <> more, cause), 0n, []))}], 7n, [])))})) : F.Action}
   & {Ng.Ngap.released_fail(p <> more, cause) == G.PDUSessionResourceReleasedItemPSFail{p, Ap.pack(G.PathSwitchRequestUnsuccessfulTransfer.write(G.PathSwitchRequestUnsuccessfulTransfer{cause, None{}}, 0n, [])), None{}} <> Ng.Ngap.released_fail(more, cause) : G.PDUSessionResourceReleasedListPSFail()}
   & {Ng.Ngap.released_fail([], cause) == [] : G.PDUSessionResourceReleasedListPSFail()}
   & {Ng.Ngap.radio_cause(i) == G.Cause_radioNetwork{Ap.Root{i}} : G.Cause}
+  & {Ng.Ngap.protocol(i) == G.Cause_protocol{Ap.Root{i}} : G.Cause}
+  & {Ps.Ps.psis([]) == [] : List<&2, U32>}
+  & {Ps.Ps.psis(G.PDUSessionResourceToBeSwitchedDLItem{p, t, x} <> items) == p <> Ps.Ps.psis(items) : List<&2, U32>}
 
 # After a Path Switch Request, the context it names is as it was, or owned by
 # the requesting association under the RAN-UE-NGAP-ID the request gives. It

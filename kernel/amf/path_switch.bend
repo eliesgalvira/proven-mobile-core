@@ -16,8 +16,9 @@ import ./ngap.bend as N
 # registered UE. The UE moves to the target at once, under the RAN-UE-NGAP-ID
 # the request gives, with the next {NH, NCC}; each active PDU session the
 # request names has its downlink repointed to the target's tunnel, and every
-# other session of the UE is released. A request that can switch nothing, or
-# lists a session twice, changes nothing and gets Path Switch Request Failure.
+# other session of the UE is released. A request that can switch nothing,
+# lists a session twice or both to switch and failed changes nothing and gets
+# Path Switch Request Failure.
 
 # The UPF answers a repointed session within T1 × (N1 + 1); the switch's guard
 # allows one T1 more.
@@ -93,19 +94,52 @@ def Ps.caps_note(caps: G.UESecurityCapabilities, m: Maybe<&2, N.Keyed()>) -> Lis
 def Ps.named(+st: S.State, +amf: B.Bytes()) -> Maybe<&2, N.Keyed()>:
   N.Ue.keyed(N.Ngap.ue_key(amf), k => Tb.Table.get(S.Ue, k, S.State.ues(st)))
 
-def Ps.listed(+st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), caps: G.UESecurityCapabilities, +items: G.PDUSessionResourceToBeSwitchedDLList(), once: Bool) -> N.GOut():
-  match once:
-    case False{}:
-      Ps.fail(assoc, stream, amf, ran, items, N.Ngap.radio_cause(G.CauseRadioNetwork.multiple_PDU_session_ID_instances()))
-    case True{}:
+# Why a request's lists are refused, if they are: the to-be-switched list
+# names a PDU session twice (TS 38.413 §8.4.4.4), or the failed list names one
+# of its sessions too, a logical error (§10.4).
+def Ps.failed_psis(items: G.PDUSessionResourceFailedToSetupListPSReq()) -> List<&2, U32>:
+  match items:
+    case Nil{}:
+      []
+    case G.PDUSessionResourceFailedToSetupItemPSReq{psi, transfer, x} <> more:
+      psi <> Ps.failed_psis(more)
+
+def Ps.meet(psis: List<&2, U32>, +others: List<&2, U32>) -> Bool:
+  match psis:
+    case Nil{}:
+      False{}
+    case p <> more:
+      Bool.or(S.Owed.has(p, others), Ps.meet(more, others))
+
+def Ps.clash(psis: List<&2, U32>, failed: Maybe<&2, G.PDUSessionResourceFailedToSetupListPSReq()>) -> Bool:
+  match failed:
+    case None{}:
+      False{}
+    case Some{fs}:
+      Ps.meet(psis, Ps.failed_psis(fs))
+
+def Ps.refusal(once: Bool, clash: Bool) -> Maybe<&2, G.Cause>:
+  match once clash:
+    case False{} _:
+      Some{N.Ngap.radio_cause(G.CauseRadioNetwork.multiple_PDU_session_ID_instances())}
+    case True{} True{}:
+      Some{N.Ngap.protocol(G.CauseProtocol.semantic_error())}
+    case True{} False{}:
+      None{}
+
+def Ps.listed(+st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), caps: G.UESecurityCapabilities, +items: G.PDUSessionResourceToBeSwitchedDLList(), refused: Maybe<&2, G.Cause>) -> N.GOut():
+  match refused:
+    case Some{cause}:
+      Ps.fail(assoc, stream, amf, ran, items, cause)
+    case None{}:
       +m = Ps.named(st, amf)
       N.Out.also(Ps.claim(st, assoc, stream, amf, ran, items, Sw.Sw.path_tunnels(items), m), Ps.caps_note(caps, m))
 
-# A list naming a PDU session twice is refused before anything else (TS 38.413 §8.4.4.4).
+# The lists are read before the UE is looked up.
 def Ps.request(+st: S.State, +assoc: U32, +stream: U32, v: V.PathSwitchRequest.View) -> N.GOut():
   match v:
     case V.PathSwitchRequest.View{+ran, +amf, uli, caps, +items, failed, rrc}:
-      Ps.listed(st, assoc, stream, amf, ran, caps, items, S.Owed.distinct(Ps.psis(items)))
+      Ps.listed(st, assoc, stream, amf, ran, caps, items, Ps.refusal(S.Owed.distinct(Ps.psis(items)), Ps.clash(Ps.psis(items), failed)))
 
 def Ps.of_view(+st: S.State, +assoc: U32, +stream: U32, r: Result<&2, &2, B.Err, V.PathSwitchRequest.View>) -> N.GOut():
   match r:

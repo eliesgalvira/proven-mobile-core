@@ -85,6 +85,11 @@ def second(xs: List<&2, B.Bytes()>) -> B.Bytes():
     case _:
       []
 
+# The hand-built request, which names session 1 to switch and session 2
+# failed, naming session psi failed instead.
+def failing(+psi: U32, +psr: B.Bytes()) -> B.Bytes():
+  H.with_ie(57, G.PDUSessionResourceFailedToSetupListPSReq.write([G.PDUSessionResourceFailedToSetupItemPSReq{psi, N.Ngap.unsuccessful(N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())), None{}}], 0n, []), psr)
+
 # The PDU session the state after the first answer holds as active.
 def switched_of(+o: N.Step()) -> List<&2, U32>:
   Gsm.Gsm.active_psis(1, S.State.sessions(K.Kernel.state(o)))
@@ -176,3 +181,7 @@ def main() -> IO(Unit):
     +sent_guard : List<&2, F.Action> = A.sends(K.Kernel.frames(o_guard))
     C.Check.report("the switch's guard fires: Path Switch Request Failure to gNB 2 naming the session still waiting for the UPF (TS 38.413 §8.4.4.3), then the UE released by gNB 2", Bool.and(A.phase_is(K.Kernel.state(o_guard), "releasing"), Bool.and(H.is_pdu(A.first_bytes(sent_guard), 2, 25), Bool.and(B.bytes_eq(H.ie(69, A.first_bytes(sent_guard)), Ap.pack(G.PDUSessionResourceReleasedListPSFail.write(N.Ngap.released_fail([1], N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())), 0n, []))), H.is_pdu(A.first_bytes(List.drop(&2, F.Action, sent_guard, 1n)), 0, 41)))))
     guard_after_one(msgs, st, psr)
+    +o_contra : N.Step() = H.step(st, H.on(2, failing(1, H.hand("PathSwitchRequest", hands))))
+    +contra : B.Bytes() = H.sent_on(2, K.Kernel.frames(o_contra))
+    C.Check.report("a PDU session both to switch and failed: a logical error (TS 38.413 §10.4), Path Switch Request Failure naming it, cause semantic error, nothing sent to the UPF, no state change", Bool.and(H.is_pdu(contra, 2, 25), Bool.and(B.bytes_eq(H.ie(69, contra), Ap.pack(G.PDUSessionResourceReleasedListPSFail.write(N.Ngap.released_fail([1], N.Ngap.protocol(G.CauseProtocol.semantic_error())), 0n, []))), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_contra))), 0n), H.unchanged(st, o_contra)))))
+    C.Check.report("the same request naming another session failed is taken", A.phase_is(K.Kernel.state(H.step(st, H.on(2, failing(3, H.hand("PathSwitchRequest", hands))))), "switching"))

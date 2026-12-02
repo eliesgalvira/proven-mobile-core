@@ -644,11 +644,11 @@ def Pw.phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf
 def Pw.claim(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +items: G.PDUSessionResourceToBeSwitchedDLList(), +ts: List<&2, S.Tunnel>, fail: Pw.Fail(Q, assoc, stream, amf, ran, items), go: Pw.Go(Q, st, assoc, stream, amf, ran, items, ts)) -> Q(Ps.Ps.claim(st, assoc, stream, amf, ran, items, ts, Ps.Ps.named(st, amf))):
   Walk.keyed(Q, Pw.Fail(Q, assoc, stream, amf, ran, items), N.Ngap.ue_key(amf), k => Tb.Table.get(S.Ue, k, S.State.ues(st)), Ps.Ps.fail(assoc, stream, amf, ran, items, Ps.Ps.unknown()), +key => +ue => Ps.Ps.phase(st, assoc, stream, amf, ran, items, ts, key, ue, S.Ue.phase(ue)), fail, f => f(Ps.Ps.unknown()), f => +key => +ue => ek => eg => Pw.phase(Q, st, assoc, stream, amf, ran, items, ts, key, ue, S.Ue.phase(ue), ek, eg, {==}, f, go))
 
-def Pw.listed(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +caps: G.UESecurityCapabilities, +items: G.PDUSessionResourceToBeSwitchedDLList(), +once: Bool, fail: Pw.Fail(Q, assoc, stream, amf, ran, items), go: Q(N.Out.also(Ps.Ps.claim(st, assoc, stream, amf, ran, items, Sw.Sw.path_tunnels(items), Ps.Ps.named(st, amf)), Ps.Ps.caps_note(caps, Ps.Ps.named(st, amf))))) -> Q(Ps.Ps.listed(st, assoc, stream, amf, ran, caps, items, once)):
-  match once:
-    case False{}:
-      fail(N.Ngap.radio_cause(G.CauseRadioNetwork.multiple_PDU_session_ID_instances()))
-    case True{}:
+def Pw.listed(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +caps: G.UESecurityCapabilities, +items: G.PDUSessionResourceToBeSwitchedDLList(), +refused: Maybe<&2, G.Cause>, fail: Pw.Fail(Q, assoc, stream, amf, ran, items), go: Q(N.Out.also(Ps.Ps.claim(st, assoc, stream, amf, ran, items, Sw.Sw.path_tunnels(items), Ps.Ps.named(st, amf)), Ps.Ps.caps_note(caps, Ps.Ps.named(st, amf))))) -> Q(Ps.Ps.listed(st, assoc, stream, amf, ran, caps, items, refused)):
+  match refused:
+    case Some{+cause}:
+      fail(cause)
+    case None{}:
       go
 
 # The N2 handover messages' checks, walked once

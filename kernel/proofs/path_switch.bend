@@ -160,7 +160,7 @@ def Fl.of_view(+st: S.State, +assoc: U32, +stream: U32, +r: Result<&2, &2, B.Err
       +ts = Sw.Sw.path_tunnels(items)
       +m = Ps.Ps.named(st, amf)
       +h = PW.Pw.claim(o => Fl.Cls(o), st, assoc, stream, amf, ran, items, ts, cause => Inl{{==}}, +key => +ue => +ctx => +nh => sp => ek => eg => es => rel => ep => Fl.go(st, assoc, stream, amf, ran, items, ts, key, ue, ctx, nh))
-      PW.Pw.listed(o => Fl.Cls(o), st, assoc, stream, amf, ran, caps, items, S.Owed.distinct(Ps.Ps.psis(items)), cause => Inl{{==}}, Fl.also_cls(Ps.Ps.claim(st, assoc, stream, amf, ran, items, ts, m), Ps.Ps.caps_note(caps, m), h, Fl.caps_note(caps, m)))
+      PW.Pw.listed(o => Fl.Cls(o), st, assoc, stream, amf, ran, caps, items, Ps.Ps.refusal(S.Owed.distinct(Ps.Ps.psis(items)), Ps.Ps.clash(Ps.Ps.psis(items), failed)), cause => Inl{{==}}, Fl.also_cls(Ps.Ps.claim(st, assoc, stream, amf, ran, items, ts, m), Ps.Ps.caps_note(caps, m), h, Fl.caps_note(caps, m)))
 
 def Fl.final(+st: S.State, +o: N.GOut(), +h: Fl.Cls(o), +ef: {N.Ngap.any_switch_failure(K.Kernel.actions(N.Step.of(st, o))) == True{} : Bool}) -> {K.Kernel.state(N.Step.of(st, o)) == st : S.State}:
   match o:
@@ -224,10 +224,37 @@ def L.amf.path_switch.listed_twice(st, entropy, assoc, stream, len, bytes, crit,
   sl = Equal.sym(G.PDUSessionResourceToBeSwitchedDLList(), items, l, el)
   d : {S.Owed.distinct(Ps.Ps.psis(items)) == False{} : Bool} = (%sl : {S.Owed.distinct(Ps.Ps.psis(_)) == False{} : Bool}; Tw.twice(psi, pre, t1, x1, mid, t2, x2, post))
   sd = Equal.sym(Bool, S.Owed.distinct(Ps.Ps.psis(items)), False{}, d)
-  (%sd : {N.Step.of(st, Ps.Ps.listed(st, assoc, stream, amf, ran, caps, items, _)) == want : N.Step()}; {==})
+  (%sd : {N.Step.of(st, Ps.Ps.listed(st, assoc, stream, amf, ran, caps, items, Ps.Ps.refusal(_, Ps.Ps.clash(Ps.Ps.psis(items), failed)))) == want : N.Step()}; {==})
 
-def L.amf.path_switch.failure_sent(assoc, stream, ue, amf, ran, p, more, cause, i):
-  ({==}, ({==}, ({==}, {==})))
+# A session both to switch and failed
+# -----------------------------------
+
+def Tw.failed(+psi: U32, +pre: G.PDUSessionResourceFailedToSetupListPSReq(), +t: B.Bytes(), +x: Maybe<&2, List<&2, Fr.Ie>>, +post: G.PDUSessionResourceFailedToSetupListPSReq()) -> {S.Owed.has(psi, Ps.Ps.failed_psis(List.append(&2, G.PDUSessionResourceFailedToSetupItemPSReq, pre, G.PDUSessionResourceFailedToSetupItemPSReq{psi, t, x} <> post))) == True{} : Bool}:
+  match pre:
+    case Nil{}:
+      P.Bool.or_l(U32.is_eq(psi, psi), S.Owed.has(psi, Ps.Ps.failed_psis(post)), P.U32.is_eq_refl(psi))
+    case G.PDUSessionResourceFailedToSetupItemPSReq{+p, t2, x2} <> +more:
+      P.Bool.or_r(U32.is_eq(p, psi), S.Owed.has(psi, Ps.Ps.failed_psis(List.append(&2, G.PDUSessionResourceFailedToSetupItemPSReq, more, G.PDUSessionResourceFailedToSetupItemPSReq{psi, t, x} <> post))), Tw.failed(psi, more, t, x, post))
+
+def Tw.meet(+psi: U32, +pre: G.PDUSessionResourceToBeSwitchedDLList(), +t: B.Bytes(), +x: Maybe<&2, List<&2, Fr.Ie>>, +post: G.PDUSessionResourceToBeSwitchedDLList(), +others: List<&2, U32>, +h: {S.Owed.has(psi, others) == True{} : Bool}) -> {Ps.Ps.meet(Ps.Ps.psis(List.append(&2, G.PDUSessionResourceToBeSwitchedDLItem, pre, G.PDUSessionResourceToBeSwitchedDLItem{psi, t, x} <> post)), others) == True{} : Bool}:
+  match pre:
+    case Nil{}:
+      P.Bool.or_l(S.Owed.has(psi, others), Ps.Ps.meet(Ps.Ps.psis(post), others), h)
+    case G.PDUSessionResourceToBeSwitchedDLItem{+p, t2, x2} <> +more:
+      P.Bool.or_r(S.Owed.has(p, others), Ps.Ps.meet(Ps.Ps.psis(List.append(&2, G.PDUSessionResourceToBeSwitchedDLItem, more, G.PDUSessionResourceToBeSwitchedDLItem{psi, t, x} <> post)), others), Tw.meet(psi, more, t, x, post, others, h))
+
+def L.amf.path_switch.contradicted(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, ran, amf, uli, caps, items, failed, rrc, pre, psi, t1, x1, post, fpre, t2, x2, fpost, ep, ei, ev, ed, el, ef, eup):
+  +v : V.PathSwitchRequest.View = V.PathSwitchRequest.View{ran, amf, uli, caps, items, failed, rrc}
+  +want : N.Step() = (st, [N.SwitchFail{assoc, stream, None{}, amf, ran, S.Owed.add_all(Ps.Ps.psis(items), []), N.Ngap.protocol(G.CauseProtocol.semantic_error())}, N.Note{F.Warn{}, "NGAP: Path Switch Request refused"}])
+  +l = List.append(&2, G.PDUSessionResourceToBeSwitchedDLItem, pre, G.PDUSessionResourceToBeSwitchedDLItem{psi, t1, x1} <> post)
+  +fl = List.append(&2, G.PDUSessionResourceFailedToSetupItemPSReq, fpre, G.PDUSessionResourceFailedToSetupItemPSReq{psi, t2, x2} <> fpost)
+  hm : {Ps.Ps.clash(Ps.Ps.psis(items), failed) == True{} : Bool} = (%Equal.sym(G.PDUSessionResourceToBeSwitchedDLList(), items, l, el) : {Ps.Ps.clash(Ps.Ps.psis(_), failed) == True{} : Bool}; (%Equal.sym(Maybe<&2, G.PDUSessionResourceFailedToSetupListPSReq()>, failed, Some{fl}, ef) : {Ps.Ps.clash(Ps.Ps.psis(l), _) == True{} : Bool}; Tw.meet(psi, pre, t1, x1, post, Ps.Ps.failed_psis(fl), Tw.failed(psi, fpre, t2, x2, fpost))))
+  %Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), N.Step.of(st, Ps.Ps.of_view(st, assoc, stream, Done{v})), Psw.route_view(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, v, ep, ei, ev, eup)) : {_ == want : N.Step()}
+  %Equal.sym(Bool, S.Owed.distinct(Ps.Ps.psis(items)), True{}, ed) : {N.Step.of(st, Ps.Ps.listed(st, assoc, stream, amf, ran, caps, items, Ps.Ps.refusal(_, Ps.Ps.clash(Ps.Ps.psis(items), failed)))) == want : N.Step()}
+  (%Equal.sym(Bool, Ps.Ps.clash(Ps.Ps.psis(items), failed), True{}, hm) : {N.Step.of(st, Ps.Ps.listed(st, assoc, stream, amf, ran, caps, items, Ps.Ps.refusal(True{}, _))) == want : N.Step()}; {==})
+
+def L.amf.path_switch.failure_sent(assoc, stream, ue, amf, ran, p, more, cause, i, t, x, items):
+  ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, {==}))))))
 
 # The context moves to the requester
 # ----------------------------------
@@ -285,7 +312,7 @@ def Mv.routed(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len
   %seu : Mv.Qu(st, k, assoc, ran, _)
   sa = Equal.sym(S.Tx, N.Out.tx(N.Out.also(rr, n)), N.Out.tx(rr), PL.Lv.tx_also(rr, n))
   g : Mv.Qt(st, k, assoc, ran, N.Out.tx(N.Out.also(rr, n))) = (%sa : Mv.Qt(st, k, assoc, ran, _); PW.Pw.claim(x => Mv.Qt(st, k, assoc, ran, N.Out.tx(x)), st, assoc, stream, amf, ran, items, ts, cause => Inl{{==}}, +key => +ue => +ctx => +nh => sp => ek => eg => es => rel => ep => Mv.go(st, assoc, stream, amf, ran, items, ts, k, eid, key, ue, ctx, nh, ek)))
-  PW.Pw.listed(x => Mv.Qt(st, k, assoc, ran, N.Out.tx(x)), st, assoc, stream, amf, ran, caps, items, S.Owed.distinct(Ps.Ps.psis(items)), cause => Inl{{==}}, g)
+  PW.Pw.listed(x => Mv.Qt(st, k, assoc, ran, N.Out.tx(x)), st, assoc, stream, amf, ran, caps, items, Ps.Ps.refusal(S.Owed.distinct(Ps.Ps.psis(items)), Ps.Ps.clash(Ps.Ps.psis(items), failed)), cause => Inl{{==}}, g)
 
 def L.amf.path_switch.moves_owner(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, ran, amf, uli, caps, items, failed, rrc, k, ep, ei, ev, eid):
   PW.Rt.cases(x => Mv.Qu(st, k, assoc, ran, S.State.ues(K.Kernel.state(x))), st, entropy, assoc, stream, len, bytes, 0, 25, crit, value, ies, c, ep, ei, {==}, Inl{{==}}, +eup => Mv.routed(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, ran, amf, uli, caps, items, failed, rrc, k, ep, ei, ev, eid, eup))
@@ -298,11 +325,11 @@ def Psw.also_state(+st: S.State, +o: N.GOut(), +n: List<&2, N.Act>) -> {K.Kernel
     case (tx, acts):
       {==}
 
-def Psw.listed_state(+st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +caps1: G.UESecurityCapabilities, +caps2: G.UESecurityCapabilities, +items: G.PDUSessionResourceToBeSwitchedDLList(), +once: Bool, +h: {K.Kernel.state(N.Step.of(st, N.Out.also(Ps.Ps.claim(st, assoc, stream, amf, ran, items, Sw.Sw.path_tunnels(items), Ps.Ps.named(st, amf)), Ps.Ps.caps_note(caps1, Ps.Ps.named(st, amf))))) == K.Kernel.state(N.Step.of(st, N.Out.also(Ps.Ps.claim(st, assoc, stream, amf, ran, items, Sw.Sw.path_tunnels(items), Ps.Ps.named(st, amf)), Ps.Ps.caps_note(caps2, Ps.Ps.named(st, amf))))) : S.State}) -> {K.Kernel.state(N.Step.of(st, Ps.Ps.listed(st, assoc, stream, amf, ran, caps1, items, once))) == K.Kernel.state(N.Step.of(st, Ps.Ps.listed(st, assoc, stream, amf, ran, caps2, items, once))) : S.State}:
-  match once:
-    case False{}:
+def Psw.listed_state(+st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +caps1: G.UESecurityCapabilities, +caps2: G.UESecurityCapabilities, +items: G.PDUSessionResourceToBeSwitchedDLList(), +refused: Maybe<&2, G.Cause>, +h: {K.Kernel.state(N.Step.of(st, N.Out.also(Ps.Ps.claim(st, assoc, stream, amf, ran, items, Sw.Sw.path_tunnels(items), Ps.Ps.named(st, amf)), Ps.Ps.caps_note(caps1, Ps.Ps.named(st, amf))))) == K.Kernel.state(N.Step.of(st, N.Out.also(Ps.Ps.claim(st, assoc, stream, amf, ran, items, Sw.Sw.path_tunnels(items), Ps.Ps.named(st, amf)), Ps.Ps.caps_note(caps2, Ps.Ps.named(st, amf))))) : S.State}) -> {K.Kernel.state(N.Step.of(st, Ps.Ps.listed(st, assoc, stream, amf, ran, caps1, items, refused))) == K.Kernel.state(N.Step.of(st, Ps.Ps.listed(st, assoc, stream, amf, ran, caps2, items, refused))) : S.State}:
+  match refused:
+    case Some{cause}:
       {==}
-    case True{}:
+    case None{}:
       h
 
 def Psw.same_state(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len1: U32, +bytes1: B.Bytes(), +crit1: U32, +value1: B.Bytes(), +ies1: List<&2, Fr.Ie>, +c1: Ap.Cur, +len2: U32, +bytes2: B.Bytes(), +crit2: U32, +value2: B.Bytes(), +ies2: List<&2, Fr.Ie>, +c2: Ap.Cur, +ran: B.Bytes(), +amf: B.Bytes(), +uli: G.UserLocationInformation, +caps1: G.UESecurityCapabilities, +caps2: G.UESecurityCapabilities, +items: G.PDUSessionResourceToBeSwitchedDLList(), +failed: Maybe<&2, G.PDUSessionResourceFailedToSetupListPSReq()>, +rrc: Maybe<&2, G.RRCEstablishmentCause()>, +ep1: {Fr.Pdu.read(bytes1) == Done{Fr.Pdu{0, 25, crit1, value1}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei1: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value1), 1n)}) == Done{(ies1, c1)} : Ap.Rd(List<&2, Fr.Ie>)}, +ev1: {V.PathSwitchRequest.view(ies1) == Done{V.PathSwitchRequest.View{ran, amf, uli, caps1, items, failed, rrc}} : Result<&2, &2, B.Err, V.PathSwitchRequest.View>}, +ep2: {Fr.Pdu.read(bytes2) == Done{Fr.Pdu{0, 25, crit2, value2}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei2: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value2), 1n)}) == Done{(ies2, c2)} : Ap.Rd(List<&2, Fr.Ie>)}, +ev2: {V.PathSwitchRequest.view(ies2) == Done{V.PathSwitchRequest.View{ran, amf, uli, caps2, items, failed, rrc}} : Result<&2, &2, B.Err, V.PathSwitchRequest.View>}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len1, bytes1}, entropy)) == K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len2, bytes2}, entropy)) : S.State}:
@@ -316,7 +343,7 @@ def Psw.same_state(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32,
   %s1 : {K.Kernel.state(_) == K.Kernel.state(step2) : S.State}
   s2 = Equal.sym(N.Step(), step2, N.Step.of(st, Ps.Ps.of_view(st, assoc, stream, Done{v2})), Psw.route_view(st, entropy, assoc, stream, len2, bytes2, crit2, value2, ies2, c2, v2, ep2, ei2, ev2, eup))
   %s2 : {K.Kernel.state(N.Step.of(st, Ps.Ps.of_view(st, assoc, stream, Done{v1}))) == K.Kernel.state(_) : S.State}
-  Psw.listed_state(st, assoc, stream, amf, ran, caps1, caps2, items, S.Owed.distinct(Ps.Ps.psis(items)), Equal.trans(S.State, K.Kernel.state(N.Step.of(st, N.Out.also(rr, n1))), K.Kernel.state(N.Step.of(st, rr)), K.Kernel.state(N.Step.of(st, N.Out.also(rr, n2))), Psw.also_state(st, rr, n1), Equal.sym(S.State, K.Kernel.state(N.Step.of(st, N.Out.also(rr, n2))), K.Kernel.state(N.Step.of(st, rr)), Psw.also_state(st, rr, n2))))
+  Psw.listed_state(st, assoc, stream, amf, ran, caps1, caps2, items, Ps.Ps.refusal(S.Owed.distinct(Ps.Ps.psis(items)), Ps.Ps.clash(Ps.Ps.psis(items), failed)), Equal.trans(S.State, K.Kernel.state(N.Step.of(st, N.Out.also(rr, n1))), K.Kernel.state(N.Step.of(st, rr)), K.Kernel.state(N.Step.of(st, N.Out.also(rr, n2))), Psw.also_state(st, rr, n1), Equal.sym(S.State, K.Kernel.state(N.Step.of(st, N.Out.also(rr, n2))), K.Kernel.state(N.Step.of(st, rr)), Psw.also_state(st, rr, n2))))
 
 def L.amf.path_switch.stored_capabilities(st, entropy, assoc, stream, len1, bytes1, crit1, value1, ies1, c1, len2, bytes2, crit2, value2, ies2, c2, ran, amf, uli, caps1, caps2, items, failed, rrc, key, ue, ctx, nh, released, p, more, cfg, ep1, ei1, ev1, ep2, ei2, ev2):
   (PW.Rt.split({K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len1, bytes1}, entropy)) == K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len2, bytes2}, entropy)) : S.State}, assoc, S.State.assocs(st), +ea => PW.Rt.at(x => {K.Kernel.state(x) == K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len2, bytes2}, entropy)) : S.State}, st, entropy, assoc, stream, len1, bytes1, 0, 25, crit1, value1, ies1, c1, ep1, ei1, {==}, ea, PW.Rt.at(x => {st == K.Kernel.state(x) : S.State}, st, entropy, assoc, stream, len2, bytes2, 0, 25, crit2, value2, ies2, c2, ep2, ei2, {==}, ea, {==})), +eup => Psw.same_state(st, entropy, assoc, stream, len1, bytes1, crit1, value1, ies1, c1, len2, bytes2, crit2, value2, ies2, c2, ran, amf, uli, caps1, caps2, items, failed, rrc, ep1, ei1, ev1, ep2, ei2, ev2, eup)), (h => (%Equal.sym(Bool, Sec.Nas.Count.room(Sec.Nas.Ctx.dl(Gsm.Gsm.Told.ctx(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)))), True{}, h) : {(S.Rephase{key, N.Out.left(S.Registered{Gsm.Gsm.Told.ctx(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)), nh, None{}}, _), None{}}, N.SwitchAck{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ue.caps(ue), nh, p <> more, released, S.Cfg.sst(cfg)} <> List.append(&2, N.Act, Gsm.Gsm.Told.acts(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)), N.TimerCancel{key} <> List.append(&2, N.Act, N.Out.left_acts(key, ue, _), [N.Note{F.Info{}, "NGAP: Path Switch done"}]))) == (S.Rephase{key, S.Registered{Gsm.Gsm.Told.ctx(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)), nh, None{}}, None{}}, N.SwitchAck{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ue.caps(ue), nh, p <> more, released, S.Cfg.sst(cfg)} <> List.append(&2, N.Act, Gsm.Gsm.Told.acts(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)), [N.TimerCancel{key}, N.Note{F.Info{}, "NGAP: Path Switch done"}])) : N.GOut()}; {==}), h => (%Equal.sym(Bool, Sec.Nas.Count.room(Sec.Nas.Ctx.dl(Gsm.Gsm.Told.ctx(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)))), False{}, h) : {(S.Rephase{key, N.Out.left(S.Registered{Gsm.Gsm.Told.ctx(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)), nh, None{}}, _), None{}}, N.SwitchAck{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ue.caps(ue), nh, p <> more, released, S.Cfg.sst(cfg)} <> List.append(&2, N.Act, Gsm.Gsm.Told.acts(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)), N.TimerCancel{key} <> List.append(&2, N.Act, N.Out.left_acts(key, ue, _), [N.Note{F.Info{}, "NGAP: Path Switch done"}]))) == (S.Rephase{key, S.Releasing{S.Guard{0}}, None{}}, N.SwitchAck{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ue.caps(ue), nh, p <> more, released, S.Cfg.sst(cfg)} <> List.append(&2, N.Act, Gsm.Gsm.Told.acts(Gsm.Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)), [N.TimerCancel{key}, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ngap.nas_cause(G.CauseNas.unspecified())}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Info{}, "NGAP: Path Switch done"}])) : N.GOut()}; {==})))
