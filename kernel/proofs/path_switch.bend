@@ -67,9 +67,9 @@ def Fl.del_if(+key: U32, +t: S.Session, +seq: U32, +more: Tb.Table(S.Session), +
   match b:
     case True{}:
       +request = Up.N4.delete(S.Session.up_seid(t), seq)
-      Fl.join((S.Both{S.Revar{key, S.SVar{S.Session.up_seid(t), seq, S.Deleting{S.Guard{0}, request}}}, S.BumpSeq{1}}, [N.Pfcp{S.Session.tag(t), request}, N.TimerStart{None{}, key, Up.N4.t1_ms()}]), Up.N4.deletions(more, U32.add(seq, 1)), {==}, later(U32.add(seq, 1)))
+      Fl.join((S.Both{S.Aside{S.Revar{key, S.SVar{S.Session.up_seid(t), seq, S.Deleting{S.Guard{0}, request}}}}, S.Aside{S.BumpSeq{1}}}, [N.Pfcp{S.Session.tag(t), request}, N.TimerStart{None{}, key, Up.N4.t1_ms()}]), Up.N4.deletions(more, U32.add(seq, 1)), {==}, later(U32.add(seq, 1)))
     case False{}:
-      Fl.join((S.DelSession{key}, []), Up.N4.deletions(more, seq), {==}, later(seq))
+      Fl.join((S.Aside{S.DelSession{key}}, []), Up.N4.deletions(more, seq), {==}, later(seq))
 
 def Fl.dels(+rows: Tb.Table(S.Session), +seq: U32) -> {N.Ngap.any_switch_failure(N.Out.acts(Up.N4.deletions(rows, seq))) == False{} : Bool}:
   match rows:
@@ -119,7 +119,7 @@ def Fl.sessions(+ts: List<&2, S.Tunnel>, +rows: Tb.Table(S.Session), +seq: U32) 
       {==}
     case (+skey, +s) <> +more:
       +o = Sw.Sw.session(skey, s, seq, Sw.Sw.tunnel_for(ts, s))
-      Fl.join(N.Out.join((S.BumpSeq{1}, []), o), Sw.Sw.sessions(ts, more, U32.add(seq, 1)), Fl.join((S.BumpSeq{1}, []), o, {==}, Fl.session(skey, s, seq, Sw.Sw.tunnel_for(ts, s))), Fl.sessions(ts, more, U32.add(seq, 1)))
+      Fl.join(N.Out.join((S.Aside{S.BumpSeq{1}}, []), o), Sw.Sw.sessions(ts, more, U32.add(seq, 1)), Fl.join((S.Aside{S.BumpSeq{1}}, []), o, {==}, Fl.session(skey, s, seq, Sw.Sw.tunnel_for(ts, s))), Fl.sessions(ts, more, U32.add(seq, 1)))
 
 def Fl.caps_same(+ok: Bool) -> {N.Ngap.any_switch_failure(Ps.Ps.caps_same(ok)) == False{} : Bool}:
   match ok:

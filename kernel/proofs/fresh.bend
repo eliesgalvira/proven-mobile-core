@@ -318,19 +318,7 @@ def Fs.sealed_to(+st: S.State, +tx: S.Tx, +acts: List<&2, N.Act>, +x: Fs.Ext, +o
       {==}
     case S.Owe{key, psi}:
       {==}
-    case S.PutSession{key, s}:
-      {==}
-    case S.Revar{key, v}:
-      {==}
-    case S.DelSession{key}:
-      {==}
-    case S.Subs{subs}:
-      {==}
-    case S.SetLink{link}:
-      {==}
-    case S.BumpUe{bk}:
-      {==}
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       {==}
 
 def Fs.tmute_sealed(+st: S.State, +tx: S.Tx, +acts: List<&2, N.Act>, +h: {Fs.tmute(tx) == True{} : Bool}) -> {Fs.sealed(st, tx, acts) == True{} : Bool}:
@@ -347,19 +335,7 @@ def Fs.tmute_sealed(+st: S.State, +tx: S.Tx, +acts: List<&2, N.Act>, +h: {Fs.tmu
       {==}
     case S.Owe{key, psi}:
       {==}
-    case S.PutSession{key, s}:
-      {==}
-    case S.Revar{key, v}:
-      {==}
-    case S.DelSession{key}:
-      {==}
-    case S.Subs{subs}:
-      {==}
-    case S.SetLink{link}:
-      {==}
-    case S.BumpUe{bk}:
-      {==}
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       {==}
 
 # A message to a key one side writes goes to a key both sides write.
@@ -623,9 +599,9 @@ def Fs.del_if_mute(+key: U32, +t: S.Session, +seq: U32, +more: Tb.Table(S.Sessio
   match b:
     case True{}:
       +request = Up.N4.delete(S.Session.up_seid(t), seq)
-      Fs.join_mute((S.Both{S.Revar{key, S.SVar{S.Session.up_seid(t), seq, S.Deleting{S.Guard{0}, request}}}, S.BumpSeq{1}}, [N.Pfcp{S.Session.tag(t), request}, N.TimerStart{None{}, key, Up.N4.t1_ms()}]), Up.N4.deletions(more, U32.add(seq, 1)), {==}, later(U32.add(seq, 1)))
+      Fs.join_mute((S.Both{S.Aside{S.Revar{key, S.SVar{S.Session.up_seid(t), seq, S.Deleting{S.Guard{0}, request}}}}, S.Aside{S.BumpSeq{1}}}, [N.Pfcp{S.Session.tag(t), request}, N.TimerStart{None{}, key, Up.N4.t1_ms()}]), Up.N4.deletions(more, U32.add(seq, 1)), {==}, later(U32.add(seq, 1)))
     case False{}:
-      Fs.join_mute((S.DelSession{key}, []), Up.N4.deletions(more, seq), {==}, later(seq))
+      Fs.join_mute((S.Aside{S.DelSession{key}}, []), Up.N4.deletions(more, seq), {==}, later(seq))
 
 # Deleting sessions at the UPF is mute.
 def Fs.deletions_mute(rows: Tb.Table(S.Session), +seq: U32) -> {Fs.mute(N.Out.tx(Up.N4.deletions(rows, seq)), N.Out.acts(Up.N4.deletions(rows, seq))) == True{} : Bool}:
@@ -1722,7 +1698,7 @@ def Fs.modify_ii(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, +tu
       Fs.give_up_ii(key, ue, skey, s, Gsm.Release{}, seq, c)
     case Some{(+gnb_teid, +gnb_addr)}:
       +request = Up.N4.modify(S.Session.up_seid(s), gnb_teid, gnb_addr, seq)
-      Fs.ii_mute(key, c, (S.Both{S.Revar{skey, S.SVar{S.Session.up_seid(s), seq, S.Modifying{S.Guard{0}, request}}}, S.BumpSeq{1}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{S.Session.tag(s), skey, Up.N4.t1_ms()}]), {==})
+      Fs.ii_mute(key, c, (S.Both{S.Aside{S.Revar{skey, S.SVar{S.Session.up_seid(s), seq, S.Modifying{S.Guard{0}, request}}}}, S.Aside{S.BumpSeq{1}}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{S.Session.tag(s), skey, Up.N4.t1_ms()}]), {==})
 
 def Fs.set_up_phase_ii(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +transfer: B.Bytes(), +seq: U32, +p: S.SPhase, +c: Maybe<&2, Sec.Nas.Ctx>) -> Fs.Ii(key, c, Gsm.Gsm.set_up_phase(key, ue, skey, s, transfer, seq, p, c)):
   match p:
@@ -1759,7 +1735,7 @@ def Fs.set_ups_ii(+st: S.State, +key: U32, +ue: S.Ue, +items: G.PDUSessionResour
       Fs.ii_mute(key, c, (S.Keep{}, []), {==})
     case G.PDUSessionResourceSetupItemSURes{+psi, +transfer, x} <> +more:
       +a = Gsm.Gsm.set_up_last(key, ue, transfer, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Bool.or(Gsm.Gsm.named(psi, more), Gsm.Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c)
-      Fs.ii_then(key, c, Gsm.Gsm.after((S.BumpSeq{1}, []), a), c2 => Gsm.Gsm.set_ups(st, key, ue, more, fails, psi <> seen, U32.add(seq, 1), c2), Fs.ii_after(key, c, (S.BumpSeq{1}, []), a, {==}, Fs.set_up_last_ii(key, ue, transfer, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Bool.or(Gsm.Gsm.named(psi, more), Gsm.Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c)), +c2 => Fs.set_ups_ii(st, key, ue, more, fails, psi <> seen, U32.add(seq, 1), c2))
+      Fs.ii_then(key, c, Gsm.Gsm.after((S.Aside{S.BumpSeq{1}}, []), a), c2 => Gsm.Gsm.set_ups(st, key, ue, more, fails, psi <> seen, U32.add(seq, 1), c2), Fs.ii_after(key, c, (S.Aside{S.BumpSeq{1}}, []), a, {==}, Fs.set_up_last_ii(key, ue, transfer, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Bool.or(Gsm.Gsm.named(psi, more), Gsm.Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c)), +c2 => Fs.set_ups_ii(st, key, ue, more, fails, psi <> seen, U32.add(seq, 1), c2))
 
 def Fs.failed_phase_ii(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, +p: S.SPhase, +c: Maybe<&2, Sec.Nas.Ctx>) -> Fs.Ii(key, c, Gsm.Gsm.failed_phase(key, ue, skey, s, seq, p, c)):
   match p:
@@ -1800,7 +1776,7 @@ def Fs.faileds_ii(+st: S.State, +key: U32, +ue: S.Ue, +items: G.PDUSessionResour
       Fs.ii_mute(key, c, (S.Keep{}, []), {==})
     case G.PDUSessionResourceFailedToSetupItemSURes{+psi, transfer, x} <> +more:
       +a = Gsm.Gsm.failed_last(key, ue, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)
-      Fs.ii_then(key, c, Gsm.Gsm.after((S.BumpSeq{1}, []), a), c2 => Gsm.Gsm.faileds(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2), Fs.ii_after(key, c, (S.BumpSeq{1}, []), a, {==}, Fs.failed_last_ii(key, ue, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)), +c2 => Fs.faileds_ii(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2))
+      Fs.ii_then(key, c, Gsm.Gsm.after((S.Aside{S.BumpSeq{1}}, []), a), c2 => Gsm.Gsm.faileds(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2), Fs.ii_after(key, c, (S.Aside{S.BumpSeq{1}}, []), a, {==}, Fs.failed_last_ii(key, ue, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)), +c2 => Fs.faileds_ii(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2))
 
 def Fs.results_ii(+st: S.State, +key: U32, +ue: S.Ue, +oks: G.PDUSessionResourceSetupListSURes(), +fails: G.PDUSessionResourceFailedToSetupListSURes(), +seq: U32, +seq2: U32, +c: Maybe<&2, Sec.Nas.Ctx>) -> Fs.Ii(key, c, Gsm.Gsm.then(Gsm.Gsm.set_ups(st, key, ue, oks, fails, [], seq, c), c2 => Gsm.Gsm.faileds(st, key, ue, fails, Gsm.Gsm.ok_psis(oks), seq2, c2))):
   Fs.ii_then(key, c, Gsm.Gsm.set_ups(st, key, ue, oks, fails, [], seq, c), c2 => Gsm.Gsm.faileds(st, key, ue, fails, Gsm.Gsm.ok_psis(oks), seq2, c2), Fs.set_ups_ii(st, key, ue, oks, fails, [], seq, c), +c2 => Fs.faileds_ii(st, key, ue, fails, Gsm.Gsm.ok_psis(oks), seq2, c2))
@@ -1819,7 +1795,7 @@ def Fs.sw_sessions_mute(+ts: List<&2, S.Tunnel>, +rows: Tb.Table(S.Session), +se
       {==}
     case (+skey, +s) <> +more:
       +o = Sw.Sw.session(skey, s, seq, Sw.Sw.tunnel_for(ts, s))
-      Fs.join_mute(N.Out.join((S.BumpSeq{1}, []), o), Sw.Sw.sessions(ts, more, U32.add(seq, 1)), Fs.join_mute((S.BumpSeq{1}, []), o, {==}, Fs.sw_session_mute(skey, s, seq, Sw.Sw.tunnel_for(ts, s))), Fs.sw_sessions_mute(ts, more, U32.add(seq, 1)))
+      Fs.join_mute(N.Out.join((S.Aside{S.BumpSeq{1}}, []), o), Sw.Sw.sessions(ts, more, U32.add(seq, 1)), Fs.join_mute((S.Aside{S.BumpSeq{1}}, []), o, {==}, Fs.sw_session_mute(skey, s, seq, Sw.Sw.tunnel_for(ts, s))), Fs.sw_sessions_mute(ts, more, U32.add(seq, 1)))
 
 # A row put whose phase q keeps the context the key held, beside actions
 # carrying no protected NAS message.
@@ -2061,19 +2037,7 @@ def Fs.sealed_pre(+st: S.State, +tb: S.Tx, +aa: List<&2, N.Act>, +ab: List<&2, N
       {==}
     case S.Owe{key, psi}:
       {==}
-    case S.PutSession{key, s}:
-      {==}
-    case S.Revar{key, v}:
-      {==}
-    case S.DelSession{key}:
-      {==}
-    case S.Subs{subs}:
-      {==}
-    case S.SetLink{link}:
-      {==}
-    case S.BumpUe{bk}:
-      {==}
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       {==}
 
 # What ta writes, only under k, is judged by messages to k, which ab does not
@@ -2092,19 +2056,7 @@ def Fs.sealed_post(+st: S.State, +ta: S.Tx, +aa: List<&2, N.Act>, +ab: List<&2, 
       {==}
     case S.Owe{key, psi}:
       {==}
-    case S.PutSession{key, s}:
-      {==}
-    case S.Revar{key, v}:
-      {==}
-    case S.DelSession{key}:
-      {==}
-    case S.Subs{subs}:
-      {==}
-    case S.SetLink{link}:
-      {==}
-    case S.BumpUe{bk}:
-      {==}
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       {==}
 
 def Fs.off_keep(+tb: S.Tx, +k: U32, +i: U32, +x: B.Bytes(), +rest: List<&2, B.Bytes()>, +b: Bool, +eb: {U32.is_eq(i, k) == b : Bool}, +hs: {Fs.writes(i, tb) == True{} : Bool}, +hw: {Fs.writes(k, tb) == False{} : Bool}, +er: {rest == [] : List<&2, B.Bytes()>}) -> {N.Acts.nas_keep(x, rest, b) == [] : List<&2, B.Bytes()>}:
@@ -2145,19 +2097,7 @@ def Fs.off_only(+k: U32, a: S.Tx, +b: S.Tx, +ho: {Fs.only(k, a) == True{} : Bool
       {==}
     case S.Owe{key, psi}:
       {==}
-    case S.PutSession{key, s}:
-      {==}
-    case S.Revar{key, v}:
-      {==}
-    case S.DelSession{key}:
-      {==}
-    case S.Subs{subs}:
-      {==}
-    case S.SetLink{link}:
-      {==}
-    case S.BumpUe{bk}:
-      {==}
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       {==}
 
 def Fs.apart_of(+a: S.Tx, +b: S.Tx, +hl: {Bool.not(Bool.or(Fs.renews(a), Fs.renews(b))) == True{} : Bool}, +ho: {Fs.off(a, b) == True{} : Bool}) -> {Fs.apart(a, b) == True{} : Bool}:
@@ -2195,19 +2135,7 @@ def Fs.only_off(+k: U32, +j: U32, +tx: S.Tx, +ho: {Fs.only(k, tx) == True{} : Bo
       {==}
     case S.Owe{key, psi}:
       {==}
-    case S.PutSession{key, s}:
-      {==}
-    case S.Revar{key, v}:
-      {==}
-    case S.DelSession{key}:
-      {==}
-    case S.Subs{subs}:
-      {==}
-    case S.SetLink{link}:
-      {==}
-    case S.BumpUe{bk}:
-      {==}
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       {==}
 
 # A context's row in an association's reset writes and tells that context

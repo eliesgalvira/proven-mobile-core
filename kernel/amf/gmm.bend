@@ -171,7 +171,7 @@ def Gmm.challenge(+st: S.State, +key: U32, +ue: S.Ue, +sub: Au.Subscriber, snn: 
   +av = Au.Av.make(sub2, snn, List.take(&2, U32, entropy, 16n))
   +nas = Gmm.auth_request(0, av)
   +ue2 = S.Ue.with_dl(ue, S.Authenticating{S.Guard{0}, av, resynced, Au.Subscriber.supi(sub2)}, nas)
-  N.Out.join(Gmm.place(st, key, ue2), (S.Subs{Au.Subscribers.update(sub2, S.State.subs(st))}, [Gmm.dl(key, ue2, nas), N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]))
+  N.Out.join(Gmm.place(st, key, ue2), (S.Aside{S.Subs{Au.Subscribers.update(sub2, S.State.subs(st))}}, [Gmm.dl(key, ue2, nas), N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]))
 
 def Gmm.by_sub(+st: S.State, key: U32, +ue: S.Ue, cfg: S.Cfg, m: Maybe<&2, Au.Subscriber>, entropy: B.Bytes()) -> N.GOut():
   match m:
@@ -215,12 +215,12 @@ def Gmm.register(+st: S.State, +key: U32, assoc: U32, stream: U32, entropy: B.By
     case Fail{e}:
       (S.Keep{}, N.Ngap.bad_nas(assoc))
     case Done{id}:
-      N.Out.join((S.BumpUe{key}, []), Gmm.proceed(st, key, Gmm.fresh(assoc, ran, stream, nas), Gmm.start_of(id), entropy))
+      N.Out.join((S.Aside{S.BumpUe{key}}, []), Gmm.proceed(st, key, Gmm.fresh(assoc, ran, stream, nas), Gmm.start_of(id), entropy))
 
 # A Service Request finds no context, as there is no CM-IDLE: the UE is told
 # to register again.
 def Gmm.serve(+st: S.State, +key: U32, assoc: U32, stream: U32, ran: B.Bytes(), nas: B.Bytes()) -> N.GOut():
-  N.Out.join((S.BumpUe{key}, []), Gmm.refuse(st, key, Gmm.fresh(assoc, ran, stream, nas), Gmm.service_reject()))
+  N.Out.join((S.Aside{S.BumpUe{key}}, []), Gmm.refuse(st, key, Gmm.fresh(assoc, ran, stream, nas), Gmm.service_reject()))
 
 def Gmm.initial_mm(+st: S.State, +key: U32, assoc: U32, stream: U32, entropy: B.Bytes(), ran: B.Bytes(), nas: B.Bytes(), m: Mm.Mm) -> N.GOut():
   match m:
@@ -392,7 +392,7 @@ def Gmm.rechallenge(+st: S.State, +key: U32, +ue: S.Ue, +ngksi: U32, +sub: Au.Su
   +sub2 = Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub)))
   +av = Au.Av.make(sub2, snn, List.take(&2, U32, entropy, 16n))
   +nas = Gmm.auth_request(ngksi, av)
-  N.Out.join(Gmm.renewed(key, ue, ngksi, nas, av, resynced, nh, N.Out.seal(ctx, Sec.Ciphered{}, nas, m => Gmm.dl(key, ue, m))), (S.Subs{Au.Subscribers.update(sub2, S.State.subs(st))}, []))
+  N.Out.join(Gmm.renewed(key, ue, ngksi, nas, av, resynced, nh, N.Out.seal(ctx, Sec.Ciphered{}, nas, m => Gmm.dl(key, ue, m))), (S.Aside{S.Subs{Au.Subscribers.update(sub2, S.State.subs(st))}}, []))
 
 # How an authentication goes on: a registration's, or a renewal's under the
 # context in force with its {NH, NCC}.

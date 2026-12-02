@@ -97,20 +97,8 @@ def Hp.same_still(+tx: S.Tx, +ues: Tb.Table(S.Ue), +j: U32, +e: {Hp.still(tx) ==
       Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.Del{key}, ues))) == True{} : Bool}, P.Refute.bool(e))
     case S.Owe{key, psi}:
       Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.Owe{key, psi}, ues))) == True{} : Bool}, P.Refute.bool(e))
-    case S.PutSession{key, s}:
-      Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.PutSession{key, s}, ues))) == True{} : Bool}, P.Refute.bool(e))
-    case S.Revar{key, v}:
-      Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.Revar{key, v}, ues))) == True{} : Bool}, P.Refute.bool(e))
-    case S.DelSession{key}:
-      Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.DelSession{key}, ues))) == True{} : Bool}, P.Refute.bool(e))
-    case S.Subs{subs}:
-      Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.Subs{subs}, ues))) == True{} : Bool}, P.Refute.bool(e))
-    case S.SetLink{link}:
-      Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.SetLink{link}, ues))) == True{} : Bool}, P.Refute.bool(e))
-    case S.BumpUe{bk}:
-      Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.BumpUe{bk}, ues))) == True{} : Bool}, P.Refute.bool(e))
-    case S.BumpSeq{n}:
-      Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.BumpSeq{n}, ues))) == True{} : Bool}, P.Refute.bool(e))
+    case S.Aside{+x}:
+      Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.Aside{x}, ues))) == True{} : Bool}, P.Refute.bool(e))
     case S.Both{a, b}:
       Empty.absurd({S.Ue.same_owner(Tb.Table.get(S.Ue, j, ues), Tb.Table.get(S.Ue, j, PT.Tk.ues(S.Both{a, b}, ues))) == True{} : Bool}, P.Refute.bool(e))
 
@@ -399,7 +387,7 @@ def So.tx_owe(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32
 def So.tx_del(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {So.inv(st0, ues, ss) == True{} : Bool}) -> {So.inv(st0, S.Ues.del(key, ues), S.Sessions.drop_ue(key, ss)) == True{} : Bool}:
   P.Bool.and_intro(S.Ues.unique(S.Ues.del(key, ues)), S.Ues.single(S.Ues.del(key, ues)), PL.Un.tx_del(st0, ep, key, ues, ss, So.parts(ues, e)), So.sift(S.Except{key}, ues, So.part2(ues, e)))
 
-def So.tx_put_session(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {So.inv(st0, ues, ss) == True{} : Bool}, +h: {PL.Lv.homedw(st0, S.PutSession{key, s}, ues) == True{} : Bool}) -> {So.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
+def So.tx_put_session(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32, +s: S.Session, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {So.inv(st0, ues, ss) == True{} : Bool}, +h: {PL.Lv.homedw(st0, S.Aside{S.PutSession{key, s}}, ues) == True{} : Bool}) -> {So.inv(st0, ues, S.Sessions.put(key, s, ss)) == True{} : Bool}:
   e
 
 def So.tx_revar(+st0: S.State, +ep: {PL.Inv.none(st0) == True{} : Bool}, +key: U32, +v: S.SVar, +ues: Tb.Table(S.Ue), +ss: Tb.Table(S.Session), +e: {So.inv(st0, ues, ss) == True{} : Bool}, +h: {PL.Lv.revar_ok(st0, v) == True{} : Bool}) -> {So.inv(st0, ues, S.Sessions.revar(key, v, ss)) == True{} : Bool}:
@@ -629,20 +617,8 @@ def Hp.g_tx(+st: S.State, +k: U32, +tx: S.Tx, +acts: List<&2, N.Act>, +e: {Bool.
       ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.Del{key}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.Del{key}, st))))) == True{} : Bool}, P.Refute.bool(e))
     case S.Owe{key, psi}:
       ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.Owe{key, psi}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.Owe{key, psi}, st))))) == True{} : Bool}, P.Refute.bool(e))
-    case S.PutSession{key, s}:
-      ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.PutSession{key, s}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.PutSession{key, s}, st))))) == True{} : Bool}, P.Refute.bool(e))
-    case S.Revar{key, v}:
-      ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.Revar{key, v}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.Revar{key, v}, st))))) == True{} : Bool}, P.Refute.bool(e))
-    case S.DelSession{key}:
-      ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.DelSession{key}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.DelSession{key}, st))))) == True{} : Bool}, P.Refute.bool(e))
-    case S.Subs{subs}:
-      ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.Subs{subs}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.Subs{subs}, st))))) == True{} : Bool}, P.Refute.bool(e))
-    case S.SetLink{link}:
-      ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.SetLink{link}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.SetLink{link}, st))))) == True{} : Bool}, P.Refute.bool(e))
-    case S.BumpUe{bk}:
-      ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.BumpUe{bk}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.BumpUe{bk}, st))))) == True{} : Bool}, P.Refute.bool(e))
-    case S.BumpSeq{n}:
-      ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.BumpSeq{n}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.BumpSeq{n}, st))))) == True{} : Bool}, P.Refute.bool(e))
+    case S.Aside{+x}:
+      ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.Aside{x}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.Aside{x}, st))))) == True{} : Bool}, P.Refute.bool(e))
     case S.Both{a, b}:
       ne => Empty.absurd({N.Acts.starts(k, List.append(&2, N.Act, acts, N.Gone.when(S.Tx.keeps_sessions(S.Both{a, b}), S.State.sessions(st), S.State.sessions(S.Tx.apply(S.Both{a, b}, st))))) == True{} : Bool}, P.Refute.bool(e))
 
@@ -887,19 +863,7 @@ def Hs.keeps(+t: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +h: {PL.Lv.keeps(t, tx) =
       Hs.keeps(t, b, PT.Tk.ues(a, ues), P.Bool.and_true_r(PL.Lv.keeps(t, a), PL.Lv.keeps(t, b), h), Hs.keeps(t, a, ues, P.Bool.and_true_l(PL.Lv.keeps(t, a), PL.Lv.keeps(t, b), h), e))
     case S.Keep{}:
       e
-    case S.PutSession{key, s}:
-      e
-    case S.Revar{key, v}:
-      e
-    case S.DelSession{key}:
-      e
-    case S.Subs{subs}:
-      e
-    case S.SetLink{link}:
-      e
-    case S.BumpUe{bk}:
-      e
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       e
 
 def Hs.idles_both(+t: U32, +a: S.Tx, +b: S.Tx, +ues: Tb.Table(S.Ue), +x: Bool, +ex: {PL.Lv.idles(t, b) == x : Bool}, +h: {Bool.or(x, Bool.and(PL.Lv.idles(t, a), PL.Lv.keeps(t, b))) == True{} : Bool}, rb: {PL.Lv.idles(t, b) == True{} : Bool} -> {Hs.rows(t, Idle{}, PT.Tk.ues(b, PT.Tk.ues(a, ues))) == True{} : Bool}, ra: {PL.Lv.idles(t, a) == True{} : Bool} -> {Hs.rows(t, Idle{}, PT.Tk.ues(a, ues)) == True{} : Bool}) -> {Hs.rows(t, Idle{}, PT.Tk.ues(b, PT.Tk.ues(a, ues))) == True{} : Bool}:
@@ -927,19 +891,7 @@ def Hs.idles(+t: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +h: {PL.Lv.idles(t, tx) =
       Empty.absurd({Hs.rows(t, Idle{}, ues) == True{} : Bool}, P.Refute.bool(h))
     case S.Owe{key, psi}:
       Empty.absurd({Hs.rows(t, Idle{}, S.Ues.owe(key, psi, ues)) == True{} : Bool}, P.Refute.bool(h))
-    case S.PutSession{key, s}:
-      Empty.absurd({Hs.rows(t, Idle{}, ues) == True{} : Bool}, P.Refute.bool(h))
-    case S.Revar{key, v}:
-      Empty.absurd({Hs.rows(t, Idle{}, ues) == True{} : Bool}, P.Refute.bool(h))
-    case S.DelSession{key}:
-      Empty.absurd({Hs.rows(t, Idle{}, ues) == True{} : Bool}, P.Refute.bool(h))
-    case S.Subs{subs}:
-      Empty.absurd({Hs.rows(t, Idle{}, ues) == True{} : Bool}, P.Refute.bool(h))
-    case S.SetLink{link}:
-      Empty.absurd({Hs.rows(t, Idle{}, ues) == True{} : Bool}, P.Refute.bool(h))
-    case S.BumpUe{bk}:
-      Empty.absurd({Hs.rows(t, Idle{}, ues) == True{} : Bool}, P.Refute.bool(h))
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       Empty.absurd({Hs.rows(t, Idle{}, ues) == True{} : Bool}, P.Refute.bool(h))
 
 # The actions of a step
@@ -1039,21 +991,9 @@ def Hs.sx_idles(+t: U32, +tx: S.Tx, +e: {PW.Sx.only(tx) == True{} : Bool}) -> {P
       Empty.absurd({PL.Lv.idles(t, S.Del{key}) == False{} : Bool}, P.Refute.bool(e))
     case S.Owe{key, psi}:
       {==}
-    case S.PutSession{key, s}:
-      Empty.absurd({PL.Lv.idles(t, S.PutSession{key, s}) == False{} : Bool}, P.Refute.bool(e))
-    case S.Subs{subs}:
-      Empty.absurd({PL.Lv.idles(t, S.Subs{subs}) == False{} : Bool}, P.Refute.bool(e))
-    case S.BumpUe{bk}:
-      Empty.absurd({PL.Lv.idles(t, S.BumpUe{bk}) == False{} : Bool}, P.Refute.bool(e))
+    case S.Aside{+x}:
+      {==}
     case S.Keep{}:
-      {==}
-    case S.Revar{key, v}:
-      {==}
-    case S.DelSession{key}:
-      {==}
-    case S.SetLink{link}:
-      {==}
-    case S.BumpSeq{n}:
       {==}
 
 def Hs.quiet_if(+k: U32, +tx: S.Tx, +acts: List<&2, N.Act>, +x: Bool, +ex: {N.Acts.stops(k, acts) == x : Bool}, +hs: {PL.Lv.stops(tx, acts) == True{} : Bool}, +hx: {PW.Sx.only(tx) == True{} : Bool}) -> {x == False{} : Bool}:
@@ -1158,7 +1098,7 @@ def Hs.ready(+st: S.State, +assoc: U32, +id: B.Bytes(), +ok: Bool, +acts: List<&
 
 # A session's guard firing while it is being deleted, and the UPF's answer to
 # a deletion, stop no guard of their own.
-def Hs.resend_quiet(+k: U32, +k1: U32, +t: S.Session, +p: S.SPhase, +request: B.Bytes(), +more: Bool) -> {N.Acts.stops(k, N.Out.acts(Gsm.Gsm.resend_if(k1, t, p, request, (S.DelSession{k1}, [N.Note{F.Warn{}, "PFCP: no Session Deletion Response; deletion given up"}]), more))) == False{} : Bool}:
+def Hs.resend_quiet(+k: U32, +k1: U32, +t: S.Session, +p: S.SPhase, +request: B.Bytes(), +more: Bool) -> {N.Acts.stops(k, N.Out.acts(Gsm.Gsm.resend_if(k1, t, p, request, (S.Aside{S.DelSession{k1}}, [N.Note{F.Warn{}, "PFCP: no Session Deletion Response; deletion given up"}]), more))) == False{} : Bool}:
   match more:
     case True{}:
       {==}
@@ -1298,19 +1238,7 @@ def Nc.tx(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +eu: {S.Ues.unique(S.St
       Nc.tx(st, k, acts, eu, b, PT.Tk.ues(a, ues), P.Bool.and_true_r(PL.Lv.homed(st, a, ues), PL.Lv.homed(st, b, PT.Tk.ues(a, ues)), h), P.Bool.and_true_r(PL.Lv.seeds(st, a, acts), PL.Lv.seeds(st, b, acts), hw), Nc.tx(st, k, acts, eu, a, ues, P.Bool.and_true_l(PL.Lv.homed(st, a, ues), PL.Lv.homed(st, b, PT.Tk.ues(a, ues)), h), P.Bool.and_true_l(PL.Lv.seeds(st, a, acts), PL.Lv.seeds(st, b, acts), hw), e))
     case S.Keep{}:
       e
-    case S.PutSession{key, s}:
-      e
-    case S.Revar{key, v}:
-      e
-    case S.DelSession{key}:
-      e
-    case S.Subs{subs}:
-      e
-    case S.SetLink{link}:
-      e
-    case S.BumpUe{bk}:
-      e
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       e
 
 def Nc.Q(+st: S.State, +k: U32, o: N.Step()) -> Type:
@@ -1334,7 +1262,7 @@ def Nc.sx(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} :
   sx = Equal.sym(Tb.Table(S.Ue), PT.Tk.ues(N.Out.tx(o), S.State.ues(st)), S.State.ues(st), PT.Tk.ues_sx(N.Out.tx(o), S.State.ues(st), hx))
   (%sr : {Hs.rows(k, From{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, _) == True{} : Bool}; (%sx : {Hs.rows(k, From{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, _) == True{} : Bool}; Nc.base(k, S.State.ues(st), acts, eu)))
 
-def Nc.resend_sx(+k1: U32, +t: S.Session, +p: S.SPhase, +request: B.Bytes(), +more: Bool) -> {PW.Sx.only(N.Out.tx(Gsm.Gsm.resend_if(k1, t, p, request, (S.DelSession{k1}, [N.Note{F.Warn{}, "PFCP: no Session Deletion Response; deletion given up"}]), more))) == True{} : Bool}:
+def Nc.resend_sx(+k1: U32, +t: S.Session, +p: S.SPhase, +request: B.Bytes(), +more: Bool) -> {PW.Sx.only(N.Out.tx(Gsm.Gsm.resend_if(k1, t, p, request, (S.Aside{S.DelSession{k1}}, [N.Note{F.Warn{}, "PFCP: no Session Deletion Response; deletion given up"}]), more))) == True{} : Bool}:
   match more:
     case True{}:
       {==}

@@ -396,13 +396,13 @@ def Sx.only(tx: S.Tx) -> Bool:
   match tx:
     case S.Keep{}:
       True{}
-    case S.SetLink{link}:
+    case S.Aside{S.SetLink{link}}:
       True{}
-    case S.Revar{key, v}:
+    case S.Aside{S.Revar{key, v}}:
       True{}
-    case S.DelSession{key}:
+    case S.Aside{S.DelSession{key}}:
       True{}
-    case S.BumpSeq{n}:
+    case S.Aside{S.BumpSeq{n}}:
       True{}
     case S.Both{first, second}:
       Bool.and(Sx.only(first), Sx.only(second))
@@ -470,9 +470,9 @@ def Sx.delete_if(+key: U32, +s: S.Session, +seq: U32, +more: Tb.Table(S.Session)
   match known:
     case True{}:
       +request = Up.N4.delete(S.Session.up_seid(s), seq)
-      Sx.join((S.Both{S.Revar{key, S.SVar{S.Session.up_seid(s), seq, S.Deleting{S.Guard{0}, request}}}, S.BumpSeq{1}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{None{}, key, Up.N4.t1_ms()}]), Up.N4.deletions(more, U32.add(seq, 1)), {==}, h1)
+      Sx.join((S.Both{S.Aside{S.Revar{key, S.SVar{S.Session.up_seid(s), seq, S.Deleting{S.Guard{0}, request}}}}, S.Aside{S.BumpSeq{1}}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{None{}, key, Up.N4.t1_ms()}]), Up.N4.deletions(more, U32.add(seq, 1)), {==}, h1)
     case False{}:
-      Sx.join((S.DelSession{key}, []), Up.N4.deletions(more, seq), {==}, h0)
+      Sx.join((S.Aside{S.DelSession{key}}, []), Up.N4.deletions(more, seq), {==}, h0)
 
 def Sx.deletions(+rows: Tb.Table(S.Session), +seq: U32) -> {Sx.only(N.Out.tx(Up.N4.deletions(rows, seq))) == True{} : Bool}:
   match rows:

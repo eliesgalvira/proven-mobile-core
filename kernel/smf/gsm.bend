@@ -220,7 +220,7 @@ def Ip.alloc(+cfg: S.Cfg, sessions: Tb.Table(S.Session)) -> Maybe<&2, U32>:
 # then it takes its place. The address, TEID and SEID are drawn free, so that
 # is only one of the UE's under the same PDU session identity.
 def Gsm.place(+st: S.State, +key: U32, +s: S.Session, seq: U32) -> N.GOut():
-  N.Out.join(Up.N4.deletions(S.Sessions.evicted(key, s, S.State.sessions(st)), seq), (S.PutSession{key, s}, []))
+  N.Out.join(Up.N4.deletions(S.Sessions.evicted(key, s, S.State.sessions(st)), seq), (S.Aside{S.PutSession{key, s}}, []))
 
 # What a UE is told of a session given up: before the Accept went out, the
 # 5GSM message given, in DL NAS Transport; after it, the gNB is told to
@@ -472,7 +472,7 @@ def Gsm.create(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, +cfg: S.Cfg
   +seq = S.State.pfcp_seq(st)
   +request = Up.N4.establish(cfg, seid, ip, teid, seq)
   +s : S.Session = S.Session{S.SId{key, psi, ip, teid}, S.SVar{[], seq, S.Creating{S.Guard{0}, pti, Gsm.accept(cfg, psi, pti, ip, dns, v4v6), request}}}
-  N.Out.join((S.Both{S.Rephase{key, S.Phase.with_ctx(S.Ue.phase(ue), ctx), None{}}, S.BumpSeq{1}}, [N.Pfcp{Some{key}, request}, N.TimerStart{Some{key}, seid, Up.N4.t1_ms()}]), Gsm.place(st, seid, s, U32.add(seq, 1)))
+  N.Out.join((S.Both{S.Rephase{key, S.Phase.with_ctx(S.Ue.phase(ue), ctx), None{}}, S.Aside{S.BumpSeq{1}}}, [N.Pfcp{Some{key}, request}, N.TimerStart{Some{key}, seid, Up.N4.t1_ms()}]), Gsm.place(st, seid, s, U32.add(seq, 1)))
 
 def Gsm.checked(+st: S.State, key: U32, ue: S.Ue, ctx: Sec.Nas.Ctx, +cfg: S.Cfg, +psi: U32, +pti: U32, c: Check) -> N.GOut():
   match c:
@@ -530,7 +530,7 @@ def Gsm.setup_ue(st: S.State, +skey: U32, +s: S.Session, pti: U32, accept: Sm.Sm
   match ctx cfg:
     case Some{c} Some{+cf}:
       +r = N.Out.seal(c, Sec.Ciphered{}, Gsm.dl_transport(S.Session.psi(s), Sm.Sm.write(accept)), m => N.PduSetup{S.Ue.assoc(ue), S.Ue.stream(ue), S.Session.ue(s), S.Ue.ran_id(ue), S.Session.psi(s), S.Cfg.sst(cf), m, Gsm.transfer(cf, S.Session.teid(s))})
-      N.Out.join(N.Out.written(S.Session.ue(s), ue, r), (S.Revar{skey, S.SVar{up_seid, S.Session.seq(s), S.Setting{S.Guard{0}, pti}}}, [N.TimerStart{Some{S.Session.ue(s)}, skey, Up.N4.t1_ms()}]))
+      N.Out.join(N.Out.written(S.Session.ue(s), ue, r), (S.Aside{S.Revar{skey, S.SVar{up_seid, S.Session.seq(s), S.Setting{S.Guard{0}, pti}}}}, [N.TimerStart{Some{S.Session.ue(s)}, skey, Up.N4.t1_ms()}]))
     case _ _:
       Gsm.setup_gone(st, skey, s, up_seid)
 
@@ -616,7 +616,7 @@ def Gsm.Told.acts(r: N.Told()) -> List<&2, N.Act>:
 def Gsm.repoint_done(+st: S.State, +skey: U32, +s: S.Session, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      (S.Revar{skey, S.SVar{S.Session.up_seid(s), S.Session.seq(s), S.Active{}}}, [N.TimerCancel{skey}])
+      (S.Aside{S.Revar{skey, S.SVar{S.Session.up_seid(s), S.Session.seq(s), S.Active{}}}}, [N.TimerCancel{skey}])
     case False{}:
       Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st))
 
@@ -726,7 +726,7 @@ def Gsm.repointed(+st: S.State, +skey: U32, +s: S.Session, +ok: Bool) -> N.GOut(
 def Gsm.modified_as(+st: S.State, +skey: U32, +s: S.Session, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      (S.Revar{skey, S.SVar{S.Session.up_seid(s), S.Session.seq(s), S.Active{}}}, [N.TimerCancel{skey}, N.Note{F.Info{}, "5GSM: PDU session active"}])
+      (S.Aside{S.Revar{skey, S.SVar{S.Session.up_seid(s), S.Session.seq(s), S.Active{}}}}, [N.TimerCancel{skey}, N.Note{F.Info{}, "5GSM: PDU session active"}])
     case False{}:
       Gsm.drop(st, skey, s, S.State.pfcp_seq(st))
 
@@ -773,7 +773,7 @@ def Gsm.deleted_notes(ok: Bool) -> List<&2, N.Act>:
 def Gsm.deleted_phase(+skey: U32, +msg: Pf.Msg, p: S.SPhase) -> N.GOut():
   match p:
     case S.Deleting{guard, request}:
-      (S.DelSession{skey}, Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg))))
+      (S.Aside{S.DelSession{skey}}, Gsm.deleted_notes(Up.N4.accepted(Up.N4.cause(msg))))
     case _:
       N.Out.warn("PFCP: Session Deletion Response for a session not being deleted")
 
@@ -869,7 +869,7 @@ def Gsm.modify(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, tunne
       Gsm.give_up_in(key, ue, skey, s, Release{}, seq, c)
     case Some{(gnb_teid, gnb_addr)}:
       +request = Up.N4.modify(S.Session.up_seid(s), gnb_teid, gnb_addr, seq)
-      (c, (S.Both{S.Revar{skey, S.SVar{S.Session.up_seid(s), seq, S.Modifying{S.Guard{0}, request}}}, S.BumpSeq{1}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{S.Session.tag(s), skey, Up.N4.t1_ms()}]))
+      (c, (S.Both{S.Aside{S.Revar{skey, S.SVar{S.Session.up_seid(s), seq, S.Modifying{S.Guard{0}, request}}}}, S.Aside{S.BumpSeq{1}}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{S.Session.tag(s), skey, Up.N4.t1_ms()}]))
 
 def Gsm.set_up_phase(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, transfer: B.Bytes(), +seq: U32, p: S.SPhase, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
   match p:
@@ -926,7 +926,7 @@ def Gsm.set_ups(+st: S.State, +key: U32, +ue: S.Ue, items: G.PDUSessionResourceS
     case Nil{}:
       (c, (S.Keep{}, []))
     case G.PDUSessionResourceSetupItemSURes{+psi, transfer, x} <> +more:
-      Gsm.then(Gsm.after((S.BumpSeq{1}, []), Gsm.set_up_last(key, ue, transfer, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Bool.or(Gsm.named(psi, more), Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c)), c2 => Gsm.set_ups(st, key, ue, more, fails, psi <> seen, U32.add(seq, 1), c2))
+      Gsm.then(Gsm.after((S.Aside{S.BumpSeq{1}}, []), Gsm.set_up_last(key, ue, transfer, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Bool.or(Gsm.named(psi, more), Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c)), c2 => Gsm.set_ups(st, key, ue, more, fails, psi <> seen, U32.add(seq, 1), c2))
 
 def Gsm.failed_phase(+key: U32, +ue: S.Ue, +skey: U32, +s: S.Session, +seq: U32, p: S.SPhase, c: Maybe<&2, Sec.Nas.Ctx>) -> Gsm.Item():
   match p:
@@ -961,7 +961,7 @@ def Gsm.faileds(+st: S.State, +key: U32, +ue: S.Ue, items: G.PDUSessionResourceF
     case Nil{}:
       (c, (S.Keep{}, []))
     case G.PDUSessionResourceFailedToSetupItemSURes{+psi, transfer, x} <> +more:
-      Gsm.then(Gsm.after((S.BumpSeq{1}, []), Gsm.failed_last(key, ue, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)), c2 => Gsm.faileds(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2))
+      Gsm.then(Gsm.after((S.Aside{S.BumpSeq{1}}, []), Gsm.failed_last(key, ue, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)), c2 => Gsm.faileds(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2))
 
 # The PDU session identities the setup list names.
 def Gsm.ok_psis(items: G.PDUSessionResourceSetupListSURes()) -> List<&2, U32>:
@@ -1064,7 +1064,7 @@ def Gsm.release_response_of_view(+st: S.State, +assoc: U32, r: Result<&2, &2, B.
 def Gsm.resend_if(+skey: U32, +s: S.Session, p: S.SPhase, +request: B.Bytes(), fail: N.GOut(), more: Bool) -> N.GOut():
   match more:
     case True{}:
-      (S.Revar{skey, S.SVar{S.Session.up_seid(s), S.Session.seq(s), p}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{S.Session.tag(s), skey, Up.N4.t1_ms()}])
+      (S.Aside{S.Revar{skey, S.SVar{S.Session.up_seid(s), S.Session.seq(s), p}}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{S.Session.tag(s), skey, Up.N4.t1_ms()}])
     case False{}:
       fail
 
@@ -1081,6 +1081,6 @@ def Gsm.expired(+st: S.State, +skey: U32, +s: S.Session, +p: S.SPhase) -> N.GOut
     case S.Repointing{+guard, +request}:
       Gsm.resend_if(skey, s, S.Repointing{S.Guard{U32.add(S.Guard.retries(guard), 1)}, request}, request, Gsm.repointed(st, skey, s, False{}), U32.is_lt(S.Guard.retries(guard), Up.N4.n1()))
     case S.Deleting{+guard, +request}:
-      Gsm.resend_if(skey, s, S.Deleting{S.Guard{U32.add(S.Guard.retries(guard), 1)}, request}, request, (S.DelSession{skey}, [N.Note{F.Warn{}, "PFCP: no Session Deletion Response; deletion given up"}]), U32.is_lt(S.Guard.retries(guard), Up.N4.n1()))
+      Gsm.resend_if(skey, s, S.Deleting{S.Guard{U32.add(S.Guard.retries(guard), 1)}, request}, request, (S.Aside{S.DelSession{skey}}, [N.Note{F.Warn{}, "PFCP: no Session Deletion Response; deletion given up"}]), U32.is_lt(S.Guard.retries(guard), Up.N4.n1()))
     case S.Active{}:
       (S.Keep{}, [])

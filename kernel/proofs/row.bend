@@ -118,19 +118,7 @@ def Ro.unique(+tx: S.Tx, +ues: Tb.Table(S.Ue), +eu: {S.Ues.unique(ues) == True{}
       Ro.unique(c, PT.Tk.ues(a, ues), Ro.unique(a, ues, eu))
     case S.Keep{}:
       eu
-    case S.PutSession{key, s}:
-      eu
-    case S.Revar{key, v}:
-      eu
-    case S.DelSession{key}:
-      eu
-    case S.Subs{subs}:
-      eu
-    case S.SetLink{link}:
-      eu
-    case S.BumpUe{bk}:
-      eu
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       eu
 
 # The keys the law's last case asks for
@@ -318,19 +306,7 @@ def Ro.mute_renews(+tx: S.Tx, +h: {PF.Fs.tmute(tx) == True{} : Bool}) -> {PF.Fs.
       {==}
     case S.Owe{key, psi}:
       {==}
-    case S.PutSession{key, s}:
-      {==}
-    case S.Revar{key, v}:
-      {==}
-    case S.DelSession{key}:
-      {==}
-    case S.Subs{subs}:
-      {==}
-    case S.SetLink{link}:
-      {==}
-    case S.BumpUe{bk}:
-      {==}
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       {==}
 
 def Ro.mute_writes(+k: U32, +tx: S.Tx, +h: {PF.Fs.tmute(tx) == True{} : Bool}) -> {PF.Fs.writes(k, tx) == False{} : Bool}:
@@ -347,19 +323,7 @@ def Ro.mute_writes(+k: U32, +tx: S.Tx, +h: {PF.Fs.tmute(tx) == True{} : Bool}) -
       {==}
     case S.Owe{key, psi}:
       {==}
-    case S.PutSession{key, s}:
-      {==}
-    case S.Revar{key, v}:
-      {==}
-    case S.DelSession{key}:
-      {==}
-    case S.Subs{subs}:
-      {==}
-    case S.SetLink{link}:
-      {==}
-    case S.BumpUe{bk}:
-      {==}
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       {==}
 
 def Ro.mute_mode(+k: U32, +tx: S.Tx, +m: Ro.Mode, +h: {PF.Fs.tmute(tx) == True{} : Bool}) -> {Ro.mode(k, tx, m) == m : Ro.Mode}:
@@ -376,19 +340,7 @@ def Ro.mute_mode(+k: U32, +tx: S.Tx, +m: Ro.Mode, +h: {PF.Fs.tmute(tx) == True{}
       {==}
     case S.Owe{key, psi}:
       {==}
-    case S.PutSession{key, s}:
-      {==}
-    case S.Revar{key, v}:
-      {==}
-    case S.DelSession{key}:
-      {==}
-    case S.Subs{subs}:
-      {==}
-    case S.SetLink{link}:
-      {==}
-    case S.BumpUe{bk}:
-      {==}
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       {==}
 
 def Ro.may_mute(m: Ro.Mode, +k: U32, +tx: S.Tx, +h: {PF.Fs.tmute(tx) == True{} : Bool}) -> {Ro.may(m, k, tx) == True{} : Bool}:
@@ -512,19 +464,7 @@ def Ro.done_tx(+k: U32, +tx: S.Tx, +m: Ro.Mode, +h: {Ro.done(Ro.mode(k, tx, m)) 
       P.Bool.or_l(Ro.done(m), False{}, h)
     case S.Owe{key, psi}:
       P.Bool.or_l(Ro.done(m), False{}, h)
-    case S.PutSession{key, s}:
-      P.Bool.or_l(Ro.done(m), False{}, h)
-    case S.Revar{key, v}:
-      P.Bool.or_l(Ro.done(m), False{}, h)
-    case S.DelSession{key}:
-      P.Bool.or_l(Ro.done(m), False{}, h)
-    case S.Subs{subs}:
-      P.Bool.or_l(Ro.done(m), False{}, h)
-    case S.SetLink{link}:
-      P.Bool.or_l(Ro.done(m), False{}, h)
-    case S.BumpUe{bk}:
-      P.Bool.or_l(Ro.done(m), False{}, h)
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       P.Bool.or_l(Ro.done(m), False{}, h)
 
 def Ro.last_tx(+k: U32, +tx: S.Tx, +m: Ro.Mode, +hr: {PF.Fs.renews(tx) == False{} : Bool}, +h: {Ro.last(Ro.mode(k, tx, m)) == True{} : Bool}) -> {Ro.last(m) == True{} : Bool}:
@@ -541,19 +481,7 @@ def Ro.last_tx(+k: U32, +tx: S.Tx, +m: Ro.Mode, +hr: {PF.Fs.renews(tx) == False{
       h
     case S.Owe{key, psi}:
       h
-    case S.PutSession{key, s}:
-      h
-    case S.Revar{key, v}:
-      h
-    case S.DelSession{key}:
-      h
-    case S.Subs{subs}:
-      h
-    case S.SetLink{link}:
-      h
-    case S.BumpUe{bk}:
-      h
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       h
 
 def Ro.off_or(+k: U32, +x: S.Tx, +y: S.Tx, +b: S.Tx, +w: Bool, +ew: {PF.Fs.writes(k, x) == w : Bool}, +h: {Bool.or(w, PF.Fs.writes(k, y)) == True{} : Bool}, f: {PF.Fs.writes(k, x) == True{} : Bool} -> {PF.Fs.writes(k, b) == False{} : Bool}, g: {PF.Fs.writes(k, y) == True{} : Bool} -> {PF.Fs.writes(k, b) == False{} : Bool}) -> {PF.Fs.writes(k, b) == False{} : Bool}:
@@ -578,19 +506,7 @@ def Ro.off_at(+k: U32, +a: S.Tx, +b: S.Tx, +ho: {PF.Fs.off(a, b) == True{} : Boo
       Empty.absurd({PF.Fs.writes(k, b) == False{} : Bool}, P.Refute.bool(hw))
     case S.Owe{key, psi}:
       Empty.absurd({PF.Fs.writes(k, b) == False{} : Bool}, P.Refute.bool(hw))
-    case S.PutSession{key, s}:
-      Empty.absurd({PF.Fs.writes(k, b) == False{} : Bool}, P.Refute.bool(hw))
-    case S.Revar{key, v}:
-      Empty.absurd({PF.Fs.writes(k, b) == False{} : Bool}, P.Refute.bool(hw))
-    case S.DelSession{key}:
-      Empty.absurd({PF.Fs.writes(k, b) == False{} : Bool}, P.Refute.bool(hw))
-    case S.Subs{subs}:
-      Empty.absurd({PF.Fs.writes(k, b) == False{} : Bool}, P.Refute.bool(hw))
-    case S.SetLink{link}:
-      Empty.absurd({PF.Fs.writes(k, b) == False{} : Bool}, P.Refute.bool(hw))
-    case S.BumpUe{bk}:
-      Empty.absurd({PF.Fs.writes(k, b) == False{} : Bool}, P.Refute.bool(hw))
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       Empty.absurd({PF.Fs.writes(k, b) == False{} : Bool}, P.Refute.bool(hw))
 
 def Ro.may_done(m: Ro.Mode, +k: U32, +a: S.Tx, +c: S.Tx, +hm: {Ro.may(m, k, S.Both{a, c}) == True{} : Bool}, +hd: {Bool.or(Ro.done(m), PF.Fs.writes(k, a)) == True{} : Bool}, +ho: {PF.Fs.off(a, c) == True{} : Bool}) -> {PF.Fs.writes(k, c) == False{} : Bool}:
@@ -917,19 +833,7 @@ def Ro.tx(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +tx: S.Tx, +ues: Tb.Tab
       Ro.tx(st, k, acts, c, PT.Tk.ues(a, ues), Ro.mode(k, a, m), PF.Fs.sealed_b(st, a, c, acts, hs), Ro.may_if(k, a, c, m, hm, PF.Fs.tmute(a), {==}, PF.Fs.tmute(c), {==}, PF.Fs.sealed_apart(st, a, c, acts, hs)), Ro.unique(a, ues, eu), Ro.tx(st, k, acts, a, ues, m, PF.Fs.sealed_a(st, a, c, acts, hs), Ro.may_l(m, k, a, c, hm), eu, n))
     case S.Keep{}:
       n
-    case S.PutSession{key, s}:
-      n
-    case S.Revar{key, v}:
-      n
-    case S.DelSession{key}:
-      n
-    case S.Subs{subs}:
-      n
-    case S.SetLink{link}:
-      n
-    case S.BumpUe{bk}:
-      n
-    case S.BumpSeq{x}:
+    case S.Aside{+x}:
       n
 
 # A transaction that never writes k sends k nothing
@@ -978,19 +882,7 @@ def Ro.off_tx(+k: U32, +tx: S.Tx, +m: Ro.Mode, +h: {Ro.unwritten(Ro.mode(k, tx, 
       h
     case S.Owe{key, psi}:
       h
-    case S.PutSession{key, s}:
-      h
-    case S.Revar{key, v}:
-      h
-    case S.DelSession{key}:
-      h
-    case S.Subs{subs}:
-      h
-    case S.SetLink{link}:
-      h
-    case S.BumpUe{bk}:
-      h
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       h
 
 def Ro.unsent(+st: S.State, +k: U32, +tx: S.Tx, +acts: List<&2, N.Act>, +hn: {PF.Fs.nas(st, tx, acts) == True{} : Bool}, +h: {Ro.unwritten(Ro.mode(k, tx, Unwritten{})) == True{} : Bool}) -> {N.Acts.nas(k, acts) == [] : List<&2, B.Bytes()>}:
@@ -1048,7 +940,7 @@ def Ro.notes_mute(+ok: Bool) -> {PF.Fs.amute(Gsm.Gsm.deleted_notes(ok)) == True{
     case False{}:
       {==}
 
-def Ro.resend_mute(+k1: U32, +t: S.Session, +p: S.SPhase, +request: B.Bytes(), +more: Bool) -> {PF.Fs.amute(N.Out.acts(Gsm.Gsm.resend_if(k1, t, p, request, (S.DelSession{k1}, [N.Note{F.Warn{}, "PFCP: no Session Deletion Response; deletion given up"}]), more))) == True{} : Bool}:
+def Ro.resend_mute(+k1: U32, +t: S.Session, +p: S.SPhase, +request: B.Bytes(), +more: Bool) -> {PF.Fs.amute(N.Out.acts(Gsm.Gsm.resend_if(k1, t, p, request, (S.Aside{S.DelSession{k1}}, [N.Note{F.Warn{}, "PFCP: no Session Deletion Response; deletion given up"}]), more))) == True{} : Bool}:
   match more:
     case True{}:
       {==}

@@ -1451,16 +1451,12 @@ def State.fresh(+st: State) -> Maybe<&2, U32>:
 # A procedure answers with what to change, applied by one interpreter: a
 # context put (evicting the contexts it conflicts with, and their sessions) or
 # rephased in place, with what a renewal sent it, a release owed to it,
-# a context and its sessions forgotten, a session put (evicting likewise),
-# changed in place or forgotten, the subscribers replaced, the N4 link moved,
-# an AMF-UE-NGAP-ID given and PFCP sequence numbers consumed.
+# or a context and its sessions forgotten.
+# Beside the contexts, a session put (evicting likewise), changed in place or
+# forgotten, the subscribers replaced, the N4 link moved, an AMF-UE-NGAP-ID
+# given and PFCP sequence numbers consumed.
 
-type Tx is Data:
-  Keep{}
-  Put{key: U32, ue: Ue}
-  Rephase{key: U32, phase: Phase, sent: Maybe<&2, Sent>}
-  Owe{key: U32, psi: U32}
-  Del{key: U32}
+type Beside is Data:
   PutSession{key: U32, s: Session}
   Revar{key: U32, v: SVar}
   DelSession{key: U32}
@@ -1468,7 +1464,54 @@ type Tx is Data:
   SetLink{link: Link}
   BumpUe{key: U32}
   BumpSeq{n: U32}
+
+type Tx is Data:
+  Keep{}
+  Put{key: U32, ue: Ue}
+  Rephase{key: U32, phase: Phase, sent: Maybe<&2, Sent>}
+  Owe{key: U32, psi: U32}
+  Del{key: U32}
+  Aside{change: Beside}
   Both{first: Tx, second: Tx}
+
+def Beside.sessions(change: Beside, sessions: Tb.Table(Session)) -> Tb.Table(Session):
+  match change:
+    case PutSession{key, s}:
+      Sessions.put(key, s, sessions)
+    case Revar{key, v}:
+      Sessions.revar(key, v, sessions)
+    case DelSession{key}:
+      Sessions.del(key, sessions)
+    case _:
+      sessions
+
+def Beside.subs(change: Beside, subs: List<&2, Au.Subscriber>) -> List<&2, Au.Subscriber>:
+  match change:
+    case Subs{new}:
+      new
+    case _:
+      subs
+
+def Beside.n4(change: Beside, n4: N4) -> N4:
+  match change:
+    case SetLink{link}:
+      N4.with_link(n4, link)
+    case _:
+      n4
+
+def Beside.next_ue(change: Beside, next_ue: U32) -> U32:
+  match change:
+    case BumpUe{key}:
+      U32.add(key, 2)
+    case _:
+      next_ue
+
+def Beside.pfcp_seq(change: Beside, pfcp_seq: U32) -> U32:
+  match change:
+    case BumpSeq{n}:
+      U32.add(pfcp_seq, n)
+    case _:
+      pfcp_seq
 
 def Tx.apply(tx: Tx, st: State) -> State:
   match tx:
@@ -1491,34 +1534,10 @@ def Tx.apply(tx: Tx, st: State) -> State:
       match st:
         case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           State{config, subs, assocs, Ues.del(key, ues), Sessions.drop_ue(key, sessions), pfcp_seq, next_ue, n4}
-    case PutSession{key, s}:
+    case Aside{+change}:
       match st:
         case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          State{config, subs, assocs, ues, Sessions.put(key, s, sessions), pfcp_seq, next_ue, n4}
-    case Revar{key, v}:
-      match st:
-        case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          State{config, subs, assocs, ues, Sessions.revar(key, v, sessions), pfcp_seq, next_ue, n4}
-    case DelSession{key}:
-      match st:
-        case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          State{config, subs, assocs, ues, Sessions.del(key, sessions), pfcp_seq, next_ue, n4}
-    case Subs{new}:
-      match st:
-        case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          State{config, new, assocs, ues, sessions, pfcp_seq, next_ue, n4}
-    case SetLink{link}:
-      match st:
-        case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, N4.with_link(n4, link)}
-    case BumpUe{key}:
-      match st:
-        case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          State{config, subs, assocs, ues, sessions, pfcp_seq, U32.add(key, 2), n4}
-    case BumpSeq{n}:
-      match st:
-        case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          State{config, subs, assocs, ues, sessions, U32.add(pfcp_seq, n), next_ue, n4}
+          State{config, Beside.subs(change, subs), assocs, ues, Beside.sessions(change, sessions), Beside.pfcp_seq(change, pfcp_seq), Beside.next_ue(change, next_ue), Beside.n4(change, n4)}
     case Both{first, second}:
       Tx.apply(second, Tx.apply(first, st))
 
@@ -1529,9 +1548,9 @@ def Tx.keeps_sessions(tx: Tx) -> Bool:
       False{}
     case Del{key}:
       False{}
-    case PutSession{key, s}:
+    case Aside{PutSession{key, s}}:
       False{}
-    case DelSession{key}:
+    case Aside{DelSession{key}}:
       False{}
     case Both{first, second}:
       Bool.and(Tx.keeps_sessions(first), Tx.keeps_sessions(second))

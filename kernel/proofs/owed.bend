@@ -250,19 +250,7 @@ def Ob.keep(+k: U32, +psi: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(t
       Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Del{key}, ues)), psi) == True{} : Bool}, P.Refute.bool(hm))
     case S.Keep{}:
       h
-    case S.PutSession{key, s}:
-      h
-    case S.Revar{key, v}:
-      h
-    case S.DelSession{key}:
-      h
-    case S.Subs{subs}:
-      h
-    case S.SetLink{link}:
-      h
-    case S.BumpUe{bk}:
-      h
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       h
 
 def Ob.pend(+k: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(tx) == True{} : Bool}, +h: {Ob.due((Tb.Table.get(S.Ue, k, ues))) == True{} : Bool}) -> {Ob.due((Tb.Table.get(S.Ue, k, PT.Tk.ues(tx, ues)))) == True{} : Bool}:
@@ -279,19 +267,7 @@ def Ob.pend(+k: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(tx) == True{
       Empty.absurd({Ob.due((Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Del{key}, ues)))) == True{} : Bool}, P.Refute.bool(hm))
     case S.Keep{}:
       h
-    case S.PutSession{key, s}:
-      h
-    case S.Revar{key, v}:
-      h
-    case S.DelSession{key}:
-      h
-    case S.Subs{subs}:
-      h
-    case S.SetLink{link}:
-      h
-    case S.BumpUe{bk}:
-      h
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       h
 
 def Ob.at_owe(+k: U32, +psi: U32, +key: U32, +q: U32, +ues: Tb.Table(S.Ue), +eh: {Bool.and(U32.is_eq(key, k), U32.is_eq(q, psi)) == True{} : Bool}, +h: {Ob.due(Tb.Table.get(S.Ue, k, ues)) == True{} : Bool}) -> {S.Ue.owes(Tb.Table.get(S.Ue, k, S.Ues.owe(key, q, ues)), psi) == True{} : Bool}:
@@ -325,19 +301,7 @@ def Ob.read(+k: U32, +psi: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(t
       Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Del{key}, ues)), psi) == True{} : Bool}, P.Refute.bool(hm))
     case S.Keep{}:
       Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, ues), psi) == True{} : Bool}, P.Refute.bool(hh))
-    case S.PutSession{key, s}:
-      Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, ues), psi) == True{} : Bool}, P.Refute.bool(hh))
-    case S.Revar{key, v}:
-      Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, ues), psi) == True{} : Bool}, P.Refute.bool(hh))
-    case S.DelSession{key}:
-      Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, ues), psi) == True{} : Bool}, P.Refute.bool(hh))
-    case S.Subs{subs}:
-      Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, ues), psi) == True{} : Bool}, P.Refute.bool(hh))
-    case S.SetLink{link}:
-      Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, ues), psi) == True{} : Bool}, P.Refute.bool(hh))
-    case S.BumpUe{bk}:
-      Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, ues), psi) == True{} : Bool}, P.Refute.bool(hh))
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, ues), psi) == True{} : Bool}, P.Refute.bool(hh))
 
 # A context holding a NAS context with none in force is due its releases.
@@ -362,19 +326,7 @@ def Ob.sx(+tx: S.Tx, +e: {PW.Sx.only(tx) == True{} : Bool}) -> {Ob.mono(tx) == T
       {==}
     case S.Owe{key, q}:
       {==}
-    case S.PutSession{key, s}:
-      {==}
-    case S.Revar{key, v}:
-      {==}
-    case S.DelSession{key}:
-      {==}
-    case S.Subs{subs}:
-      {==}
-    case S.SetLink{link}:
-      {==}
-    case S.BumpUe{bk}:
-      {==}
-    case S.BumpSeq{n}:
+    case S.Aside{+x}:
       {==}
 
 def Ob.deletions(+vs: Tb.Table(S.Session), +seq: U32) -> {Ob.mono(N.Out.tx(Up.N4.deletions(vs, seq))) == True{} : Bool}:
@@ -485,7 +437,7 @@ def Om.set_ups(+st: S.State, +key: U32, +ue: S.Ue, +items: G.PDUSessionResourceS
       {==}
     case G.PDUSessionResourceSetupItemSURes{+psi, +transfer, x} <> +more:
       +m = S.Sessions.by_psi(key, psi, S.State.sessions(st))
-      PW.It.then(o => {Ob.mono(N.Out.tx(o)) == True{} : Bool}, Om.join(), Gsm.Gsm.after((S.BumpSeq{1}, []), Gsm.Gsm.set_up_last(key, ue, transfer, seq, m, Bool.or(Gsm.Gsm.named(psi, more), Gsm.Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c)), c2 => Gsm.Gsm.set_ups(st, key, ue, more, fails, psi <> seen, U32.add(seq, 1), c2), PW.It.after(o => {Ob.mono(N.Out.tx(o)) == True{} : Bool}, Om.join(), (S.BumpSeq{1}, []), Gsm.Gsm.set_up_last(key, ue, transfer, seq, m, Bool.or(Gsm.Gsm.named(psi, more), Gsm.Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c), {==}, Om.set_up_last(key, ue, transfer, seq, m, Bool.or(Gsm.Gsm.named(psi, more), Gsm.Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c)), +c2 => Om.set_ups(st, key, ue, more, fails, psi <> seen, U32.add(seq, 1), c2))
+      PW.It.then(o => {Ob.mono(N.Out.tx(o)) == True{} : Bool}, Om.join(), Gsm.Gsm.after((S.Aside{S.BumpSeq{1}}, []), Gsm.Gsm.set_up_last(key, ue, transfer, seq, m, Bool.or(Gsm.Gsm.named(psi, more), Gsm.Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c)), c2 => Gsm.Gsm.set_ups(st, key, ue, more, fails, psi <> seen, U32.add(seq, 1), c2), PW.It.after(o => {Ob.mono(N.Out.tx(o)) == True{} : Bool}, Om.join(), (S.Aside{S.BumpSeq{1}}, []), Gsm.Gsm.set_up_last(key, ue, transfer, seq, m, Bool.or(Gsm.Gsm.named(psi, more), Gsm.Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c), {==}, Om.set_up_last(key, ue, transfer, seq, m, Bool.or(Gsm.Gsm.named(psi, more), Gsm.Gsm.named_failed(psi, fails)), S.Owed.has(psi, seen), c)), +c2 => Om.set_ups(st, key, ue, more, fails, psi <> seen, U32.add(seq, 1), c2))
 
 def Om.faileds(+st: S.State, +key: U32, +ue: S.Ue, +items: G.PDUSessionResourceFailedToSetupListSURes(), +seen: List<&2, U32>, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>) -> {Ob.mono(N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.faileds(st, key, ue, items, seen, seq, c)))) == True{} : Bool}:
   match items:
@@ -493,7 +445,7 @@ def Om.faileds(+st: S.State, +key: U32, +ue: S.Ue, +items: G.PDUSessionResourceF
       {==}
     case G.PDUSessionResourceFailedToSetupItemSURes{+psi, transfer, x} <> +more:
       +m = S.Sessions.by_psi(key, psi, S.State.sessions(st))
-      PW.It.then(o => {Ob.mono(N.Out.tx(o)) == True{} : Bool}, Om.join(), Gsm.Gsm.after((S.BumpSeq{1}, []), Gsm.Gsm.failed_last(key, ue, seq, m, Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)), c2 => Gsm.Gsm.faileds(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2), PW.It.after(o => {Ob.mono(N.Out.tx(o)) == True{} : Bool}, Om.join(), (S.BumpSeq{1}, []), Gsm.Gsm.failed_last(key, ue, seq, m, Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c), {==}, Om.failed_last(key, ue, seq, m, Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)), +c2 => Om.faileds(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2))
+      PW.It.then(o => {Ob.mono(N.Out.tx(o)) == True{} : Bool}, Om.join(), Gsm.Gsm.after((S.Aside{S.BumpSeq{1}}, []), Gsm.Gsm.failed_last(key, ue, seq, m, Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)), c2 => Gsm.Gsm.faileds(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2), PW.It.after(o => {Ob.mono(N.Out.tx(o)) == True{} : Bool}, Om.join(), (S.Aside{S.BumpSeq{1}}, []), Gsm.Gsm.failed_last(key, ue, seq, m, Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c), {==}, Om.failed_last(key, ue, seq, m, Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)), +c2 => Om.faileds(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2))
 
 
 # The item of a setup response that gives a session up, its tunnel not read,
@@ -562,14 +514,14 @@ def Oh.set_ups(+st: S.State, +key: U32, +ue: S.Ue, pre: G.PDUSessionResourceSetu
       +m = S.Sessions.by_psi(key, psi, S.State.sessions(st))
       +ag = Bool.or(Gsm.Gsm.named(psi, post), Gsm.Gsm.named_failed(psi, fails))
       +a = Gsm.Gsm.set_up_last(key, ue, transfer, seq, m, ag, S.Owed.has(psi, seen), None{})
-      Oh.then_l(Gsm.Gsm.after((S.BumpSeq{1}, []), a), c2 => Gsm.Gsm.set_ups(st, key, ue, post, fails, psi <> seen, U32.add(seq, 1), c2), key, S.Session.psi(s), Oh.after_r((S.BumpSeq{1}, []), a, key, S.Session.psi(s), Oh.set_up_last(key, ue, transfer, seq, m, ag, S.Owed.has(psi, seen), skey, s, guard, pti, es, en, eh, et)))
+      Oh.then_l(Gsm.Gsm.after((S.Aside{S.BumpSeq{1}}, []), a), c2 => Gsm.Gsm.set_ups(st, key, ue, post, fails, psi <> seen, U32.add(seq, 1), c2), key, S.Session.psi(s), Oh.after_r((S.Aside{S.BumpSeq{1}}, []), a, key, S.Session.psi(s), Oh.set_up_last(key, ue, transfer, seq, m, ag, S.Owed.has(psi, seen), skey, s, guard, pti, es, en, eh, et)))
     case G.PDUSessionResourceSetupItemSURes{+p2, +t2, x2} <> +pre2:
       +more = List.append(&2, G.PDUSessionResourceSetupItemSURes, pre2, G.PDUSessionResourceSetupItemSURes{psi, transfer, x} <> post)
       +m2 = S.Sessions.by_psi(key, p2, S.State.sessions(st))
       +ag = Bool.or(Gsm.Gsm.named(p2, more), Gsm.Gsm.named_failed(p2, fails))
       +a = Gsm.Gsm.set_up_last(key, ue, t2, seq, m2, ag, S.Owed.has(p2, seen), None{})
-      +r = Gsm.Gsm.after((S.BumpSeq{1}, []), a)
-      Oh.then_none(r, c2 => Gsm.Gsm.set_ups(st, key, ue, more, fails, p2 <> seen, U32.add(seq, 1), c2), key, S.Session.psi(s), Oh.none_of(key, r, PF.Fs.ii_after(key, None{}, (S.BumpSeq{1}, []), a, {==}, PF.Fs.set_up_last_ii(key, ue, t2, seq, m2, ag, S.Owed.has(p2, seen), None{}))), Oh.set_ups(st, key, ue, pre2, psi, transfer, x, post, fails, p2 <> seen, U32.add(seq, 1), skey, s, guard, pti, es, en, eh, et))
+      +r = Gsm.Gsm.after((S.Aside{S.BumpSeq{1}}, []), a)
+      Oh.then_none(r, c2 => Gsm.Gsm.set_ups(st, key, ue, more, fails, p2 <> seen, U32.add(seq, 1), c2), key, S.Session.psi(s), Oh.none_of(key, r, PF.Fs.ii_after(key, None{}, (S.Aside{S.BumpSeq{1}}, []), a, {==}, PF.Fs.set_up_last_ii(key, ue, t2, seq, m2, ag, S.Owed.has(p2, seen), None{}))), Oh.set_ups(st, key, ue, pre2, psi, transfer, x, post, fails, p2 <> seen, U32.add(seq, 1), skey, s, guard, pti, es, en, eh, et))
 
 # Where the failed list names the session last, after the session was seen,
 # it is given up there.
@@ -578,13 +530,13 @@ def Oh.faileds(+st: S.State, +key: U32, +ue: S.Ue, pre: G.PDUSessionResourceFail
     case Nil{}:
       +m = S.Sessions.by_psi(key, psi, S.State.sessions(st))
       +a = Gsm.Gsm.failed_last(key, ue, seq, m, Gsm.Gsm.named_failed(psi, post), S.Owed.has(psi, seen), None{})
-      Oh.then_l(Gsm.Gsm.after((S.BumpSeq{1}, []), a), c2 => Gsm.Gsm.faileds(st, key, ue, post, psi <> seen, U32.add(seq, 1), c2), key, S.Session.psi(s), Oh.after_r((S.BumpSeq{1}, []), a, key, S.Session.psi(s), Oh.failed_last(key, ue, seq, m, Gsm.Gsm.named_failed(psi, post), S.Owed.has(psi, seen), skey, s, guard, pti, es, en, eb, eh)))
+      Oh.then_l(Gsm.Gsm.after((S.Aside{S.BumpSeq{1}}, []), a), c2 => Gsm.Gsm.faileds(st, key, ue, post, psi <> seen, U32.add(seq, 1), c2), key, S.Session.psi(s), Oh.after_r((S.Aside{S.BumpSeq{1}}, []), a, key, S.Session.psi(s), Oh.failed_last(key, ue, seq, m, Gsm.Gsm.named_failed(psi, post), S.Owed.has(psi, seen), skey, s, guard, pti, es, en, eb, eh)))
     case G.PDUSessionResourceFailedToSetupItemSURes{+p2, t2, x2} <> +pre2:
       +more = List.append(&2, G.PDUSessionResourceFailedToSetupItemSURes, pre2, G.PDUSessionResourceFailedToSetupItemSURes{psi, t, x} <> post)
       +m2 = S.Sessions.by_psi(key, p2, S.State.sessions(st))
       +a = Gsm.Gsm.failed_last(key, ue, seq, m2, Gsm.Gsm.named_failed(p2, more), S.Owed.has(p2, seen), None{})
-      +r = Gsm.Gsm.after((S.BumpSeq{1}, []), a)
-      Oh.then_none(r, c2 => Gsm.Gsm.faileds(st, key, ue, more, p2 <> seen, U32.add(seq, 1), c2), key, S.Session.psi(s), Oh.none_of(key, r, PF.Fs.ii_after(key, None{}, (S.BumpSeq{1}, []), a, {==}, PF.Fs.failed_last_ii(key, ue, seq, m2, Gsm.Gsm.named_failed(p2, more), S.Owed.has(p2, seen), None{}))), Oh.faileds(st, key, ue, pre2, psi, t, x, post, p2 <> seen, U32.add(seq, 1), skey, s, guard, pti, es, en, Fo.seen(p2, psi, seen, eb), eh))
+      +r = Gsm.Gsm.after((S.Aside{S.BumpSeq{1}}, []), a)
+      Oh.then_none(r, c2 => Gsm.Gsm.faileds(st, key, ue, more, p2 <> seen, U32.add(seq, 1), c2), key, S.Session.psi(s), Oh.none_of(key, r, PF.Fs.ii_after(key, None{}, (S.Aside{S.BumpSeq{1}}, []), a, {==}, PF.Fs.failed_last_ii(key, ue, seq, m2, Gsm.Gsm.named_failed(p2, more), S.Owed.has(p2, seen), None{}))), Oh.faileds(st, key, ue, pre2, psi, t, x, post, p2 <> seen, U32.add(seq, 1), skey, s, guard, pti, es, en, Fo.seen(p2, psi, seen, eb), eh))
 
 def Oh.faileds_split(+st: S.State, +key: U32, +ue: S.Ue, +fails: G.PDUSessionResourceFailedToSetupListSURes(), +psi: U32, +seen: List<&2, U32>, +seq: U32, +skey: U32, +s: S.Session, +guard: S.Guard, +pti: U32, +es: {S.Sessions.by_psi(key, psi, S.State.sessions(st)) == Some{(skey, s)} : Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>}, +eb: {S.Owed.has(psi, seen) == True{} : Bool}, +eh: {S.Session.phase(s) == S.Setting{guard, pti} : S.SPhase}, +sp: Fo.Split(psi, fails)) -> {Ob.has(key, S.Session.psi(s), N.Out.tx(Gsm.Gsm.Item.out(Gsm.Gsm.faileds(st, key, ue, fails, seen, seq, None{})))) == True{} : Bool}:
   match sp:

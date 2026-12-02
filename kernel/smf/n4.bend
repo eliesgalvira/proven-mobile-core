@@ -98,9 +98,9 @@ def N4.delete_if(+key: U32, +s: S.Session, +seq: U32, later: U32 -> N.GOut(), kn
   match known:
     case True{}:
       +request = N4.delete(S.Session.up_seid(s), seq)
-      N.Out.join((S.Both{S.Revar{key, S.SVar{S.Session.up_seid(s), seq, S.Deleting{S.Guard{0}, request}}}, S.BumpSeq{1}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{None{}, key, N4.t1_ms()}]), later(U32.add(seq, 1)))
+      N.Out.join((S.Both{S.Aside{S.Revar{key, S.SVar{S.Session.up_seid(s), seq, S.Deleting{S.Guard{0}, request}}}}, S.Aside{S.BumpSeq{1}}}, [N.Pfcp{S.Session.tag(s), request}, N.TimerStart{None{}, key, N4.t1_ms()}]), later(U32.add(seq, 1)))
     case False{}:
-      N.Out.join((S.DelSession{key}, []), later(seq))
+      N.Out.join((S.Aside{S.DelSession{key}}, []), later(seq))
 
 def N4.deletions(rows: Tb.Table(S.Session), seq: U32) -> N.GOut():
   match rows:
@@ -161,7 +161,7 @@ def N4.accepted(c: Maybe<&2, U32>) -> Bool:
 
 # The request sent, timer 0 started for T1, the link waiting on its answer.
 def N4.wait(+req: S.Req, +request: B.Bytes(), +seq: U32, +resent: U32) -> N.GOut():
-  (S.SetLink{S.Waiting{req, request, seq, resent}}, [N.Pfcp{None{}, request}, N.TimerStart{None{}, S.N4.timer(), N4.t1_ms()}])
+  (S.Aside{S.SetLink{S.Waiting{req, request, seq, resent}}}, [N.Pfcp{None{}, request}, N.TimerStart{None{}, S.N4.timer(), N4.t1_ms()}])
 
 def N4.asked(+st: S.State, cfg: Maybe<&2, S.Cfg>) -> N.GOut():
   match cfg:
@@ -169,10 +169,10 @@ def N4.asked(+st: S.State, cfg: Maybe<&2, S.Cfg>) -> N.GOut():
       (S.Keep{}, [])
     case Some{c}:
       +seq = S.State.pfcp_seq(st)
-      N.Out.join((S.BumpSeq{1}, []), N4.wait(S.Setup{}, N4.assoc_setup(c, S.N4.recovery(S.State.n4(st)), seq), seq, 0))
+      N.Out.join((S.Aside{S.BumpSeq{1}}, []), N4.wait(S.Setup{}, N4.assoc_setup(c, S.N4.recovery(S.State.n4(st)), seq), seq, 0))
 
 def N4.pause() -> N.GOut():
-  (S.SetLink{S.Paused{}}, [N.TimerStart{None{}, S.N4.timer(), N4.pause_ms()}, N.Note{F.Warn{}, "PFCP: no association with the UPF; trying again later"}])
+  (S.Aside{S.SetLink{S.Paused{}}}, [N.TimerStart{None{}, S.N4.timer(), N4.pause_ms()}, N.Note{F.Warn{}, "PFCP: no association with the UPF; trying again later"}])
 
 # Config, the pause over or the association lost: a new Association Setup Request.
 def N4.start(+st: S.State) -> N.GOut():
@@ -203,7 +203,7 @@ def N4.expired(+st: S.State, link: S.Link) -> N.GOut():
       N4.start(st)
     case S.Up{}:
       +seq = S.State.pfcp_seq(st)
-      N.Out.join((S.BumpSeq{1}, []), N4.wait(S.Heartbeat{}, N4.heartbeat(Pf.Type.heartbeat_request(), S.N4.recovery(S.State.n4(st)), seq), seq, 0))
+      N.Out.join((S.Aside{S.BumpSeq{1}}, []), N4.wait(S.Heartbeat{}, N4.heartbeat(Pf.Type.heartbeat_request(), S.N4.recovery(S.State.n4(st)), seq), seq, 0))
 
 def N4.fired(+st: S.State) -> N.GOut():
   N4.expired(st, S.N4.link(S.State.n4(st)))
@@ -211,7 +211,7 @@ def N4.fired(+st: S.State) -> N.GOut():
 def N4.assoc_answer(ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      (S.SetLink{S.Up{}}, [N.TimerStart{None{}, S.N4.timer(), N4.heartbeat_ms()}, N.Note{F.Info{}, "PFCP: association with the UPF up"}])
+      (S.Aside{S.SetLink{S.Up{}}}, [N.TimerStart{None{}, S.N4.timer(), N4.heartbeat_ms()}, N.Note{F.Info{}, "PFCP: association with the UPF up"}])
     case False{}:
       N4.pause()
 
@@ -236,7 +236,7 @@ def N4.assoc_response(+st: S.State, msg: Pf.Msg) -> N.GOut():
 def N4.alive_seq(ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      (S.SetLink{S.Up{}}, [N.TimerStart{None{}, S.N4.timer(), N4.heartbeat_ms()}])
+      (S.Aside{S.SetLink{S.Up{}}}, [N.TimerStart{None{}, S.N4.timer(), N4.heartbeat_ms()}])
     case False{}:
       (S.Keep{}, [])
 
