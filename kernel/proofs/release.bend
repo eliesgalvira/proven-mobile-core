@@ -75,8 +75,8 @@ def Rb.failure_found(+st: S.State, +assoc: U32, +amf: B.Bytes(), +cause: G.Cause
   {==}
 
 # The target's association reset: the row under k comes out at its source,
-# Registered with the context the releases it was owed leave, and those are
-# the only protected NAS messages the reset sends it.
+# Registered with the context the releases it was owed leave, and the reset
+# carries Ho.back's actions for it whole.
 def Rb.self(+t: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +leg: S.Leg, +owed: List<&2, U32>, +eph: {S.Ue.phase(u) == S.Handover{ctx, nh, source, leg, owed} : S.Phase}, +ea: {Ho.Ho.aimed(u, t) == True{} : Bool}, +y: Tb.Table(S.Ue), +ey: {Tb.Table.get(S.Ue, k, y) == Some{u} : Maybe<&2, S.Ue>}) -> {Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Ho.Ho.down_row(t, k, u, S.Ue.phase(u))), y)) == Some{S.Ue.with_phase(u, S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, None{}})} : Maybe<&2, S.Ue>}:
   +q : S.Phase = S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, None{}}
   %Equal.sym(S.Phase, S.Ue.phase(u), S.Handover{ctx, nh, source, leg, owed}, eph) : {Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Ho.Ho.down_row(t, k, u, _)), y)) == Some{S.Ue.with_phase(u, q)} : Maybe<&2, S.Ue>}
@@ -112,58 +112,74 @@ def Rb.downs_none(+t: U32, rows: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +hc: {S.Ues.
       %Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, N.Out.acts(a)), [], ea) : {List.append(&2, B.Bytes(), _, N.Acts.nas(k, N.Out.acts(b))) == [] : List<&2, B.Bytes()>}
       eb
 
-# The row under k is the only one of a reset that sends k anything.
-def Rb.downs_row(+t: U32, +k: U32, +u: S.Ue, +k0: U32, +u0: S.Ue, +more: Tb.Table(S.Ue), +b: Bool, +eb: {U32.is_eq(k0, k) == b : Bool}, +er: {Tb.Table.hit(S.Ue, u0, Tb.Table.get(S.Ue, k, more), b) == Some{u} : Maybe<&2, S.Ue>}, +hc: {S.Ues.clear(k0, u0, more) == True{} : Bool}, ih: {Tb.Table.get(S.Ue, k, more) == Some{u} : Maybe<&2, S.Ue>} -> {N.Acts.nas(k, N.Out.acts(Ho.Ho.downs(t, more))) == N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u)))) : List<&2, B.Bytes()>}) -> {List.append(&2, B.Bytes(), N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0)))), N.Acts.nas(k, N.Out.acts(Ho.Ho.downs(t, more)))) == N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u)))) : List<&2, B.Bytes()>}:
+# The actions xs carry x whole, with no protected NAS message to k around it.
+def Rb.Block(+k: U32, xs: List<&2, N.Act>, x: List<&2, N.Act>) -> Data:
+  Sigma<&2, &2, List<&2, N.Act>, pre => Sigma<&2, &2, List<&2, N.Act>, post => Sigma<&2, &2, {xs == List.append(&2, N.Act, pre, List.append(&2, N.Act, x, post)) : List<&2, N.Act>}, _ => Sigma<&2, &2, {N.Acts.nas(k, pre) == [] : List<&2, B.Bytes()>}, _ => {N.Acts.nas(k, post) == [] : List<&2, B.Bytes()>}>>>>
+
+def Rb.nas_nil(+k: U32, +xs: List<&2, N.Act>, +ys: List<&2, N.Act>, +ex: {N.Acts.nas(k, xs) == [] : List<&2, B.Bytes()>}, +ey: {N.Acts.nas(k, ys) == [] : List<&2, B.Bytes()>}) -> {N.Acts.nas(k, List.append(&2, N.Act, xs, ys)) == [] : List<&2, B.Bytes()>}:
+  %Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, List.append(&2, N.Act, xs, ys)), List.append(&2, B.Bytes(), N.Acts.nas(k, xs), N.Acts.nas(k, ys)), PF.Fs.nas_app(k, xs, ys)) : {_ == [] : List<&2, B.Bytes()>}
+  %Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, xs), [], ex) : {List.append(&2, B.Bytes(), _, N.Acts.nas(k, ys)) == [] : List<&2, B.Bytes()>}
+  ey
+
+def Rb.block_l(+k: U32, +ys: List<&2, N.Act>, +ey: {N.Acts.nas(k, ys) == [] : List<&2, B.Bytes()>}, +xs: List<&2, N.Act>, +x: List<&2, N.Act>, b: Rb.Block(k, xs, x)) -> Rb.Block(k, List.append(&2, N.Act, ys, xs), x):
+  match b:
+    case (+pre, (+post, (+e, (+ep, +eq)))):
+      +r = List.append(&2, N.Act, x, post)
+      (List.append(&2, N.Act, ys, pre), (post, ((%Equal.sym(List<&2, N.Act>, xs, List.append(&2, N.Act, pre, r), e) : {List.append(&2, N.Act, ys, _) == List.append(&2, N.Act, List.append(&2, N.Act, ys, pre), r) : List<&2, N.Act>}; PL.Lv.app_assoc(ys, pre, r)), (Rb.nas_nil(k, ys, pre, ey, ep), eq))))
+
+def Rb.block_r(+k: U32, +xs: List<&2, N.Act>, +x: List<&2, N.Act>, b: Rb.Block(k, xs, x), +ys: List<&2, N.Act>, +ey: {N.Acts.nas(k, ys) == [] : List<&2, B.Bytes()>}) -> Rb.Block(k, List.append(&2, N.Act, xs, ys), x):
+  match b:
+    case (+pre, (+post, (+e, (+ep, +eq)))):
+      +m = List.append(&2, N.Act, x, post)
+      +z = List.append(&2, N.Act, x, List.append(&2, N.Act, post, ys))
+      +ez = Equal.trans(List<&2, N.Act>, List.append(&2, N.Act, List.append(&2, N.Act, pre, m), ys), List.append(&2, N.Act, pre, List.append(&2, N.Act, m, ys)), List.append(&2, N.Act, pre, z), Equal.sym(List<&2, N.Act>, List.append(&2, N.Act, pre, List.append(&2, N.Act, m, ys)), List.append(&2, N.Act, List.append(&2, N.Act, pre, m), ys), PL.Lv.app_assoc(pre, m, ys)), Equal.cong(List<&2, N.Act>, List<&2, N.Act>, l => List.append(&2, N.Act, pre, l), List.append(&2, N.Act, m, ys), z, Equal.sym(List<&2, N.Act>, z, List.append(&2, N.Act, m, ys), PL.Lv.app_assoc(x, post, ys))))
+      (pre, (List.append(&2, N.Act, post, ys), ((%Equal.sym(List<&2, N.Act>, xs, List.append(&2, N.Act, pre, m), e) : {List.append(&2, N.Act, _, ys) == List.append(&2, N.Act, pre, z) : List<&2, N.Act>}; ez), (ep, Rb.nas_nil(k, post, ys, eq, ey)))))
+
+# Of a reset, the row under k gives its actions whole; no other row sends k anything.
+def Rb.block_row(+t: U32, +k: U32, +u: S.Ue, +k0: U32, +u0: S.Ue, +more: Tb.Table(S.Ue), +b: Bool, +eb: {U32.is_eq(k0, k) == b : Bool}, +er: {Tb.Table.hit(S.Ue, u0, Tb.Table.get(S.Ue, k, more), b) == Some{u} : Maybe<&2, S.Ue>}, +hc: {S.Ues.clear(k0, u0, more) == True{} : Bool}, ih: {Tb.Table.get(S.Ue, k, more) == Some{u} : Maybe<&2, S.Ue>} -> Rb.Block(k, N.Out.acts(Ho.Ho.downs(t, more)), N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u))))) -> Rb.Block(k, List.append(&2, N.Act, N.Out.acts(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0))), N.Out.acts(Ho.Ho.downs(t, more))), N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u)))):
   match b:
     case True{}:
       +ek = P.U32.eq_of_is_eq(k0, k, eb)
       +eu = P.Some.inj(S.Ue, u0, u, er)
-      +en = Rb.downs_none(t, more, k0, u0, hc)
-      %eu : {List.append(&2, B.Bytes(), N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0)))), N.Acts.nas(k, N.Out.acts(Ho.Ho.downs(t, more)))) == N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k, _, S.Ue.phase(_)))) : List<&2, B.Bytes()>}
-      %ek : {List.append(&2, B.Bytes(), N.Acts.nas(_, N.Out.acts(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0)))), N.Acts.nas(_, N.Out.acts(Ho.Ho.downs(t, more)))) == N.Acts.nas(_, N.Out.acts(Ho.Ho.down_row(t, _, u0, S.Ue.phase(u0)))) : List<&2, B.Bytes()>}
-      %Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k0, N.Out.acts(Ho.Ho.downs(t, more))), [], en) : {List.append(&2, B.Bytes(), N.Acts.nas(k0, N.Out.acts(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0)))), _) == N.Acts.nas(k0, N.Out.acts(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0)))) : List<&2, B.Bytes()>}
-      PF.Fs.app_nil(N.Acts.nas(k0, N.Out.acts(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0)))))
+      +a = N.Out.acts(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0)))
+      +bs = N.Out.acts(Ho.Ho.downs(t, more))
+      %eu : Rb.Block(k, List.append(&2, N.Act, a, bs), N.Out.acts(Ho.Ho.down_row(t, k, _, S.Ue.phase(_))))
+      %ek : Rb.Block(_, List.append(&2, N.Act, a, bs), N.Out.acts(Ho.Ho.down_row(t, _, u0, S.Ue.phase(u0))))
+      ([], (bs, ({==}, ({==}, Rb.downs_none(t, more, k0, u0, hc)))))
     case False{}:
-      +ht = P.Bool.and_true_r(PF.Fs.only(k0, N.Out.tx(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0)))), PF.Fs.to_key(k0, N.Out.acts(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0)))), PF.Fs.row_only(t, k0, u0, S.Ue.phase(u0)))
+      +a = N.Out.acts(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0)))
+      +ht = P.Bool.and_true_r(PF.Fs.only(k0, N.Out.tx(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0)))), PF.Fs.to_key(k0, a), PF.Fs.row_only(t, k0, u0, S.Ue.phase(u0)))
       +nk = Equal.trans(Bool, U32.is_eq(k, k0), U32.is_eq(k0, k), False{}, P.U32.sym(k, k0), eb)
-      %Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0)))), [], PF.Fs.nas_off(k0, k, N.Out.acts(Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0))), ht, nk)) : {List.append(&2, B.Bytes(), _, N.Acts.nas(k, N.Out.acts(Ho.Ho.downs(t, more)))) == N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u)))) : List<&2, B.Bytes()>}
-      ih(er)
+      Rb.block_l(k, a, PF.Fs.nas_off(k0, k, a, ht, nk), N.Out.acts(Ho.Ho.downs(t, more)), N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u))), ih(er))
 
-def Rb.downs_nas(+t: U32, rows: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +er: {Tb.Table.get(S.Ue, k, rows) == Some{u} : Maybe<&2, S.Ue>}, +un: {S.Ues.unique(rows) == True{} : Bool}) -> {N.Acts.nas(k, N.Out.acts(Ho.Ho.downs(t, rows))) == N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u)))) : List<&2, B.Bytes()>}:
+def Rb.downs_block(+t: U32, rows: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +er: {Tb.Table.get(S.Ue, k, rows) == Some{u} : Maybe<&2, S.Ue>}, +un: {S.Ues.unique(rows) == True{} : Bool}) -> Rb.Block(k, N.Out.acts(Ho.Ho.downs(t, rows)), N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u)))):
   match rows:
     case Nil{}:
-      Empty.absurd({N.Acts.nas(k, N.Out.acts(Ho.Ho.downs(t, []))) == N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u)))) : List<&2, B.Bytes()>}, P.Refute.none_some(S.Ue, u, er))
+      Empty.absurd(Rb.Block(k, N.Out.acts(Ho.Ho.downs(t, [])), N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u)))), P.Refute.none_some(S.Ue, u, er))
     case (+k0, +u0) <> +more:
       +a = Ho.Ho.down_row(t, k0, u0, S.Ue.phase(u0))
       +b = Ho.Ho.downs(t, more)
-      %Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(a, b)), List.append(&2, N.Act, N.Out.acts(a), N.Out.acts(b)), PF.Fs.acts_join(a, b)) : {N.Acts.nas(k, _) == N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u)))) : List<&2, B.Bytes()>}
-      %Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(k, List.append(&2, N.Act, N.Out.acts(a), N.Out.acts(b))), List.append(&2, B.Bytes(), N.Acts.nas(k, N.Out.acts(a)), N.Acts.nas(k, N.Out.acts(b))), PF.Fs.nas_app(k, N.Out.acts(a), N.Out.acts(b))) : {_ == N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u)))) : List<&2, B.Bytes()>}
-      Rb.downs_row(t, k, u, k0, u0, more, U32.is_eq(k0, k), {==}, er, P.Bool.and_true_l(S.Ues.clear(k0, u0, more), S.Ues.unique(more), un), e2 => Rb.downs_nas(t, more, k, u, e2, P.Bool.and_true_r(S.Ues.clear(k0, u0, more), S.Ues.unique(more), un)))
+      %Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(a, b)), List.append(&2, N.Act, N.Out.acts(a), N.Out.acts(b)), PF.Fs.acts_join(a, b)) : Rb.Block(k, _, N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u))))
+      Rb.block_row(t, k, u, k0, u0, more, U32.is_eq(k0, k), {==}, er, P.Bool.and_true_l(S.Ues.clear(k0, u0, more), S.Ues.unique(more), un), e2 => Rb.downs_block(t, more, k, u, e2, P.Bool.and_true_r(S.Ues.clear(k0, u0, more), S.Ues.unique(more), un)))
 
-# The row under k sends it, of a reset of its target, the releases owed.
-def Rb.row_nas(+t: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +leg: S.Leg, +owed: List<&2, U32>, +eph: {S.Ue.phase(u) == S.Handover{ctx, nh, source, leg, owed} : S.Phase}, +ea: {Ho.Ho.aimed(u, t) == True{} : Bool}) -> {N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u)))) == N.Acts.nas(k, Gsm.Gsm.Told.acts(Ho.Ho.paid(k, u, owed, ctx))) : List<&2, B.Bytes()>}:
-  +pa = Gsm.Gsm.Told.acts(Ho.Ho.paid(k, u, owed, ctx))
-  +tail : List<&2, N.Act> = [N.TimerCancel{k}, N.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}]
-  %Equal.sym(S.Phase, S.Ue.phase(u), S.Handover{ctx, nh, source, leg, owed}, eph) : {N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k, u, _))) == N.Acts.nas(k, pa) : List<&2, B.Bytes()>}
-  %Equal.sym(Bool, Ho.Ho.aimed(u, t), True{}, ea) : {N.Acts.nas(k, N.Out.acts(Ho.Ho.down_leg(k, u, ctx, nh, leg, owed, _, U32.is_eq(S.Ue.assoc(u), t)))) == N.Acts.nas(k, pa) : List<&2, B.Bytes()>}
-  Equal.trans(List<&2, B.Bytes()>, N.Acts.nas(k, List.append(&2, N.Act, Ho.Ho.lost(k, u, leg), List.append(&2, N.Act, pa, tail))), N.Acts.nas(k, List.append(&2, N.Act, pa, tail)), N.Acts.nas(k, pa), PF.Fs.nas_mute_l(k, Ho.Ho.lost(k, u, leg), List.append(&2, N.Act, pa, tail), PF.Fs.lost_mute(k, u, leg)), PF.Fs.nas_mute_r(k, pa, tail, {==}))
+# The row under k, of a reset of its target, is Ho.back to the source.
+def Rb.row_back(+t: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +leg: S.Leg, +owed: List<&2, U32>, +eph: {S.Ue.phase(u) == S.Handover{ctx, nh, source, leg, owed} : S.Phase}, +ea: {Ho.Ho.aimed(u, t) == True{} : Bool}) -> {N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u))) == N.Out.acts(Ho.Ho.back(k, u, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), [N.TimerCancel{k}, N.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}])) : List<&2, N.Act>}:
+  +x = N.Out.acts(Ho.Ho.back(k, u, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), [N.TimerCancel{k}, N.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}]))
+  %Equal.sym(S.Phase, S.Ue.phase(u), S.Handover{ctx, nh, source, leg, owed}, eph) : {N.Out.acts(Ho.Ho.down_row(t, k, u, _)) == x : List<&2, N.Act>}
+  %Equal.sym(Bool, Ho.Ho.aimed(u, t), True{}, ea) : {N.Out.acts(Ho.Ho.down_leg(k, u, ctx, nh, leg, owed, _, U32.is_eq(S.Ue.assoc(u), t))) == x : List<&2, N.Act>}
+  {==}
 
-def Rb.reset_nas(+st: S.State, +t: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +leg: S.Leg, +owed: List<&2, U32>, +sp: B.Digits(), +e: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(u) == S.Handover{ctx, nh, source, leg, owed} : S.Phase}, +et: {S.Leg.target(leg) == t : U32}, +es: {S.Ue.supi(u) == Some{sp} : Maybe<&2, B.Digits()>}, +eo: {U32.is_eq(S.Ue.assoc(u), t) == False{} : Bool}) -> {N.Acts.nas(k, N.Step.acts(R.Route.reset(st, t))) == N.Acts.nas(k, Gsm.Gsm.Told.acts(Ho.Ho.paid(k, u, owed, ctx))) : List<&2, B.Bytes()>}:
+def Rb.reset_block(+st: S.State, +t: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +leg: S.Leg, +owed: List<&2, U32>, +sp: B.Digits(), +e: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(u) == S.Handover{ctx, nh, source, leg, owed} : S.Phase}, +et: {S.Leg.target(leg) == t : U32}, +es: {S.Ue.supi(u) == Some{sp} : Maybe<&2, B.Digits()>}, +eo: {U32.is_eq(S.Ue.assoc(u), t) == False{} : Bool}) -> Rb.Block(k, N.Step.acts(R.Route.reset(st, t)), N.Out.acts(Ho.Ho.back(k, u, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), [N.TimerCancel{k}, N.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}]))):
+  +x = N.Out.acts(Ho.Ho.back(k, u, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), [N.TimerCancel{k}, N.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}]))
   +o = Ho.Ho.down(st, t)
   +s1 = N.Step.of(st, o)
   +d = N.Out.acts(o)
   +g = N.Gone.when(S.Tx.keeps_sessions(N.Out.tx(o)), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))
-  +r = N.Acts.nas(k, N.Out.acts(Ho.Ho.down_row(t, k, u, S.Ue.phase(u))))
-  e1 = PF.Fs.nas_mute_r(k, N.Step.acts(s1), N.Step.acts(R.Route.drop(N.Step.state(s1), t)), PDl.Fq.drop_mute(N.Step.state(s1), t))
-  e2 : {N.Acts.nas(k, N.Step.acts(s1)) == N.Acts.nas(k, d) : List<&2, B.Bytes()>} = (%Equal.sym(List<&2, N.Act>, N.Step.acts(s1), List.append(&2, N.Act, d, g), Rb.step_acts(st, o)) : {N.Acts.nas(k, _) == N.Acts.nas(k, d) : List<&2, B.Bytes()>}; PF.Fs.nas_mute_r(k, d, g, PF.Fs.gone_mute(S.Tx.keeps_sessions(N.Out.tx(o)), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(o), st)))))
-  e3 : {N.Acts.nas(k, d) == r : List<&2, B.Bytes()>} = Rb.downs_nas(t, S.State.ues(st), k, u, eg, e)
-  e4 = Rb.row_nas(t, k, u, ctx, nh, source, leg, owed, eph, Rb.aimed(u, t, sp, Rb.pend(u, ctx, nh, source, leg, owed, t, eph, et), es, eo))
-  Equal.trans(List<&2, B.Bytes()>, N.Acts.nas(k, N.Step.acts(R.Route.reset(st, t))), N.Acts.nas(k, N.Step.acts(s1)), N.Acts.nas(k, Gsm.Gsm.Told.acts(Ho.Ho.paid(k, u, owed, ctx))), e1, Equal.trans(List<&2, B.Bytes()>, N.Acts.nas(k, N.Step.acts(s1)), N.Acts.nas(k, d), N.Acts.nas(k, Gsm.Gsm.Told.acts(Ho.Ho.paid(k, u, owed, ctx))), e2, Equal.trans(List<&2, B.Bytes()>, N.Acts.nas(k, d), r, N.Acts.nas(k, Gsm.Gsm.Told.acts(Ho.Ho.paid(k, u, owed, ctx))), e3, e4)))
-
-# NG Setup from the target re-initialises its contexts, then answers.
-def Rb.setup_nas(+st: S.State, +entropy: B.Bytes(), +t: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +v: V.NGSetupRequest.View, +k: U32, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 21, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +ev: {V.NGSetupRequest.view(ies) == Done{v} : Result<&2, &2, B.Err, V.NGSetupRequest.View>}) -> {N.Acts.nas(k, K.Kernel.actions(K.Kernel.step(st, F.NgapData{t, stream, len, bytes}, entropy))) == N.Acts.nas(k, N.Step.acts(R.Route.reset(st, t))) : List<&2, B.Bytes()>}:
-  %Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{t, stream, len, bytes}, entropy), R.Route.setup(st, t, Done{v}), PH.Rs.setup_step(st, entropy, t, stream, len, bytes, crit, value, ies, c, v, ep, ei, ev)) : {N.Acts.nas(k, K.Kernel.actions(_)) == N.Acts.nas(k, N.Step.acts(R.Route.reset(st, t))) : List<&2, B.Bytes()>}
-  PF.Fs.nas_mute_r(k, N.Step.acts(R.Route.reset(st, t)), [N.Setup{t, N.NgSetup.reply(S.State.config(st), v)}], {==})
+  +dr = N.Step.acts(R.Route.drop(N.Step.state(s1), t))
+  +ea = Rb.aimed(u, t, sp, Rb.pend(u, ctx, nh, source, leg, owed, t, eph, et), es, eo)
+  bd : Rb.Block(k, d, x) = (%Rb.row_back(t, k, u, ctx, nh, source, leg, owed, eph, ea) : Rb.Block(k, d, _); Rb.downs_block(t, S.State.ues(st), k, u, eg, e))
+  bs : Rb.Block(k, N.Step.acts(s1), x) = (%Equal.sym(List<&2, N.Act>, N.Step.acts(s1), List.append(&2, N.Act, d, g), Rb.step_acts(st, o)) : Rb.Block(k, _, x); Rb.block_r(k, d, x, bd, g, PF.Fs.amute_nas(k, g, PF.Fs.gone_mute(S.Tx.keeps_sessions(N.Out.tx(o)), S.State.sessions(st), S.State.sessions(S.Tx.apply(N.Out.tx(o), st))))))
+  Rb.block_r(k, N.Step.acts(s1), x, bs, dr, PF.Fs.amute_nas(k, dr, PDl.Fq.drop_mute(N.Step.state(s1), t)))
 
 # Every step keeps the releases owed
 # ----------------------------------
@@ -353,17 +369,18 @@ def Rb.owes_at(+st: S.State, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +s
   %Equal.sym(S.Phase, S.Ue.phase(u), S.Handover{ctx, nh, source, leg, owed}, eph) : {S.Phase.owes(_, psi) == True{} : Bool}
   hh
 
-def L.smf.handover.release_obligation(st, ev, entropy, k, u, ctx, nh, source, leg, owed, psi, q, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, cause, diag, sp, v, rkey, rassoc, rstream, rran, held, more, keys, dl, ul, side, before, after, xs, eu, eg, eph):
+def L.smf.handover.release_obligation(st, ev, entropy, k, u, ctx, nh, source, leg, owed, psi, q, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, cause, diag, sp, v, rkey, rassoc, rstream, rran, held, more, keys, dl, ul, side, before, after, xs, ts, eu, eg, eph):
   +tc = N.Step.of(st, Ho.Ho.back(k, u, ctx, nh, owed, Some{S.Leg.side(leg)}, [N.UeSend{S.Ue.assoc(u), S.Ue.stream(u), k, Ho.Ho.cancel_ack(k, S.Ue.ran_id(u))}], List.append(&2, N.Act, Ho.Ho.drop(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.handover_cancelled())), [N.TimerCancel{k}, N.Note{F.Info{}, "NGAP: Handover Cancel; the target released"}])))
   +tf = N.Step.of(st, Ho.Ho.back(k, u, ctx, nh, owed, None{}, [Ho.Ho.preparation_failure(k, u, cause)], [N.TimerCancel{k}, N.Note{F.Warn{}, "NGAP: Handover Failure; Handover Preparation Failure sent to the source"}]))
   +w = S.Ue.with_phase(u, S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, None{}})
+  +x = N.Out.acts(Ho.Ho.back(k, u, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), [N.TimerCancel{k}, N.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}]))
   +rest = Gsm.Gsm.releases_held(rkey, rassoc, rstream, rran, held, more, Sec.Ctx{keys, Sec.Nas.Count.next(dl), ul})
   +sealed = Sec.Nas.seal(keys, Sec.Ciphered{}, Sec.Nas.downlink(), dl, Gsm.Gsm.dl_transport(q, Gsm.Gsm.release_command(q)))
   (hh => Rb.persists(st, ev, entropy, k, psi, eu, Rb.owes_at(st, k, u, ctx, nh, source, leg, owed, psi, eg, eph, hh)),
    ea => ep => ei => ew => eid => eo => PW.Rt.view(V.HandoverCancel.View, x => {x == tc : N.Step()}, st, entropy, assoc, stream, len, bytes, 0, 10, crit, value, ies, c, i => V.HandoverCancel.view(i), r => Ho.Ho.cancel_of_view(st, assoc, r), Done{V.HandoverCancel.View{amf, ran, cause}}, ep, ei, {==}, ea, {==}, ew, Rb.cancel_found(st, assoc, amf, ran, cause, k, u, ctx, nh, source, leg, owed, eid, eo, eph)),
    el => es => eo => ea => ep => ei => ew => eid => PW.Rt.view(V.HandoverFailure.View, x => {x == tf : N.Step()}, st, entropy, assoc, stream, len, bytes, 2, 13, crit, value, ies, c, i => V.HandoverFailure.view(i), r => Ho.Ho.failure_of_view(st, assoc, r), Done{V.HandoverFailure.View{amf, cause, diag}}, ep, ei, {==}, ea, {==}, ew, Rb.failure_found(st, assoc, amf, cause, diag, k, u, ctx, nh, source, owed, sp, eid, eg, (%el : {S.Ue.phase(u) == S.Handover{ctx, nh, source, _, owed} : S.Phase}; eph), es, eo)),
    Rb.expired(st, entropy, k, u, ctx, nh, source, leg, owed, eg, eph),
-   +et => +es => +eo => (Rb.row(st, assoc, k, u, ctx, nh, source, leg, owed, sp, eu, eg, eph, et, es, eo), Rb.reset_nas(st, assoc, k, u, ctx, nh, source, leg, owed, sp, eu, eg, eph, et, es, eo), +ep => +ei => +ew => (PH.Rs.at_setup(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, v, k, w, Rb.row(st, assoc, k, u, ctx, nh, source, leg, owed, sp, eu, eg, eph, et, es, eo), ep, ei, ew), Equal.trans(List<&2, B.Bytes()>, N.Acts.nas(k, K.Kernel.actions(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))), N.Acts.nas(k, N.Step.acts(R.Route.reset(st, assoc))), N.Acts.nas(k, Gsm.Gsm.Told.acts(Ho.Ho.paid(k, u, owed, ctx))), Rb.setup_nas(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, v, k, ep, ei, ew), Rb.reset_nas(st, assoc, k, u, ctx, nh, source, leg, owed, sp, eu, eg, eph, et, es, eo)))),
+   +et => +es => +eo => (Rb.row(st, assoc, k, u, ctx, nh, source, leg, owed, sp, eu, eg, eph, et, es, eo), Rb.block_l(k, [N.Note{F.Info{}, "NGAP: association down; its UE contexts and sessions released"}], {==}, N.Step.acts(R.Route.reset(st, assoc)), x, Rb.reset_block(st, assoc, k, u, ctx, nh, source, leg, owed, sp, eu, eg, eph, et, es, eo)), +ep => +ei => +ew => (PH.Rs.at_setup(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, v, k, w, Rb.row(st, assoc, k, u, ctx, nh, source, leg, owed, sp, eu, eg, eph, et, es, eo), ep, ei, ew), (%Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), R.Route.setup(st, assoc, Done{v}), PH.Rs.setup_step(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, v, ep, ei, ew)) : Rb.Block(k, K.Kernel.actions(_), x); Rb.block_r(k, N.Step.acts(R.Route.reset(st, assoc)), x, Rb.reset_block(st, assoc, k, u, ctx, nh, source, leg, owed, sp, eu, eg, eph, et, es, eo), [N.Setup{assoc, N.NgSetup.reply(S.State.config(st), v)}], {==})))),
    {==},
    hr => (%Equal.sym(Bool, Sec.Nas.Count.room(dl), True{}, hr) : {N.Out.then(N.Out.seal_if(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.release_plain(q), m => Gsm.Gsm.release_in(rassoc, rstream, rkey, rran, q, Gsm.Gsm.holds(q, held), m), _), c => Gsm.Gsm.releases_held(rkey, rassoc, rstream, rran, held, more, c)) == (Gsm.Gsm.Told.ctx(rest), Gsm.Gsm.release_in(rassoc, rstream, rkey, rran, q, Gsm.Gsm.holds(q, held), sealed) <> Gsm.Gsm.Told.acts(rest)) : Sigma<&2, &2, Sec.Nas.Ctx, _ => List<&2, N.Act>>}; PSm.Rl.then(Gsm.Gsm.release_in(rassoc, rstream, rkey, rran, q, Gsm.Gsm.holds(q, held), sealed), rest)),
    hr => (%Equal.sym(Bool, Sec.Nas.Count.room(dl), False{}, hr) : {N.Out.then(N.Out.seal_if(Sec.Ctx{keys, dl, ul}, Sec.Ciphered{}, Gsm.Gsm.release_plain(q), m => Gsm.Gsm.release_in(rassoc, rstream, rkey, rran, q, Gsm.Gsm.holds(q, held), m), _), c => Gsm.Gsm.releases_held(rkey, rassoc, rstream, rran, held, more, c)) == Gsm.Gsm.releases_held(rkey, rassoc, rstream, rran, held, more, Sec.Ctx{keys, dl, ul}) : Sigma<&2, &2, Sec.Nas.Ctx, _ => List<&2, N.Act>>}; PSm.Rl.skip(Gsm.Gsm.releases_held(rkey, rassoc, rstream, rran, held, more, Sec.Ctx{keys, dl, ul}))),
@@ -373,4 +390,4 @@ def L.smf.handover.release_obligation(st, ev, entropy, k, u, ctx, nh, source, le
    e => POw.Ow.add_keep(psi, q, more, e),
    e => POw.Ow.add_held(q, more, e),
    e => POw.Ow.add_fresh(q, more, e),
-   {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==})
+   {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==}, {==})
