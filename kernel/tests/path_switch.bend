@@ -54,6 +54,14 @@ def expire(n: Nat, +timer: U32, st: S.State) -> N.Step():
     case 1n+p:
       expire(p, timer, K.Kernel.state(H.step(st, F.TimerFired{timer})))
 
+# The request's to-be-switched list with its items doubled.
+def doubled(r: Result<&2, &2, B.Err, W.PathSwitchRequest.View>) -> Ap.Bits():
+  match r:
+    case Done{W.PathSwitchRequest.View{ran, amf, uli, caps, +items, failed, rrc}}:
+      G.PDUSessionResourceToBeSwitchedDLList.write(List.append(&2, G.PDUSessionResourceToBeSwitchedDLItem, items, items), 0n, [])
+    case _:
+      []
+
 def second(xs: List<&2, B.Bytes()>) -> B.Bytes():
   match xs:
     case x <> y <> more:
@@ -87,6 +95,8 @@ def main() -> IO(Unit):
     C.Check.report("gNB 1's UE Context Release Request afterwards: Error Indication, the UE stays with gNB 2", Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o_src)), 0, 9), Bool.and(U32.is_eq(H.ue_on(K.Kernel.state(o_src)), 2), A.phase_is(K.Kernel.state(o_src), "registered"))))
     +o_unknown : N.Step() = H.step(st, H.on(2, H.with_ie(100, G.AMF_UE_NGAP_ID.write([3], 0n, []), psr)))
     C.Check.report("an unknown UE: Path Switch Request Failure, no state change", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_unknown)), 2, 25), H.unchanged(st, o_unknown)))
+    +o_dup : N.Step() = H.step(st, H.on(2, H.with_ie(76, doubled(W.PathSwitchRequest.view(A.ies_of(Fr.Pdu.read(psr)))), psr)))
+    C.Check.report("the same PDU session listed twice to switch: Path Switch Request Failure naming it once, cause multiple-PDU-session-ID-instances, nothing sent to the UPF, no state change", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_dup)), 2, 25), Bool.and(B.bytes_eq(H.ie(69, H.sent_on(2, K.Kernel.frames(o_dup))), Ap.pack(G.PDUSessionResourceReleasedListPSFail.write(N.Ngap.released_fail([1], N.Ngap.radio_cause(G.CauseRadioNetwork.multiple_PDU_session_ID_instances())), 0n, []))), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_dup))), 0n), H.unchanged(st, o_dup)))))
     +st_three : S.State = H.after(st, F.NgapAssocUp{3})
     +o_bare : N.Step() = H.step(st_three, H.on(3, psr))
     C.Check.report("a gNB without NG Setup: Error Indication, no state change", Bool.and(H.is_pdu(H.sent_on(3, K.Kernel.frames(o_bare)), 0, 9), H.unchanged(st_three, o_bare)))

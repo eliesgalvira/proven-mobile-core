@@ -2291,6 +2291,43 @@ law amf.path_switch.failure_leaves_state:
   for +ef: {Ng.Ngap.any_switch_failure(Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == True{} : Bool}
   {Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : St.State}
 
+# TS 38.413 §8.4.4.4: a Path Switch Request whose to-be-switched list names a
+# PDU session twice gets Path Switch Request Failure, radio network cause
+# multiple-PDU-session-ID-instances, before the UE is looked up: no state
+# change, and nothing to the UPF or the UE.
+law amf.path_switch.listed_twice:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +ran: B.Bytes()
+  for +amf: B.Bytes()
+  for +uli: G.UserLocationInformation
+  for +caps: G.UESecurityCapabilities
+  for +items: G.PDUSessionResourceToBeSwitchedDLList()
+  for +failed: Maybe<&2, G.PDUSessionResourceFailedToSetupListPSReq()>
+  for +rrc: Maybe<&2, G.RRCEstablishmentCause()>
+  for +pre: G.PDUSessionResourceToBeSwitchedDLList()
+  for +psi: U32
+  for +t1: B.Bytes()
+  for +x1: Maybe<&2, List<&2, Fr.Ie>>
+  for +mid: G.PDUSessionResourceToBeSwitchedDLList()
+  for +t2: B.Bytes()
+  for +x2: Maybe<&2, List<&2, Fr.Ie>>
+  for +post: G.PDUSessionResourceToBeSwitchedDLList()
+  for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 25, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
+  for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
+  for +ev: {GV.PathSwitchRequest.view(ies) == Done{GV.PathSwitchRequest.View{ran, amf, uli, caps, items, failed, rrc}} : Result<&2, &2, B.Err, GV.PathSwitchRequest.View>}
+  for +el: {items == List.append(&2, G.PDUSessionResourceToBeSwitchedDLItem, pre, G.PDUSessionResourceToBeSwitchedDLItem{psi, t1, x1} <> List.append(&2, G.PDUSessionResourceToBeSwitchedDLItem, mid, G.PDUSessionResourceToBeSwitchedDLItem{psi, t2, x2} <> post)) : G.PDUSessionResourceToBeSwitchedDLList()}
+  for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ng.SwitchFail{assoc, stream, None{}, amf, ran, St.Owed.add_all(Ps.Ps.psis(items), []), Ng.Ngap.radio_cause(G.CauseRadioNetwork.multiple_PDU_session_ID_instances())}, Ng.Note{F.Warn{}, "NGAP: Path Switch Request refused"}]) : Ng.Step()}
+
 # After a Path Switch Request, the context it names is as it was, or owned by
 # the requesting association under the RAN-UE-NGAP-ID the request gives. It
 # is one row, so no other association owns the UE, and the switch completes

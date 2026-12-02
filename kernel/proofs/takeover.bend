@@ -2263,11 +2263,11 @@ def W.ps_of_view(+st: S.State, +assoc: U32, +stream: U32, +r: Result<&2, &2, B.E
   match r:
     case Fail{e}:
       Tk.kept_get(k, u, S.State.ues(st), eu)
-    case Done{V.PathSwitchRequest.View{+ran, +amf, uli, caps, +items, failed, rrc}}:
+    case Done{V.PathSwitchRequest.View{+ran, +amf, uli, +caps, +items, failed, rrc}}:
       +ts = Sw.Sw.path_tunnels(items)
       +m = Ps.Ps.named(st, amf)
       +h = PW.Pw.claim(o => Tk.Ok(k, u, S.State.ues(st), o), st, assoc, stream, amf, ran, items, ts, cause => Tk.kept_get(k, u, S.State.ues(st), eu), +key => +ue => +ctx => +nh => +sp => ek => +eg => +es => rel => ep => W.ps_go(st, assoc, stream, amf, ran, items, ts, key, ue, ctx, nh, sp, k, u, eu, eun, ea, eg, es))
-      Tk.ok_also(k, u, S.State.ues(st), Ps.Ps.claim(st, assoc, stream, amf, ran, items, ts, m), Ps.Ps.caps_note(caps, m), h)
+      PW.Pw.listed(o => Tk.Ok(k, u, S.State.ues(st), o), st, assoc, stream, amf, ran, caps, items, S.Owed.distinct(Ps.Ps.psis(items)), cause => Tk.kept_get(k, u, S.State.ues(st), eu), Tk.ok_also(k, u, S.State.ues(st), Ps.Ps.claim(st, assoc, stream, amf, ran, items, ts, m), Ps.Ps.caps_note(caps, m), h))
 
 # N2 handover
 # -----------
