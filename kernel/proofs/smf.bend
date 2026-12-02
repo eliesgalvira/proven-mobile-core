@@ -2027,7 +2027,7 @@ def Ans.by_seq(+seq: U32, +ss: Tb.Table(S.Session), +after: Tb.Table(S.Session))
     case Nil{}:
       +k => +t => g => em => eg => eh => Empty.absurd({N.Acts.stops(k, N.Gone.cancels([], after)) == True{} : Bool}, P.Refute.none_some(Sigma<&2, &2, U32, _ => S.Session>, (k, t), em))
     case (+k0, +t0) <> +more:
-      Ans.pick(seq, k0, t0, more, after, U32.is_eq(S.Session.seq(t0), seq), Ans.by_seq(seq, more, after))
+      Ans.pick(seq, k0, t0, more, after, S.Session.answered_by(t0, seq), Ans.by_seq(seq, more, after))
 
 def Ans.has_del(+key: U32, +ss: Tb.Table(S.Session)) -> {Tb.Table.has(S.Session, key, S.Sessions.del(key, ss)) == False{} : Bool}:
   se = Equal.sym(Maybe<&2, S.Session>, Tb.Table.get(S.Session, key, S.Sessions.del(key, ss)), None{}, SDel.get(key, ss))
@@ -2691,7 +2691,7 @@ def Hd.config(+complete: Bool, +st: S.State, +tlvs: List<&2, T.Tlv>, +entropy: B
       match st:
         case S.State{config, subs, assocs, ues, +sessions, pfcp_seq, next_ue, n4}:
           +cfg = S.Cfg.of(tlvs)
-          +st2 : S.State = S.State{Some{cfg}, Au.Subscribers.of(S.Cfg.subscribers(cfg)), assocs, ues, sessions, pfcp_seq, next_ue, S.N4{List.take(&2, U32, entropy, 4n), S.Idle{}}}
+          +st2 : S.State = S.State{Some{cfg}, Au.Subscribers.of(S.Cfg.subscribers(cfg)), assocs, ues, sessions, N.Ngap.of_big(List.take(&2, U32, List.drop(&2, U32, entropy, 4n), 3n)), next_ue, S.N4{List.take(&2, U32, entropy, 4n), S.Idle{}}}
           +o = N.Out.also(Up.N4.start(st2), [N.Note{F.Info{}, "Config: loaded; PFCP association requested"}])
           +ne = Equal.trans(Bool, U32.is_eq(S.N4.timer(), skey), U32.is_eq(skey, S.N4.timer()), False{}, P.U32.sym(S.N4.timer(), skey), ez)
           Hd.of(st2, o, skey, s0, {==}, Run.start1(None{}, S.N4.timer(), Up.N4.t1_ms(), skey, ne), eu, e0, eh)

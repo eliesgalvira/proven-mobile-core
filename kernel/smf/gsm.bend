@@ -770,10 +770,10 @@ def Gsm.lost(+st: S.State, +skey: U32, +s: S.Session, p: S.SPhase) -> N.GOut():
     case _:
       Gsm.refused(st, skey, s)
 
-def Gsm.clear(+st: S.State, stamp: S.Stamp, m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> N.GOut():
+def Gsm.clear(+st: S.State, m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> N.GOut():
   match m:
     case None{}:
-      Up.N4.cleared(st, stamp, None{})
+      Up.N4.cleared(st, None{})
     case Some{(+skey, +s)}:
       N.Out.also(Gsm.lost(st, skey, s, S.Session.phase(s)), Up.N4.turn())
 
@@ -788,8 +788,8 @@ def Gsm.settles(p: S.Phase) -> Bool:
 # Timer 0 fired.
 def Gsm.node_fired(+st: S.State, link: S.Link) -> N.GOut():
   match link:
-    case S.Clearing{stamp}:
-      Gsm.clear(st, stamp, S.Sessions.living(S.State.sessions(st)))
+    case S.Clearing{}:
+      Gsm.clear(st, S.Sessions.living(S.State.sessions(st)))
     case other:
       Up.N4.expired(st, other)
 

@@ -1097,7 +1097,7 @@ def Hs.config(+complete: Bool, +st: S.State, +tlvs: List<&2, T.Tlv>, +entropy: B
       match st:
         case S.State{config, subs, assocs, ues, +sessions, pfcp_seq, next_ue, n4}:
           +cfg = S.Cfg.of(tlvs)
-          +st2 : S.State = S.State{Some{cfg}, Au.Subscribers.of(S.Cfg.subscribers(cfg)), assocs, ues, sessions, pfcp_seq, next_ue, S.N4{List.take(&2, U32, entropy, 4n), S.Idle{}}}
+          +st2 : S.State = S.State{Some{cfg}, Au.Subscribers.of(S.Cfg.subscribers(cfg)), assocs, ues, sessions, N.Ngap.of_big(List.take(&2, U32, List.drop(&2, U32, entropy, 4n), 3n)), next_ue, S.N4{List.take(&2, U32, entropy, 4n), S.Idle{}}}
           +n : List<&2, N.Act> = [N.Note{F.Info{}, "Config: loaded; PFCP association requested"}]
           +o = N.Out.also(Up.N4.start(st2), n)
           Hs.out(st2, k, es, o, PL.Lv.ok_of(st2, o, PL.Lv.also(st2, Up.N4.start(st2), n, PL.Lw.n4_start(st2), {==}, {==}, {==})))
@@ -2084,7 +2084,7 @@ def Gg.config(+complete: Bool, +st: S.State, +tlvs: List<&2, T.Tlv>, +entropy: B
       match st:
         case S.State{config, subs, assocs, ues, +sessions, pfcp_seq, next_ue, n4}:
           +cfg = S.Cfg.of(tlvs)
-          +st2 : S.State = S.State{Some{cfg}, Au.Subscribers.of(S.Cfg.subscribers(cfg)), assocs, ues, sessions, pfcp_seq, next_ue, S.N4{List.take(&2, U32, entropy, 4n), S.Idle{}}}
+          +st2 : S.State = S.State{Some{cfg}, Au.Subscribers.of(S.Cfg.subscribers(cfg)), assocs, ues, sessions, N.Ngap.of_big(List.take(&2, U32, List.drop(&2, U32, entropy, 4n), 3n)), next_ue, S.N4{List.take(&2, U32, entropy, 4n), S.Idle{}}}
           +n : List<&2, N.Act> = [N.Note{F.Info{}, "Config: loaded; PFCP association requested"}]
           +o = N.Out.also(Up.N4.start(st2), n)
           Gg.out(st2, k, eu, es, o, PL.Lv.ok_of(st2, o, PL.Lv.also(st2, Up.N4.start(st2), n, PL.Lw.n4_start(st2), {==}, {==}, {==})))
@@ -2305,10 +2305,94 @@ def Sr.target(+st: S.State, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +si
     case Some{+t}:
       Sr.other(st, k, u, ctx, nh, side, hcause, items, container, t, Bool.or(S.Side.unanswered(side, t), U32.is_eq(t, S.Ue.assoc(u))), er)
 
+# The step of a Handover Required for a UE of the association, refused with a cause.
+def Sr.step(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +amf: B.Bytes(), +ran: B.Bytes(), +k: U32, +u: S.Ue, +kind: G.HandoverType(), +hcause: G.Cause, +id: G.TargetID, +direct: Maybe<&2, G.DirectForwardingPathAvailability()>, +items: G.PDUSessionResourceListHORqd(), +container: B.Bytes(), +cause: G.Cause, +e0: {Ho.Ho.required_phase(st, k, u, kind, hcause, id, items, container, S.Ue.phase(u)) == Ho.Ho.fail(k, u, cause) : N.GOut()}, +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 12, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +ev: {V.HandoverRequired.view(ies) == Done{V.HandoverRequired.View{amf, ran, kind, hcause, id, direct, items, container}} : Result<&2, &2, B.Err, V.HandoverRequired.View>}, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +eo: {N.Owner.of(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran) == Some{u} : Maybe<&2, S.Ue>}) -> {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ho.Ho.preparation_failure(k, u, cause), N.Note{F.Warn{}, "NGAP: Handover Required refused"}]) : N.Step()}:
+  +w : N.Step() = N.Step.of(st, Ho.Ho.fail(k, u, cause))
+  sf = Equal.sym(N.GOut(), N.Ue.found(N.Ue.keyed(N.Ngap.ue_key(amf), (k2 => N.Owner.of(Tb.Table.get(S.Ue, k2, S.State.ues(st)), assoc, ran))), (S.Keep{}, N.Ngap.unknown_ue(assoc)), (+key => +ue => Ho.Ho.required_phase(st, key, ue, kind, hcause, id, items, container, S.Ue.phase(ue)))), Ho.Ho.required_phase(st, k, u, kind, hcause, id, items, container, S.Ue.phase(u)), PW.Walk.keyed_eq(N.Ngap.ue_key(amf), (k2 => N.Owner.of(Tb.Table.get(S.Ue, k2, S.State.ues(st)), assoc, ran)), k, u, (S.Keep{}, N.Ngap.unknown_ue(assoc)), (+key => +ue => Ho.Ho.required_phase(st, key, ue, kind, hcause, id, items, container, S.Ue.phase(ue))), eid, eo))
+  PW.Rt.view(V.HandoverRequired.View, x => {x == w : N.Step()}, st, entropy, assoc, stream, len, bytes, 0, 12, crit, value, ies, c, i => V.HandoverRequired.view(i), r => Ho.Ho.required_of_view(st, assoc, ies, r), Done{V.HandoverRequired.View{amf, ran, kind, hcause, id, direct, items, container}}, ep, ei, {==}, eup, {==}, ev, (%sf : {N.Step.of(st, _) == w : N.Step()}; (%Equal.sym(N.GOut(), Ho.Ho.required_phase(st, k, u, kind, hcause, id, items, container, S.Ue.phase(u)), Ho.Ho.fail(k, u, cause), e0) : {N.Step.of(st, _) == w : N.Step()}; {==})))
+
 def L.amf.handover.spent_refused(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, k, u, ctx, nh, side, kind, hcause, id, direct, items, container, t, eup, ep, ei, ev, eid, eo, eph, er):
   +m = Ho.Ho.target(st, Ho.Ho.intra_type(kind), Ho.Ho.node(id))
   +w : N.Step() = N.Step.of(st, Ho.Ho.fail(k, u, Sr.cause(u, side, m)))
   +e0 : {Ho.Ho.required_phase(st, k, u, kind, hcause, id, items, container, S.Ue.phase(u)) == Ho.Ho.fail(k, u, Sr.cause(u, side, m)) : N.GOut()} = (%Equal.sym(S.Phase, S.Ue.phase(u), S.Registered{ctx, nh, side}, eph) : {Ho.Ho.required_phase(st, k, u, kind, hcause, id, items, container, _) == Ho.Ho.fail(k, u, Sr.cause(u, side, m)) : N.GOut()}; Sr.target(st, k, u, ctx, nh, side, hcause, items, container, m, er))
-  sf = Equal.sym(N.GOut(), N.Ue.found(N.Ue.keyed(N.Ngap.ue_key(amf), (k2 => N.Owner.of(Tb.Table.get(S.Ue, k2, S.State.ues(st)), assoc, ran))), (S.Keep{}, N.Ngap.unknown_ue(assoc)), (+key => +ue => Ho.Ho.required_phase(st, key, ue, kind, hcause, id, items, container, S.Ue.phase(ue)))), Ho.Ho.required_phase(st, k, u, kind, hcause, id, items, container, S.Ue.phase(u)), PW.Walk.keyed_eq(N.Ngap.ue_key(amf), (k2 => N.Owner.of(Tb.Table.get(S.Ue, k2, S.State.ues(st)), assoc, ran)), k, u, (S.Keep{}, N.Ngap.unknown_ue(assoc)), (+key => +ue => Ho.Ho.required_phase(st, key, ue, kind, hcause, id, items, container, S.Ue.phase(ue))), eid, eo))
-  +e : {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == w : N.Step()} = PW.Rt.view(V.HandoverRequired.View, x => {x == w : N.Step()}, st, entropy, assoc, stream, len, bytes, 0, 12, crit, value, ies, c, i => V.HandoverRequired.view(i), r => Ho.Ho.required_of_view(st, assoc, ies, r), Done{V.HandoverRequired.View{amf, ran, kind, hcause, id, direct, items, container}}, ep, ei, {==}, eup, {==}, ev, (%sf : {N.Step.of(st, _) == w : N.Step()}; (%Equal.sym(N.GOut(), Ho.Ho.required_phase(st, k, u, kind, hcause, id, items, container, S.Ue.phase(u)), Ho.Ho.fail(k, u, Sr.cause(u, side, m)), e0) : {N.Step.of(st, _) == w : N.Step()}; {==})))
+  +e : {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == w : N.Step()} = Sr.step(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, k, u, kind, hcause, id, direct, items, container, Sr.cause(u, side, m), e0, eup, ep, ei, ev, eid, eo)
   ((Sr.cause(u, side, m), e), et => eu => en => Equal.trans(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), w, N.Step.of(st, Ho.Ho.fail(k, u, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()))), e, (%Equal.sym(Maybe<&2, U32>, m, Some{t}, et) : {N.Step.of(st, Ho.Ho.fail(k, u, Sr.cause(u, side, _))) == N.Step.of(st, Ho.Ho.fail(k, u, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()))) : N.Step()}; (%Equal.sym(Bool, S.Side.unanswered(side, t), False{}, eu) : {N.Step.of(st, Ho.Ho.fail(k, u, Sr.cause_of(Bool.or(_, U32.is_eq(t, S.Ue.assoc(u)))))) == N.Step.of(st, Ho.Ho.fail(k, u, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()))) : N.Step()}; (%Equal.sym(Bool, U32.is_eq(t, S.Ue.assoc(u)), False{}, en) : {N.Step.of(st, Ho.Ho.fail(k, u, Sr.cause_of(_))) == N.Step.of(st, Ho.Ho.fail(k, u, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()))) : N.Step()}; {==})))))
+
+# Handover Required while no association with the UPF is up
+# ---------------------------------------------------------
+
+def Nh.Fails(+k: U32, +u: S.Ue, +o: N.GOut()) -> Type:
+  Sigma<&2, &2, G.Cause, cause => {o == Ho.Ho.fail(k, u, cause) : N.GOut()}>
+
+def Nh.cfg(+st: S.State, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +t: U32, +hcause: G.Cause, +items: G.PDUSessionResourceListHORqd(), +container: B.Bytes(), +m: Maybe<&2, S.Cfg>, +eu: {Up.N4.up(st) == False{} : Bool}) -> Nh.Fails(k, u, Ho.Ho.required_cfg(st, k, u, ctx, nh, t, hcause, items, container, m)):
+  match m:
+    case None{}:
+      (Ho.Ho.radio(G.CauseRadioNetwork.unspecified()), {==})
+    case Some{+cfg}:
+      (Ho.Ho.radio(G.CauseRadioNetwork.unknown_PDU_session_ID()), (%Equal.sym(Bool, Up.N4.up(st), False{}, eu) : {Ho.Ho.prepare(k, u, ctx, nh, t, cfg, hcause, container, Ho.Ho.setup_items(cfg, items, Gsm.Gsm.usable_if(S.Sessions.of_ue(k, S.State.sessions(st)), _))) == Ho.Ho.fail(k, u, Ho.Ho.radio(G.CauseRadioNetwork.unknown_PDU_session_ID())) : N.GOut()}; {==}))
+
+def Nh.room(+st: S.State, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +t: U32, +hcause: G.Cause, +items: G.PDUSessionResourceListHORqd(), +container: B.Bytes(), +b: Bool, +eu: {Up.N4.up(st) == False{} : Bool}) -> Nh.Fails(k, u, Ho.Ho.required_room(st, k, u, ctx, nh, t, hcause, items, container, b)):
+  match b:
+    case True{}:
+      Nh.cfg(st, k, u, ctx, nh, t, hcause, items, container, S.State.config(st), eu)
+    case False{}:
+      (N.Ngap.incompatible(), {==})
+
+def Nh.other(+st: S.State, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +t: U32, +hcause: G.Cause, +items: G.PDUSessionResourceListHORqd(), +container: B.Bytes(), +b: Bool, +eu: {Up.N4.up(st) == False{} : Bool}) -> Nh.Fails(k, u, Ho.Ho.required_other(st, k, u, ctx, nh, t, hcause, items, container, b)):
+  match b:
+    case True{}:
+      (Ho.Ho.radio(G.CauseRadioNetwork.ho_target_not_allowed()), {==})
+    case False{}:
+      Nh.room(st, k, u, ctx, nh, t, hcause, items, container, N.Out.room(ctx), eu)
+
+def Nh.target(+st: S.State, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +side: Maybe<&2, S.Side>, +hcause: G.Cause, +items: G.PDUSessionResourceListHORqd(), +container: B.Bytes(), +m: Maybe<&2, U32>, +eu: {Up.N4.up(st) == False{} : Bool}) -> Nh.Fails(k, u, Ho.Ho.required_target(st, k, u, ctx, nh, side, hcause, items, container, m)):
+  match m:
+    case None{}:
+      (Ho.Ho.radio(G.CauseRadioNetwork.unknown_targetID()), {==})
+    case Some{+t}:
+      Nh.other(st, k, u, ctx, nh, t, hcause, items, container, Bool.or(S.Side.unanswered(side, t), U32.is_eq(t, S.Ue.assoc(u))), eu)
+
+def Nh.phase(+st: S.State, +k: U32, +u: S.Ue, +kind: G.HandoverType(), +hcause: G.Cause, +id: G.TargetID, +items: G.PDUSessionResourceListHORqd(), +container: B.Bytes(), +p: S.Phase, +eu: {Up.N4.up(st) == False{} : Bool}) -> Nh.Fails(k, u, Ho.Ho.required_phase(st, k, u, kind, hcause, id, items, container, p)):
+  match p:
+    case S.Registered{+ctx, +nh, +side}:
+      Nh.target(st, k, u, ctx, nh, side, hcause, items, container, Ho.Ho.target(st, Ho.Ho.intra_type(kind), Ho.Ho.node(id)), eu)
+    case S.Created{}:
+      (N.Ngap.incompatible(), {==})
+    case S.Identifying{guard}:
+      (N.Ngap.incompatible(), {==})
+    case S.Authenticating{guard, av, resynced, supi}:
+      (N.Ngap.incompatible(), {==})
+    case S.SecurityMode{guard, ctx, k_amf}:
+      (N.Ngap.incompatible(), {==})
+    case S.ContextSetup{guard, ctx, nh, response, complete}:
+      (N.Ngap.incompatible(), {==})
+    case S.Switching{ctx, nh, released}:
+      (N.Ngap.incompatible(), {==})
+    case S.Handover{ctx, nh, source, leg, owed}:
+      (N.Ngap.incompatible(), {==})
+    case S.Renewing{guard, ctx, nh, step}:
+      (N.Ngap.incompatible(), {==})
+    case S.Releasing{guard}:
+      (N.Ngap.incompatible(), {==})
+
+def Nh.down_at(+l: S.Link, +l0: S.Link, +el: {l == l0 : S.Link}) -> {Up.Link.up(l) == Up.Link.up(l0) : Bool}:
+  Equal.cong(S.Link, Bool, x => Up.Link.up(x), l, l0, el)
+
+def Nh.down(+l: S.Link, +request: B.Bytes(), +q: U32, +resent: U32, e: Either<&2, &2, {l == S.Clearing{} : S.Link}, Either<&2, &2, {l == S.Waiting{S.Setup{}, request, q, resent} : S.Link}, Either<&2, &2, {l == S.Paused{} : S.Link}, {l == S.Idle{} : S.Link}>>>) -> {Up.Link.up(l) == False{} : Bool}:
+  match e:
+    case Inl{+el}:
+      Nh.down_at(l, S.Clearing{}, el)
+    case Inr{Inl{+el}}:
+      Nh.down_at(l, S.Waiting{S.Setup{}, request, q, resent}, el)
+    case Inr{Inr{Inl{+el}}}:
+      Nh.down_at(l, S.Paused{}, el)
+    case Inr{Inr{Inr{+el}}}:
+      Nh.down_at(l, S.Idle{}, el)
+
+def Nh.step(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +amf: B.Bytes(), +ran: B.Bytes(), +k: U32, +u: S.Ue, +kind: G.HandoverType(), +hcause: G.Cause, +id: G.TargetID, +direct: Maybe<&2, G.DirectForwardingPathAvailability()>, +items: G.PDUSessionResourceListHORqd(), +container: B.Bytes(), h: Nh.Fails(k, u, Ho.Ho.required_phase(st, k, u, kind, hcause, id, items, container, S.Ue.phase(u))), +eup: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 12, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +ev: {V.HandoverRequired.view(ies) == Done{V.HandoverRequired.View{amf, ran, kind, hcause, id, direct, items, container}} : Result<&2, &2, B.Err, V.HandoverRequired.View>}, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +eo: {N.Owner.of(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran) == Some{u} : Maybe<&2, S.Ue>}) -> Sigma<&2, &2, G.Cause, cause => {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [Ho.Ho.preparation_failure(k, u, cause), N.Note{F.Warn{}, "NGAP: Handover Required refused"}]) : N.Step()}>:
+  match h:
+    case (+cause, +e):
+      (cause, Sr.step(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, k, u, kind, hcause, id, direct, items, container, cause, e, eup, ep, ei, ev, eid, eo))
+
+def L.smf.upf.none_handed_over(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, k, u, kind, hcause, id, direct, items, container, request, q, resent, el, eup, ep, ei, ev, eid, eo):
+  Nh.step(st, entropy, assoc, stream, len, bytes, crit, value, ies, c, amf, ran, k, u, kind, hcause, id, direct, items, container, Nh.phase(st, k, u, kind, hcause, id, items, container, S.Ue.phase(u), Nh.down(S.N4.link(S.State.n4(st)), request, q, resent, el)), eup, ep, ei, ev, eid, eo)

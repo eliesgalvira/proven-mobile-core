@@ -46,7 +46,8 @@ def hand(+name: String, msgs: List<&2, V.Vec>) -> B.Bytes():
 # The capture as far as the PDU session asked for on gNB 1 (association 1),
 # both gNBs set up; gNB 2 is association 2.
 def asked(+msgs: List<&2, V.Vec>) -> N.Step():
-  +st0 : S.State = after(after(after(S.State.initial(), F.Evt.config_make(A.config([T.Tlv.make(32, A.subscriber([0, 0, 0, 0, 0, 32]))]))), Pc.pfcp_event(hex(msgs, 1n))), F.NgapAssocUp{1})
+  +o0 : N.Step() = step(S.State.initial(), F.Evt.config_make(A.config([T.Tlv.make(32, A.subscriber([0, 0, 0, 0, 0, 32]))])))
+  +st0 : S.State = after(after(K.Kernel.state(o0), Pc.node_answer(hex(msgs, 1n), K.Kernel.frames(o0))), F.NgapAssocUp{1})
   +st1 : S.State = after(after(after(st0, F.NgapAssocUp{2}), on(1, hex(msgs, 8n))), on(2, hex(msgs, 10n)))
   +st2 : S.State = after(after(after(after(after(st1, on(1, hex(msgs, 12n))), on(1, hex(msgs, 16n))), on(1, hex(msgs, 20n))), on(1, hex(msgs, 25n))), on(1, hex(msgs, 26n)))
   step(st2, on(1, hex(msgs, 28n)))

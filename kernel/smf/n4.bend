@@ -190,6 +190,56 @@ def N4.accepted(c: Maybe<&2, U32>) -> Bool:
     case _:
       False{}
 
+# The answers awaited
+# -------------------
+# What smf.upf.unasked asks of a message of a type and number: that it answers a
+# request a session waits on, or the one the association does (TS 29.244 Table
+# 7.3-1). And what a step does about any other: a log line, or the Heartbeat
+# Response.
+
+def N4.awaits_as(+kind: U32, p: S.SPhase) -> Bool:
+  match p:
+    case S.Creating{guard, pti, accept, request}:
+      U32.is_eq(kind, 51)
+    case S.Modifying{guard, request}:
+      U32.is_eq(kind, 53)
+    case S.Repointing{guard, request}:
+      U32.is_eq(kind, 53)
+    case S.Deleting{guard, request}:
+      U32.is_eq(kind, 55)
+    case _:
+      False{}
+
+def N4.awaits_session(+kind: U32, +n: U32, ss: Tb.Table(S.Session)) -> Bool:
+  match ss:
+    case Nil{}:
+      False{}
+    case (k, +s) <> more:
+      Bool.or(Bool.and(N4.awaits_as(kind, S.Session.phase(s)), U32.is_eq(U32.and(16777215, S.Session.seq(s)), n)), N4.awaits_session(kind, n, more))
+
+def N4.awaits_node(+kind: U32, +n: U32, l: S.Link) -> Bool:
+  match l:
+    case S.Waiting{S.Setup{}, request, seq, resent}:
+      Bool.and(U32.is_eq(kind, 6), U32.is_eq(U32.and(16777215, seq), n))
+    case S.Waiting{S.Heartbeat{stamp}, request, seq, resent}:
+      Bool.and(U32.is_eq(kind, 2), U32.is_eq(U32.and(16777215, seq), n))
+    case _:
+      False{}
+
+def N4.awaits(+kind: U32, +n: U32, +st: S.State) -> Bool:
+  Bool.or(N4.awaits_node(kind, n, S.N4.link(S.State.n4(st))), N4.awaits_session(kind, n, S.State.sessions(st)))
+
+def N4.mute(acts: List<&2, N.Act>) -> Bool:
+  match acts:
+    case Nil{}:
+      True{}
+    case N.Note{level, text} <> Nil{}:
+      True{}
+    case N.Pfcp{None{}, flags <> +kind <> more} <> Nil{}:
+      U32.is_eq(kind, 2)
+    case _:
+      False{}
+
 # The association
 # ---------------
 # A request goes again unchanged, T1 apart, up to N1 times (TS 29.244 §6.4).
@@ -232,8 +282,8 @@ def N4.pause() -> N.GOut():
 def N4.start(+st: S.State) -> N.GOut():
   N4.asked(st, S.State.pfcp_seq(st), 1, S.State.config(st))
 
-# A Heartbeat Request on an association whose UPF has that stamp.
-def N4.beat(+st: S.State, stamp: S.Stamp) -> N.GOut():
+# A Heartbeat Request on an association whose UPF has that stamp, if it is known.
+def N4.beat(+st: S.State, stamp: Maybe<&2, U32>) -> N.GOut():
   +seq = S.State.pfcp_seq(st)
   N.Out.join((S.Aside{S.BumpSeq{1}}, []), N4.wait(S.Heartbeat{stamp}, N4.heartbeat(Pf.Type.heartbeat_request(), S.N4.recovery(S.State.n4(st)), seq), seq, 0))
 
@@ -258,17 +308,17 @@ def N4.turn() -> List<&2, N.Act>:
 # An association set up, or a session of the last one given up: the next one's
 # turn, or, with none left, the association is up and its first Heartbeat
 # Request goes (TS 23.527 §4.2).
-def N4.cleared(+st: S.State, +stamp: S.Stamp, m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> N.GOut():
+def N4.cleared(+st: S.State, m: Maybe<&2, Sigma<&2, &2, U32, _ => S.Session>>) -> N.GOut():
   match m:
     case None{}:
-      N.Out.also(N4.beat(st, stamp), [N.Note{F.Info{}, "PFCP: association with the UPF up"}])
+      N.Out.also(N4.beat(st, None{}), [N.Note{F.Info{}, "PFCP: association with the UPF up"}])
     case Some{found}:
-      (S.Aside{S.SetLink{S.Clearing{stamp}}}, N4.turn())
+      (S.Aside{S.SetLink{S.Clearing{}}}, N4.turn())
 
 def N4.assoc_answer(+st: S.State, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      N4.cleared(st, S.Unknown{}, S.Sessions.living(S.State.sessions(st)))
+      N4.cleared(st, S.Sessions.living(S.State.sessions(st)))
     case False{}:
       N4.pause()
 
@@ -285,7 +335,7 @@ def N4.assoc_seq(+st: S.State, msg: Pf.Msg, ok: Bool) -> N.GOut():
 def N4.assoc_for(+st: S.State, link: S.Link, +msg: Pf.Msg) -> N.GOut():
   match link:
     case S.Waiting{S.Setup{}, request, seq, resent}:
-      N4.assoc_seq(st, msg, U32.is_eq(seq, Pf.Msg.seq(msg)))
+      N4.assoc_seq(st, msg, S.Seq.answers(Pf.Msg.seq(msg), seq))
     case _:
       N.Out.warn("PFCP: Association Setup Response for no pending request")
 
@@ -295,38 +345,19 @@ def N4.assoc_response(+st: S.State, msg: Pf.Msg) -> N.GOut():
 # A restart of the UPF
 # --------------------
 # TS 23.007 §19A: a stamp larger than the one known is of a UPF that
-# restarted; with a smaller one, or none, the message is discarded. A Heartbeat
-# Request carries no sequence number of ours, so anyone who can write the UPF's
-# address could send one: its stamp is no proof. One larger than the stamp known
-# is answered and has a Heartbeat Request of ours ask the UPF itself; the first
-# one heard before any answer is kept, as §19A wants, and an answer with another
-# one prevails over it.
-
-# A stamp that is later says the UPF restarted; any other is the UPF's own.
-def Stamp.newer(newer: Bool) -> Cmp:
-  match newer:
-    case True{}:
-      GT{}
-    case False{}:
-      EQ{}
+# restarted; with a smaller one, or none, the message is discarded. Only the
+# answer to a Heartbeat Request of ours, by its sequence number, says what the
+# UPF's stamp is. A Heartbeat Request carries no number of ours, so anyone who
+# can write the UPF's address could send one: it is answered, and what it says
+# is neither kept nor acted on.
 
 # The answer to a Heartbeat Request of ours, stamp s, against what is known.
-def Stamp.against(known: S.Stamp, +s: U32) -> Cmp:
+def Stamp.against(known: Maybe<&2, U32>, +s: U32) -> Cmp:
   match known:
-    case S.Unknown{}:
+    case None{}:
       EQ{}
-    case S.Heard{v}:
-      Stamp.newer(U32.is_gt(s, v))
-    case S.Known{v}:
+    case Some{v}:
       U32.cmp(s, v)
-
-# A stamp heard where none is known.
-def Stamp.hear(known: S.Stamp, s: U32) -> S.Stamp:
-  match known:
-    case S.Unknown{}:
-      S.Heard{s}
-    case other:
-      other
 
 # The sessions of a UPF that restarted are gone, and so is the association.
 def N4.restarted(+st: S.State) -> N.GOut():
@@ -344,14 +375,14 @@ def N4.alive_as(+st: S.State, stamp: U32, c: Cmp) -> N.GOut():
     case LT{}:
       N4.discarded()
 
-def N4.alive_stamp(+st: S.State, known: S.Stamp, stamp: Maybe<&2, U32>) -> N.GOut():
+def N4.alive_stamp(+st: S.State, known: Maybe<&2, U32>, stamp: Maybe<&2, U32>) -> N.GOut():
   match stamp:
     case None{}:
       N4.discarded()
     case Some{+s}:
       N4.alive_as(st, s, Stamp.against(known, s))
 
-def N4.alive_seq(+st: S.State, known: S.Stamp, stamp: Maybe<&2, U32>, ok: Bool) -> N.GOut():
+def N4.alive_seq(+st: S.State, known: Maybe<&2, U32>, stamp: Maybe<&2, U32>, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
       N4.alive_stamp(st, known, stamp)
@@ -362,60 +393,37 @@ def N4.alive_seq(+st: S.State, known: S.Stamp, stamp: Maybe<&2, U32>, ok: Bool) 
 def N4.alive_for(+st: S.State, link: S.Link, +msg: Pf.Msg) -> N.GOut():
   match link:
     case S.Waiting{S.Heartbeat{known}, request, s, resent}:
-      N4.alive_seq(st, known, N4.stamp(msg), U32.is_eq(s, Pf.Msg.seq(msg)))
+      N4.alive_seq(st, known, N4.stamp(msg), S.Seq.answers(Pf.Msg.seq(msg), s))
     case _:
       (S.Keep{}, [])
 
 def N4.alive(+st: S.State, msg: Pf.Msg) -> N.GOut():
   N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)
 
-def N4.answer(+st: S.State, +seq: U32) -> N.GOut():
-  (S.Keep{}, [N.Pfcp{None{}, N4.heartbeat(Pf.Type.heartbeat_response(), S.N4.recovery(S.State.n4(st)), seq)}])
-
-# A Heartbeat Request on an association that is up, its stamp against the one known.
-def N4.asked_up(+st: S.State, +seq: U32, +known: U32, c: Cmp) -> N.GOut():
-  match c:
-    case EQ{}:
-      N4.answer(st, seq)
-    case GT{}:
-      N.Out.also(N.Out.join(N4.answer(st, seq), N4.beat(st, S.Known{known})), [N.Note{F.Warn{}, "PFCP: Heartbeat Request with a later Recovery Time Stamp; asking the UPF for its own"}])
-    case LT{}:
-      N4.discarded()
-
-# One while the answer to ours, or the turn of the next session, is waited for:
-# the stamp it gives is kept if it is the first, the link otherwise as it was.
-def N4.asked_old(+st: S.State, +seq: U32, l: S.Link, old: Bool) -> N.GOut():
-  match old:
-    case True{}:
-      N4.discarded()
-    case False{}:
-      N.Out.join(N4.answer(st, seq), (S.Aside{S.SetLink{l}}, []))
-
-def Stamp.old(known: S.Stamp, +s: U32) -> Bool:
-  match known:
-    case S.Known{v}:
-      U32.is_lt(s, v)
+# The UPF's stamp as a link knows it.
+def Link.stamp(l: S.Link) -> Maybe<&2, U32>:
+  match l:
+    case S.Waiting{S.Heartbeat{known}, request, seq, resent}:
+      known
+    case S.Up{stamp}:
+      Some{stamp}
     case _:
-      False{}
-
-def N4.asked_at(+st: S.State, +seq: U32, +s: U32, link: S.Link) -> N.GOut():
-  match link:
-    case S.Up{+known}:
-      N4.asked_up(st, seq, known, U32.cmp(s, known))
-    case S.Waiting{S.Heartbeat{+known}, request, q, resent}:
-      N4.asked_old(st, seq, S.Waiting{S.Heartbeat{Stamp.hear(known, s)}, request, q, resent}, Stamp.old(known, s))
-    case S.Clearing{+known}:
-      N4.asked_old(st, seq, S.Clearing{Stamp.hear(known, s)}, Stamp.old(known, s))
-    case _:
-      N4.answer(st, seq)
+      None{}
 
 # A Heartbeat Request from the UPF, answered at any time.
+def N4.asked_as(+st: S.State, +seq: U32, c: Cmp) -> N.GOut():
+  match c:
+    case LT{}:
+      N4.discarded()
+    case _:
+      (S.Keep{}, [N.Pfcp{None{}, N4.heartbeat(Pf.Type.heartbeat_response(), S.N4.recovery(S.State.n4(st)), seq)}])
+
 def N4.asked_by(+st: S.State, +seq: U32, stamp: Maybe<&2, U32>) -> N.GOut():
   match stamp:
     case None{}:
       N4.discarded()
     case Some{+s}:
-      N4.asked_at(st, seq, s, S.N4.link(S.State.n4(st)))
+      N4.asked_as(st, seq, Stamp.against(Link.stamp(S.N4.link(S.State.n4(st))), s))
 
 def N4.heartbeat_answer(+st: S.State, +msg: Pf.Msg) -> N.GOut():
   N4.asked_by(st, Pf.Msg.seq(msg), N4.stamp(msg))
@@ -433,7 +441,7 @@ def N4.none_there(c: Maybe<&2, U32>) -> Bool:
 
 def Link.set_up(l: S.Link) -> Bool:
   match l:
-    case S.Clearing{stamp}:
+    case S.Clearing{}:
       True{}
     case other:
       Link.up(other)
@@ -456,6 +464,6 @@ def N4.expired(+st: S.State, link: S.Link) -> N.GOut():
     case S.Paused{}:
       N4.start(st)
     case S.Up{stamp}:
-      N4.beat(st, S.Known{stamp})
+      N4.beat(st, Some{stamp})
     case _:
       (S.Keep{}, [])

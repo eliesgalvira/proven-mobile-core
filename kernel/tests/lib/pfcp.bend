@@ -62,6 +62,14 @@ def pfcp_kind(bytes: B.Bytes()) -> U32:
 def pfcp_seq(bytes: B.Bytes()) -> U32:
   seq_of(msg_of(Pf.Msg.read(bytes)))
 
+# The sequence number of the last message, seq when there is none.
+def last_seq(msgs: List<&2, B.Bytes()>, seq: U32) -> U32:
+  match msgs:
+    case Nil{}:
+      seq
+    case m <> more:
+      last_seq(more, pfcp_seq(m))
+
 def pfcp_ies(bytes: B.Bytes()) -> List<&2, T.Tlv>:
   ies_in(msg_of(Pf.Msg.read(bytes)))
 
@@ -110,6 +118,10 @@ def with_cause(+bytes: B.Bytes(), cause: U32) -> B.Bytes():
 
 def pfcp_event(+bytes: B.Bytes()) -> F.Evt:
   F.PfcpData{U32.from_nat(List.length(&2, U32, bytes)), bytes}
+
+# The captured answer to the node request a step sent last.
+def node_answer(+bytes: B.Bytes(), actions: List<&2, F.Action>) -> F.Evt:
+  pfcp_event(node_seq(bytes, last_seq(pfcp_sends(actions), 0)))
 
 def sphase_of(p: S.SPhase) -> String:
   match p:

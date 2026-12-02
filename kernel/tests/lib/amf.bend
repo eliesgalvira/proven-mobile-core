@@ -16,6 +16,7 @@ import ../../step.bend as K
 import ../../amf/ngap.bend as N
 import ./check.bend as C
 import ./vec.bend as V
+import ./pfcp.bend as Pc
 import ../vectors/capture-vectors.bend as Capture
 
 # Helpers for the AMF tests: the capture's network and subscriber as Config
@@ -292,7 +293,8 @@ def set_up(st: S.State, +msgs: List<&2, V.Vec>) -> S.State:
 def registered_with(cfg: List<&2, T.Tlv>, +msgs: List<&2, V.Vec>) -> S.State:
   +initial : B.Bytes() = hex_of(entry(14n, msgs), "hex")
   +view : Result<&2, &2, B.Err, W.InitialUEMessage.View> = W.InitialUEMessage.view(ies_of(Fr.Pdu.read(initial)))
-  +st0 : S.State = set_up(after(after(S.State.initial(), F.Evt.config_make(cfg)), F.Evt.pfcp_make(hex_of(entry(1n, msgs), "hex"))), msgs)
+  +o0 : N.Step() = K.Kernel.step(S.State.initial(), F.Evt.config_make(cfg), entropy())
+  +st0 : S.State = set_up(after(K.Kernel.state(o0), Pc.node_answer(hex_of(entry(1n, msgs), "hex"), K.Kernel.frames(o0))), msgs)
   +st2 : S.State = after(after(st0, data(1, initial)), data(1, uplink(ran_of(view), uli_of(view), hex_of(entry(19n, msgs), "plaintext_hex"))))
   after(after(after(st2, data(1, hex_of(entry(22n, msgs), "hex"))), data(1, hex_of(entry(27n, msgs), "hex"))), data(1, hex_of(entry(28n, msgs), "hex")))
 

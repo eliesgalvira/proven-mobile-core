@@ -851,6 +851,16 @@ def SPhase.repointing(p: SPhase) -> Bool:
     case _:
       False{}
 
+# The UPF has been asked something and has not answered.
+def SPhase.asked(p: SPhase) -> Bool:
+  match p:
+    case Setting{guard, pti}:
+      False{}
+    case Active{}:
+      False{}
+    case _:
+      True{}
+
 # Not being deleted: a session belongs to its UE until it is.
 def SPhase.live(p: SPhase) -> Bool:
   match p:
@@ -949,6 +959,15 @@ def Session.phase(s: Session) -> SPhase:
 def Session.known(s: Session) -> Bool:
   Nat.is_eq(List.length(&2, U32, Session.up_seid(s)), 8n)
 
+# The response numbered n answers the request that went with seq: a message has
+# the low 24 bits (TS 29.244 §7.2.2) of a count that goes on past them.
+def Seq.answers(+n: U32, +seq: U32) -> Bool:
+  U32.is_eq(U32.and(16777215, seq), n)
+
+# It answers the request the session waits on.
+def Session.answered_by(+s: Session, +n: U32) -> Bool:
+  Bool.and(SPhase.asked(Session.phase(s)), Seq.answers(n, Session.seq(s)))
+
 # The UE a session belongs to, which its actions are tagged with: none once it
 # is being deleted, as that UE may be gone (amf.sessions.owned).
 def Session.tag(+s: Session) -> Maybe<&2, U32>:
@@ -958,19 +977,12 @@ def Session.tag(+s: Session) -> Maybe<&2, U32>:
 def Session.owned(+s: Session, +ues: Tb.Table(Ue)) -> Bool:
   Bool.or(Bool.not(Tb.Table.present(U32, Session.tag(s))), Tb.Table.has(Ue, Session.ue(s), ues))
 
-# The UPF's Recovery Time Stamp, as far as the association knows it: none yet,
-# one a Heartbeat Request gave, which no sequence number ties to a request of
-# ours, or the one its answer to a Heartbeat Request of ours gave.
-type Stamp is Data:
-  Unknown{}
-  Heard{v: U32}
-  Known{v: U32}
-
 # The PFCP request the SMF waits on the answer to: an Association Setup
-# Request, or a Heartbeat Request while the association is up.
+# Request, or a Heartbeat Request while the association is up, with the UPF's
+# Recovery Time Stamp, once an answer to one has given it.
 type Req is Data:
   Setup{}
-  Heartbeat{stamp: Stamp}
+  Heartbeat{stamp: Maybe<&2, U32>}
 
 # The PFCP association with the UPF, which the SMF starts: waiting on the
 # answer to a request (its bytes, its sequence number and how often it was
@@ -980,7 +992,7 @@ type Link is Data:
   Idle{}
   Waiting{req: Req, request: B.Bytes(), seq: U32, resent: U32}
   Paused{}
-  Clearing{stamp: Stamp}
+  Clearing{}
   Up{stamp: U32}
 
 # N4: the PFCP recovery stamp chosen at Config, and the association.
@@ -1539,8 +1551,8 @@ def Field.of(f: Field, s: Session) -> U32:
     case Teid{}:
       Session.teid(s)
 
-# Some session holds v in the field; the session with a pending PFCP
-# sequence number, or with a UE and PDU session identity.
+# Some session holds v in the field; the session a PFCP sequence number
+# answers, or with a UE and PDU session identity.
 def Sessions.holds(+f: Field, +v: U32, sessions: Tb.Table(Session)) -> Bool:
   match sessions:
     case Nil{}:
@@ -1560,7 +1572,7 @@ def Sessions.by_seq(+seq: U32, sessions: Tb.Table(Session)) -> Maybe<&2, Sigma<&
     case Nil{}:
       None{}
     case (key, +s) <> more:
-      Sessions.pick(key, s, Sessions.by_seq(seq, more), U32.is_eq(Session.seq(s), seq))
+      Sessions.pick(key, s, Sessions.by_seq(seq, more), Session.answered_by(s, seq))
 
 # The first session that belongs to a UE.
 def Sessions.living(sessions: Tb.Table(Session)) -> Maybe<&2, Sigma<&2, &2, U32, _ => Session>>:
