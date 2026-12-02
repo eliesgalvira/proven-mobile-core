@@ -689,12 +689,14 @@ def Hp.fired_ends(+st: S.State, +k: U32, +t: U32, +m: Maybe<&2, S.Ue>, +em: {Tb.
 # context m held before the step chains to (PL.Lv.chains), or, where m held
 # none, the first pair the actions send key's KgNB for (PL.Lv.firsts); a
 # NAS context the messages msgs leave, sealed in turn from what b held
-# (N.Fresh.okay); or the release of psi owed, unless no handover is pending.
+# (N.Fresh.okay); the release of psi owed, or the NAS context b, keys and
+# downlink COUNT, unless no handover is pending.
 type Rw is Data:
   Idle{}
   From{m: Maybe<&2, S.Ue>, key: U32, acts: List<&2, N.Act>}
   Fresh{b: Maybe<&2, Sec.Nas.Ctx>, msgs: List<&2, B.Bytes()>}
   Owes{psi: U32}
+  Holds{b: Maybe<&2, Sec.Nas.Ctx>}
 
 def Hs.holds(+r: Rw, +p: S.Phase) -> Bool:
   match r:
@@ -706,6 +708,8 @@ def Hs.holds(+r: Rw, +p: S.Phase) -> Bool:
       N.Fresh.okay(b, S.Phase.nas(p), S.Phase.retired(p), msgs)
     case Owes{+psi}:
       Bool.or(S.Phase.owes(p, psi), S.Phase.idle(p))
+    case Holds{+b}:
+      Bool.or(S.Phase.idle(p), N.Fresh.holds(b, S.Phase.nas(p), []))
 
 def Hs.rows(+t: U32, +r: Rw, ues: Tb.Table(S.Ue)) -> Bool:
   match ues:
@@ -851,6 +855,8 @@ def Hs.owe_phase(+r: Rw, +p: S.Phase, +psi: U32, +h: {Hs.holds(r, p) == True{} :
     case Owes{+x}:
       h2 : {Bool.or(S.Phase.owes(p, x), S.Phase.idle(S.Phase.owe(p, psi))) == True{} : Bool} = (%Equal.sym(Bool, Tb.Table.present(U32, S.Phase.pending(S.Phase.owe(p, psi))), Tb.Table.present(U32, S.Phase.pending(p)), POw.Ow.phase_pend(p, psi)) : {Bool.or(S.Phase.owes(p, x), Bool.not(_)) == True{} : Bool}; h)
       P.Bool.or_mono_l(S.Phase.owes(p, x), S.Phase.owes(S.Phase.owe(p, psi), x), S.Phase.idle(S.Phase.owe(p, psi)), h2, e => POw.Ow.phase_keep(p, x, psi, e))
+    case Holds{+b}:
+      (%Equal.sym(Bool, Bool.or(S.Phase.idle(S.Phase.owe(p, psi)), N.Fresh.holds(b, S.Phase.nas(S.Phase.owe(p, psi)), [])), Bool.or(S.Phase.idle(p), N.Fresh.holds(b, S.Phase.nas(p), [])), PT.Owe.blind(+q => Bool.or(S.Phase.idle(q), N.Fresh.holds(b, S.Phase.nas(q), [])), psi, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)) : {_ == True{} : Bool}; h)
 
 def Hs.owe_ue(+r: Rw, +u: S.Ue, +psi: U32, +h: {Hs.holds(r, S.Ue.phase(u)) == True{} : Bool}) -> {Hs.holds(r, S.Ue.phase(S.Ue.with_phase(u, S.Phase.owe(S.Ue.phase(u), psi)))) == True{} : Bool}:
   match u:

@@ -516,7 +516,8 @@ def Lv.free(+st: S.State, tx: S.Tx) -> Bool:
 
 # A phase written under a key in the middle of an N2 handover keeps owing
 # every release its context owed before the step
-# (smf.handover.release_obligation).
+# (smf.handover.release_obligation), and holds the NAS context the key held
+# before it, keys and downlink COUNT (amf.handover.quiet).
 def Lv.owed_p(p: S.Phase) -> List<&2, U32>:
   match p:
     case S.Handover{ctx, nh, source, leg, owed}:
@@ -541,7 +542,7 @@ def Lv.owes_all(+p: S.Phase, xs: List<&2, U32>) -> Bool:
       Bool.and(S.Phase.owes(p, x), Lv.owes_all(p, more))
 
 def Lv.ob(+st: S.State, +key: U32, +p: S.Phase) -> Bool:
-  Bool.or(S.Phase.idle(p), Lv.owes_all(p, Lv.owed_m(Tb.Table.get(S.Ue, key, S.State.ues(st)))))
+  Bool.or(S.Phase.idle(p), Bool.and(Lv.owes_all(p, Lv.owed_m(Tb.Table.get(S.Ue, key, S.State.ues(st)))), N.Fresh.holds(PF.Fs.ctx(st, key), S.Phase.nas(p), [])))
 
 def Lv.fitsx(+st: S.State, +key: U32, +p: S.Phase, +m: Maybe<&2, S.Ue>) -> Bool:
   Bool.and(S.Ue.fits(p, m), Lv.ob(st, key, p))
@@ -550,7 +551,7 @@ def Lv.singlex(+st: S.State, +key: U32, +ue: S.Ue) -> Bool:
   Bool.and(S.Ue.single(ue), Lv.ob(st, key, S.Ue.phase(ue)))
 
 def Lv.ob_idle(+st: S.State, +key: U32, +p: S.Phase, +e: {S.Phase.idle(p) == True{} : Bool}) -> {Lv.ob(st, key, p) == True{} : Bool}:
-  P.Bool.or_l(S.Phase.idle(p), Lv.owes_all(p, Lv.owed_m(Tb.Table.get(S.Ue, key, S.State.ues(st)))), e)
+  P.Bool.or_l(S.Phase.idle(p), Bool.and(Lv.owes_all(p, Lv.owed_m(Tb.Table.get(S.Ue, key, S.State.ues(st)))), N.Fresh.holds(PF.Fs.ctx(st, key), S.Phase.nas(p), [])), e)
 
 # A Handover phase owing one more owes everything it owed; owes all it owes.
 def Lv.owes_cons(+c: Sec.Nas.Ctx, +n: S.Nh, +so: U32, +l: S.Leg, +x: U32, +o: List<&2, U32>, xs: List<&2, U32>, +h: {Lv.owes_all(S.Handover{c, n, so, l, o}, xs) == True{} : Bool}) -> {Lv.owes_all(S.Handover{c, n, so, l, x <> o}, xs) == True{} : Bool}:
@@ -4929,7 +4930,7 @@ def Lw.ho_fits(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh,
 
 def Lw.ho_leafok(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +leg: S.Leg, +owed: List<&2, U32>, +acts: List<&2, N.Act>, +ha: {Lv.acts(st, acts) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ne: {U32.is_eq(S.Leg.target(leg), S.Ue.assoc(ue)) == False{} : Bool}, +hs: {Lv.stops(S.Rephase{key, S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}}, acts) == True{} : Bool}, +ec: {Lv.chain(st, key, Some{nh}) == True{} : Bool}, +ev: {PF.Fs.view(PF.Fs.ctx(st, key)) == PF.Fs.view(Some{ctx}) : Maybe<&2, PF.Fs.KD()>}, +hm: {PF.Fs.amute(acts) == True{} : Bool}, +hob: {Lv.owes_all(S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, Lv.owed_m(Tb.Table.get(S.Ue, key, S.State.ues(st)))) == True{} : Bool}) -> {Lv.ok(st, (S.Rephase{key, S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}}, acts)) == True{} : Bool}:
   +tx : S.Tx = S.Rephase{key, S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}}
-  Lv.does_intro(st, tx, acts, Lv.homed(st, tx, S.State.ues(st)), hs, {==}, ha, {==}, P.Bool.and_intro(Lv.chain(st, key, Some{nh}), Bool.and(True{}, Lv.fitsx(st, key, S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, Tb.Table.get(S.Ue, key, S.State.ues(st)))), ec, P.Bool.and_intro(True{}, Lv.fitsx(st, key, S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, Tb.Table.get(S.Ue, key, S.State.ues(st))), {==}, P.Bool.and_intro(S.Ue.fits(S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, Tb.Table.get(S.Ue, key, S.State.ues(st))), Lv.ob(st, key, S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}), P.Bool.and_true_r(True{}, S.Ue.fits(S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, Tb.Table.get(S.Ue, key, S.State.ues(st))), Lw.ho_fits(st, key, ue, ctx, nh, leg, owed, eg, ne)), hob))), PF.Fs.ok_of(st, tx, acts, PF.Fs.kept_rephase(st, key, S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, ctx, acts, {==}, ev, hm)))
+  Lv.does_intro(st, tx, acts, Lv.homed(st, tx, S.State.ues(st)), hs, {==}, ha, {==}, P.Bool.and_intro(Lv.chain(st, key, Some{nh}), Bool.and(True{}, Lv.fitsx(st, key, S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, Tb.Table.get(S.Ue, key, S.State.ues(st)))), ec, P.Bool.and_intro(True{}, Lv.fitsx(st, key, S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, Tb.Table.get(S.Ue, key, S.State.ues(st))), {==}, P.Bool.and_intro(S.Ue.fits(S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, Tb.Table.get(S.Ue, key, S.State.ues(st))), Lv.ob(st, key, S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}), P.Bool.and_true_r(True{}, S.Ue.fits(S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, Tb.Table.get(S.Ue, key, S.State.ues(st))), Lw.ho_fits(st, key, ue, ctx, nh, leg, owed, eg, ne)), P.Bool.and_intro(Lv.owes_all(S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, Lv.owed_m(Tb.Table.get(S.Ue, key, S.State.ues(st)))), N.Fresh.holds(PF.Fs.ctx(st, key), Some{ctx}, []), hob, PF.Fs.kept_any(st, key, S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, ctx, {==}, ev))))), PF.Fs.ok_of(st, tx, acts, PF.Fs.kept_rephase(st, key, S.Handover{ctx, nh, S.Ue.assoc(ue), leg, owed}, ctx, acts, {==}, ev, hm)))
 
 # The target of a pending handover is not the context's owner.
 def Lw.ho_aimed_ne(+ue: S.Ue, +assoc: U32, +e: {Ho.Ho.aimed(ue, assoc) == True{} : Bool}) -> {U32.is_eq(assoc, S.Ue.assoc(ue)) == False{} : Bool}:

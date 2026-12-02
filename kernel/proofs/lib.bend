@@ -409,6 +409,76 @@ def Cmp.eq_false_of_lt(c: Cmp, e: {Cmp.is_lt(c) == True{} : Bool}) -> {Cmp.is_eq
 def U32.eq_false_of_lt(a: U32, b: U32, e: {U32.is_lt(a, b) == True{} : Bool}) -> {U32.is_eq(a, b) == False{} : Bool}:
   Cmp.eq_false_of_lt(U32.cmp(a, b), e)
 
+def Cmp.of_lt(r: Cmp, h: {Cmp.is_lt(r) == True{} : Bool}) -> {r == LT{} : Cmp}:
+  match r:
+    case LT{}:
+      {==}
+    case EQ{}:
+      Empty.absurd({EQ{} == LT{} : Cmp}, Refute.bool(h))
+    case GT{}:
+      Empty.absurd({GT{} == LT{} : Cmp}, Refute.bool(h))
+
+# Below is transitive: the higher bits decide (r1, r2), the lowest only
+# between equal higher bits.
+def Word.lt_fin(+p: Nat, +xt: Word(p), +yt: Word(p), +zt: Word(p), r1: Cmp, r2: Cmp, yb: Bool, xb: Bool, zb: Bool, e1: {Word.cmp(p, xt, yt) == r1 : Cmp}, e2: {Word.cmp(p, yt, zt) == r2 : Cmp}, h1: {Cmp.is_lt(Word.cmp.fin(xb, yb, r1)) == True{} : Bool}, h2: {Cmp.is_lt(Word.cmp.fin(yb, zb, r2)) == True{} : Bool}, ih: {Cmp.is_lt(Word.cmp(p, xt, yt)) == True{} : Bool} -> {Cmp.is_lt(Word.cmp(p, yt, zt)) == True{} : Bool} -> {Cmp.is_lt(Word.cmp(p, xt, zt)) == True{} : Bool}) -> {Cmp.is_lt(Word.cmp.fin(xb, zb, Word.cmp(p, xt, zt))) == True{} : Bool}:
+  match r1:
+    case LT{}:
+      match r2:
+        case LT{}:
+          l1 : {Cmp.is_lt(Word.cmp(p, xt, yt)) == True{} : Bool} = (%Equal.sym(Cmp, Word.cmp(p, xt, yt), LT{}, e1) : {Cmp.is_lt(_) == True{} : Bool}; {==})
+          l2 : {Cmp.is_lt(Word.cmp(p, yt, zt)) == True{} : Bool} = (%Equal.sym(Cmp, Word.cmp(p, yt, zt), LT{}, e2) : {Cmp.is_lt(_) == True{} : Bool}; {==})
+          (%Equal.sym(Cmp, Word.cmp(p, xt, zt), LT{}, Cmp.of_lt(Word.cmp(p, xt, zt), ih(l1, l2))) : {Cmp.is_lt(Word.cmp.fin(xb, zb, _)) == True{} : Bool}; {==})
+        case EQ{}:
+          (%Word.cmp_eq(p, yt, zt, e2) : {Cmp.is_lt(Word.cmp.fin(xb, zb, Word.cmp(p, xt, _))) == True{} : Bool}; (%Equal.sym(Cmp, Word.cmp(p, xt, yt), LT{}, e1) : {Cmp.is_lt(Word.cmp.fin(xb, zb, _)) == True{} : Bool}; {==}))
+        case GT{}:
+          Empty.absurd({Cmp.is_lt(Word.cmp.fin(xb, zb, Word.cmp(p, xt, zt))) == True{} : Bool}, Refute.bool(h2))
+    case EQ{}:
+      match r2:
+        case LT{}:
+          (%Equal.sym(Word(p), xt, yt, Word.cmp_eq(p, xt, yt, e1)) : {Cmp.is_lt(Word.cmp.fin(xb, zb, Word.cmp(p, _, zt))) == True{} : Bool}; (%Equal.sym(Cmp, Word.cmp(p, yt, zt), LT{}, e2) : {Cmp.is_lt(Word.cmp.fin(xb, zb, _)) == True{} : Bool}; {==}))
+        case EQ{}:
+          match yb:
+            case True{}:
+              match zb:
+                case True{}:
+                  Empty.absurd({Cmp.is_lt(Word.cmp.fin(xb, True{}, Word.cmp(p, xt, zt))) == True{} : Bool}, Refute.bool(h2))
+                case False{}:
+                  Empty.absurd({Cmp.is_lt(Word.cmp.fin(xb, False{}, Word.cmp(p, xt, zt))) == True{} : Bool}, Refute.bool(h2))
+            case False{}:
+              match xb:
+                case True{}:
+                  Empty.absurd({Cmp.is_lt(Word.cmp.fin(True{}, zb, Word.cmp(p, xt, zt))) == True{} : Bool}, Refute.bool(h1))
+                case False{}:
+                  Empty.absurd({Cmp.is_lt(Word.cmp.fin(False{}, zb, Word.cmp(p, xt, zt))) == True{} : Bool}, Refute.bool(h1))
+        case GT{}:
+          Empty.absurd({Cmp.is_lt(Word.cmp.fin(xb, zb, Word.cmp(p, xt, zt))) == True{} : Bool}, Refute.bool(h2))
+    case GT{}:
+      Empty.absurd({Cmp.is_lt(Word.cmp.fin(xb, zb, Word.cmp(p, xt, zt))) == True{} : Bool}, Refute.bool(h1))
+
+def Word.lt_trans(+n: Nat, x: Word(n), y: Word(n), z: Word(n), h1: {Cmp.is_lt(Word.cmp(n, x, y)) == True{} : Bool}, h2: {Cmp.is_lt(Word.cmp(n, y, z)) == True{} : Bool}) -> {Cmp.is_lt(Word.cmp(n, x, z)) == True{} : Bool}:
+  match n:
+    case 0n:
+      Empty.absurd({Cmp.is_lt(Word.cmp(0n, x, z)) == True{} : Bool}, Refute.bool(h1))
+    case 1n+p:
+      match x y z:
+        case WCon{xb, +xt} WCon{yb, +yt} WCon{zb, +zt}:
+          Word.lt_fin(p, xt, yt, zt, Word.cmp(p, xt, yt), Word.cmp(p, yt, zt), yb, xb, zb, {==}, {==}, h1, h2, a => b => Word.lt_trans(p, xt, yt, zt, a, b))
+
+def U32.lt_trans(a: U32, b: U32, c: U32, h1: {U32.is_lt(a, b) == True{} : Bool}, h2: {U32.is_lt(b, c) == True{} : Bool}) -> {U32.is_lt(a, c) == True{} : Bool}:
+  match a b c:
+    case U32{x} U32{y} U32{z}:
+      Word.lt_trans(32n, x, y, z, h1, h2)
+
+def U32.lt_self_if(+a: U32, +b: Bool, +eb: {U32.is_lt(a, a) == b : Bool}) -> {b == False{} : Bool}:
+  match b:
+    case True{}:
+      Empty.absurd({True{} == False{} : Bool}, Refute.bool(Equal.trans(Bool, False{}, U32.is_eq(a, a), True{}, Equal.sym(Bool, U32.is_eq(a, a), False{}, U32.eq_false_of_lt(a, a, eb)), U32.is_eq_refl(a))))
+    case False{}:
+      {==}
+
+def U32.lt_self(+a: U32) -> {U32.is_lt(a, a) == False{} : Bool}:
+  U32.lt_self_if(a, U32.is_lt(a, a), {==})
+
 # Maybe
 # -----
 

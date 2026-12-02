@@ -2700,6 +2700,21 @@ law smf.handover.release_obligation:
   & {Ho.Ho.lost(k, u, St.Asked{assoc}) == [Ho.Ho.preparation_failure(k, u, Ho.Ho.radio(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system()))] : List<&2, Ng.Act>}
   & {Ho.Ho.lost(k, u, St.Acked{assoc, ran, stream, ts}) == [] : List<&2, Ng.Act>}
 
+# TS 23.502 §4.9.1.3.1 lets the AMF hold back procedures unrelated to an N2
+# handover while it runs, and a UE in N2 handover keeps its NAS security
+# context, though no NAS message goes to it (St.Phase.secured): the releases
+# it is owed wait in the phase (smf.handover.release_obligation). Where keys
+# name one row each (amf.indexes.unique), a step that leaves a handover
+# pending under k sends k no security protected NAS message.
+law amf.handover.quiet:
+  for +st: St.State
+  for +ev: F.Evt
+  for +entropy: B.Bytes()
+  for +k: U32
+  for +eu: {St.Ues.unique(St.State.ues(st)) == True{} : Bool}
+  for +ep: {Tb.Table.present(U32, St.Ue.pending(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy)))))) == True{} : Bool}
+  {Ng.Acts.nas(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy))) == [] : List<&2, B.Bytes()>}
+
 # TS 38.413 §8.3.3: the side an N2 handover released, the source after
 # Handover Notify or the target after a cancel or the guard firing, answers
 # its UE Context Release Command with UE Context Release Complete. That

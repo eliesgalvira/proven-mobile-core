@@ -387,15 +387,6 @@ def L.nas_sec.count_monotonic(ctx, msg, u, last, e, s):
 # nas_sec.count_24_bits
 # ---------------------
 
-def Nas.cmp_lt(r: Cmp, h: {Cmp.is_lt(r) == True{} : Bool}) -> {r == LT{} : Cmp}:
-  match r:
-    case LT{}:
-      {==}
-    case EQ{}:
-      Empty.absurd({EQ{} == LT{} : Cmp}, P.Refute.bool(h))
-    case GT{}:
-      Empty.absurd({GT{} == LT{} : Cmp}, P.Refute.bool(h))
-
 # A word whose low bit is set is below another only if its higher bits are.
 def Nas.fin_set_lt(+yb: Bool, r: Cmp, h: {Cmp.is_lt(Word.cmp.fin(True{}, yb, r)) == True{} : Bool}) -> {Cmp.is_lt(r) == True{} : Bool}:
   match yb r:
@@ -419,7 +410,7 @@ def Nas.lt_inc_word(+n: Nat, w: Word(n), y: Word(n), h: {Cmp.is_lt(Word.cmp(n, w
           (%Equal.sym(Cmp, Word.cmp(p, wt, wt), EQ{}, P.Word.cmp_refl(p, wt)) : {Cmp.is_lt(Word.cmp.fin(False{}, True{}, _)) == True{} : Bool}; {==})
         case WCon{True{}, +wt} WCon{+yb, +yt}:
           +ih = Nas.lt_inc_word(p, wt, yt, Nas.fin_set_lt(yb, Word.cmp(p, wt, yt), h))
-          (%Equal.sym(Cmp, Word.cmp(p, wt, Word.inc(p, wt)), LT{}, Nas.cmp_lt(Word.cmp(p, wt, Word.inc(p, wt)), ih)) : {Cmp.is_lt(Word.cmp.fin(True{}, False{}, _)) == True{} : Bool}; {==})
+          (%Equal.sym(Cmp, Word.cmp(p, wt, Word.inc(p, wt)), LT{}, P.Cmp.of_lt(Word.cmp(p, wt, Word.inc(p, wt)), ih)) : {Cmp.is_lt(Word.cmp.fin(True{}, False{}, _)) == True{} : Bool}; {==})
 
 def Nas.lt_inc(+x: U32, +y: U32, +h: {U32.is_lt(x, y) == True{} : Bool}) -> {U32.is_lt(x, U32.inc(x)) == True{} : Bool}:
   match x y:
