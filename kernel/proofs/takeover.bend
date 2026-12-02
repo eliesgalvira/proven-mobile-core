@@ -1462,14 +1462,17 @@ def W.sm_complete(+st: S.State, +key: U32, +ue: S.Ue, +k_amf: B.Bytes(), +ctx: S
     case None{} None{}:
       W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
 
-def W.setup_done(+st: S.State, +key: U32, +ue: S.Ue, +guard: S.Guard, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +response: Bool, +complete: Bool, +both: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.setup_done(st, key, ue, guard, ctx, nh, response, complete, both)):
+def W.registered(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +text: String, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.registered(key, ue, ctx, nh, owed, text)):
+  Tk.ok_sp(k, u, S.State.ues(st), Gmm.Gmm.registered(key, ue, ctx, nh, owed, text), eu, Tk.sp_rephase(k, u, key, N.Out.left(S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(key, ue, owed, ctx)), nh, None{}}, N.Out.room(Gsm.Gsm.Told.ctx(Ho.Ho.paid(key, ue, owed, ctx)))), None{}, h1))
+
+def W.setup_done(+st: S.State, +key: U32, +ue: S.Ue, +guard: S.Guard, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +response: Bool, +complete: Bool, +both: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.setup_done(key, ue, guard, ctx, nh, response, complete, both)):
   match both:
     case True{}:
-      Tk.ok_sp(k, u, S.State.ues(st), (S.Rephase{key, S.Registered{ctx, nh, None{}}, None{}}, [N.TimerCancel{key}, N.Note{F.Info{}, "5GMM: UE registered"}]), eu, Tk.sp_rephase(k, u, key, S.Registered{ctx, nh, None{}}, None{}, h1))
+      W.registered(st, key, ue, ctx, nh, [], "5GMM: UE registered", k, u, eu, h1)
     case False{}:
       Tk.ok_sp(k, u, S.State.ues(st), (S.Rephase{key, S.ContextSetup{guard, ctx, nh, response, complete}, None{}}, []), eu, Tk.sp_rephase(k, u, key, S.ContextSetup{guard, ctx, nh, response, complete}, None{}, h1))
 
-def W.setup_step(+st: S.State, +key: U32, +ue: S.Ue, +guard: S.Guard, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +response: Bool, +complete: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.setup_step(st, key, ue, guard, ctx, nh, response, complete)):
+def W.setup_step(+st: S.State, +key: U32, +ue: S.Ue, +guard: S.Guard, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +response: Bool, +complete: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.setup_step(key, ue, guard, ctx, nh, response, complete)):
   W.setup_done(st, key, ue, guard, ctx, nh, response, complete, Bool.and(response, complete), k, u, eu, h1)
 
 def W.dereg_answer(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +switch_off: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.dereg_answer(key, ue, ctx, switch_off)):
@@ -1564,9 +1567,6 @@ def W.renew_failed(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S
       W.failure(st, key, ue, av, resynced, s, cause, auts, entropy, Gmm.Renewal{ctx, nh}, k, u, eu, h2)
     case None{}:
       W.abandon(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
-
-def W.rekeyed(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.rekeyed(key, ue, ctx, nh, owed)):
-  Tk.ok_sp(k, u, S.State.ues(st), Gmm.Gmm.rekeyed(key, ue, ctx, nh, owed), eu, Tk.sp_rephase(k, u, key, N.Out.left(S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(key, ue, owed, ctx)), nh, None{}}, N.Out.room(Gsm.Gsm.Told.ctx(Ho.Ho.paid(key, ue, owed, ctx)))), None{}, h1))
 
 def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Sec.Nas.Count, +ctx: Sec.Nas.Ctx, +mt: Mm.Mm.Type, +fields: List<&2, I.Field>, +opts: List<&2, I.Ie>, +p: S.Phase, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.sphase(st, key, ue, entropy, count, ctx, mt, fields, opts, p)):
   match mt:
@@ -1840,7 +1840,7 @@ def W.retired_opened(+st: S.State, +key: U32, +ue: S.Ue, +r: Result<&2, &2, B.Er
 def W.rekey_kind(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +mt: Mm.Mm.Type, +fields: List<&2, I.Field>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h1: {U32.is_eq(k, key) == False{} : Bool}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.rekey_kind(st, key, ue, ctx, nh, owed, mt, fields)):
   match mt:
     case Mm.SecurityModeComplete{}:
-      W.rekeyed(st, key, ue, ctx, nh, owed, k, u, eu, h1)
+      W.registered(st, key, ue, ctx, nh, owed, "5GMM: NAS keys renewed", k, u, eu, h1)
     case Mm.SecurityModeReject{}:
       W.abandon(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
     case Mm.DeregistrationRequestUe{}:

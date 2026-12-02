@@ -1056,7 +1056,7 @@ def Ro.unique_nas(+st: S.State, +tx: S.Tx, +acts: List<&2, N.Act>, +eu: {S.Ues.u
 def Ro.out(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +o: N.GOut(), +h: {PL.Lv.ok(st, o) == True{} : Bool}) -> Ro.End(PF.Fs.at(st, k), Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, o)))), N.Acts.nas(k, K.Kernel.actions(N.Step.of(st, o))), PF.Fs.renews(N.Out.tx(o))):
   match o:
     case (+tx, +acts):
-      Ro.out_end(st, k, eu, tx, acts, Ro.unique_nas(st, tx, acts, eu, PL.Lv.does_fs(st, tx, acts, PL.Lv.homed(st, tx, S.State.ues(st)), h)))
+      Ro.out_end(st, k, eu, tx, acts, Ro.unique_nas(st, tx, acts, eu, PL.Lv.does_fs(st, tx, acts, PL.Lv.homed(st, tx, S.State.ues(st)), PL.Lv.ok_h(st, (tx, acts), h))))
 
 def Ro.out_at(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +o: N.GOut(), +h: {PL.Lv.ok(st, o) == True{} : Bool}) -> Ro.At(st, k, N.Step.of(st, o)):
   Ro.end_fin(PF.Fs.at(st, k), Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, o)))), N.Acts.nas(k, K.Kernel.actions(N.Step.of(st, o))), PF.Fs.renews(N.Out.tx(o)), Ro.out(st, k, eu, o, h))
@@ -1064,7 +1064,7 @@ def Ro.out_at(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True
 # A session the UPF settles: its guard's stop in front.
 def Ro.settled(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +k1: U32, +tx: S.Tx, +more: List<&2, N.Act>, +h: {PL.Lv.ok(st, (tx, more)) == True{} : Bool}) -> Ro.At(st, k, N.Step.of(st, (tx, N.TimerCancel{k1} <> more))):
   +acts : List<&2, N.Act> = N.TimerCancel{k1} <> more
-  +hn = PF.Fs.cons(st, tx, N.TimerCancel{k1}, more, Ro.unique_nas(st, tx, more, eu, PL.Lv.does_fs(st, tx, more, PL.Lv.homed(st, tx, S.State.ues(st)), h)), {==})
+  +hn = PF.Fs.cons(st, tx, N.TimerCancel{k1}, more, Ro.unique_nas(st, tx, more, eu, PL.Lv.does_fs(st, tx, more, PL.Lv.homed(st, tx, S.State.ues(st)), PL.Lv.ok_h(st, (tx, more), h))), {==})
   Ro.end_fin(PF.Fs.at(st, k), Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, (tx, acts))))), N.Acts.nas(k, K.Kernel.actions(N.Step.of(st, (tx, acts)))), PF.Fs.renews(tx), Ro.out_end(st, k, eu, tx, acts, hn))
 
 # Nothing written under k, nothing sent to k.
@@ -1104,7 +1104,7 @@ def Ro.drop(+s: S.State, +assoc: U32, +k: U32, +eu: {S.Ues.unique(S.State.ues(s)
 def Ro.reset(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +assoc: U32) -> Ro.At(st, k, R.Route.reset(st, assoc)):
   +o = Ho.Ho.down(st, assoc)
   +s1 = N.Step.of(st, o)
-  +hq = P.Bool.and_true_r(PL.Lv.okf(st, o), PL.Lv.quiet(N.Out.tx(o)), PL.Lw.ho_down_q(st, assoc))
+  +hq = P.Bool.and_true_r(PL.Lv.okl(st, o), PL.Lv.quiet(N.Out.tx(o)), PL.Lw.ho_down_q(st, assoc))
   +eu1 : {S.Ues.unique(S.State.ues(N.Step.state(s1))) == True{} : Bool} = (%Equal.sym(Tb.Table(S.Ue), S.State.ues(N.Step.state(s1)), PT.Tk.ues(N.Out.tx(o), S.State.ues(st)), PT.Tk.render(st, o)) : {S.Ues.unique(_) == True{} : Bool}; Ro.unique(N.Out.tx(o), S.State.ues(st), eu))
   Ro.drop(N.Step.state(s1), assoc, k, eu1, PF.Fs.at(st, k), N.Step.acts(s1), Ro.end_loose(PF.Fs.at(st, k), Tb.Table.get(S.Ue, k, S.State.ues(N.Step.state(s1))), N.Acts.nas(k, N.Step.acts(s1)), PF.Fs.renews(N.Out.tx(o)), PL.Lv.quiet_renews(N.Out.tx(o), hq), Ro.out(st, k, eu, o, PL.Lw.ho_down(st, assoc))))
 

@@ -694,6 +694,20 @@ law nas_sec.spent_guarded:
   for +ew: {St.Ue.spent(Tb.Table.get(St.Ue, k, St.State.ues(st))) == True{} : Bool}
   {Ng.Acts.stops(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy))) == False{} : Bool}
 
+# And a step that leaves a UE registered with no room left, where its context had
+# some or the UE was not registered, leaves the UE's guard running, for 6 s: so in
+# every state a step reaches, such a UE is released, whichever way it came to be
+# so (nas_sec.spent_released).
+law nas_sec.spent_started:
+  for +st: St.State
+  for +ev: F.Evt
+  for +entropy: B.Bytes()
+  for +k: U32
+  for +eu: {St.Ues.unique(St.State.ues(st)) == True{} : Bool}
+  for +es: {Tb.Table.get(St.Session, k, St.State.sessions(st)) == None{} : Maybe<&2, St.Session>}
+  for +ew: {St.Ue.spent(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))))) == True{} : Bool}
+  {Bool.or(St.Ue.spent(Tb.Table.get(St.Ue, k, St.State.ues(st))), Ng.Acts.runs(k, 6000, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy)))) == True{} : Bool}
+
 # NAS 5GMM codec (ticket 10)
 # --------------------------
 

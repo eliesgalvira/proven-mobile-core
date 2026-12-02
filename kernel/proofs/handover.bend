@@ -677,15 +677,19 @@ def Hp.fired_ends(+st: S.State, +k: U32, +t: U32, +m: Maybe<&2, S.Ue>, +em: {Tb.
 
 # What every row under a key holds: no handover pending; or a pair the
 # context m held before the step chains to (PL.Lv.chains), or, where m held
-# none, the first pair the actions send key's KgNB for (PL.Lv.firsts).
+# none, the first pair the actions send key's KgNB for (PL.Lv.firsts); or room
+# in its NAS context, where m had some, or key's guard running (PL.Lv.woken).
 type Rw is Data:
   Idle{}
+  Woken{m: Maybe<&2, S.Ue>, key: U32, acts: List<&2, N.Act>}
   From{m: Maybe<&2, S.Ue>, key: U32, acts: List<&2, N.Act>}
 
 def Hs.holds(+r: Rw, +p: S.Phase) -> Bool:
   match r:
     case Idle{}:
       S.Phase.idle(p)
+    case Woken{+m, +key, +acts}:
+      Bool.or(Bool.not(S.Phase.spent(p)), Bool.or(S.Ue.spent(m), N.Acts.runs(key, N.Ue.guard_ms(), acts)))
     case From{+m, +key, +acts}:
       Bool.or(PL.Lv.chains(S.Phase.nh(p), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(p), S.Ue.mode_k_amf(m), key, acts)))
 
@@ -819,11 +823,14 @@ def Hs.keeps_rephase(+t: U32, +key: U32, +p: S.Phase, +sent: Maybe<&2, S.Sent>, 
     case False{}:
       Hs.rephase_other(t, Idle{}, key, p, sent, ues, P.Bool.not_true(U32.is_eq(key, t), h), e)
 
-# A release owed changes no phase's pending handover or pair.
+# A release owed changes no phase's pending handover, pair or NAS context.
 def Hs.owe_phase(+r: Rw, +p: S.Phase, +psi: U32, +h: {Hs.holds(r, p) == True{} : Bool}) -> {Hs.holds(r, S.Phase.owe(p, psi)) == True{} : Bool}:
   match r:
     case Idle{}:
       (%Equal.sym(Bool, S.Phase.idle(S.Phase.owe(p, psi)), S.Phase.idle(p), PT.Owe.blind(+q => S.Phase.idle(q), psi, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)) : {_ == True{} : Bool}; h)
+    case Woken{+m, +key, +acts}:
+      +f = PT.Owe.blind(+q => Bool.or(Bool.not(S.Phase.spent(q)), Bool.or(S.Ue.spent(m), N.Acts.runs(key, N.Ue.guard_ms(), acts))), psi, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)
+      (%Equal.sym(Bool, Bool.or(Bool.not(S.Phase.spent(S.Phase.owe(p, psi))), Bool.or(S.Ue.spent(m), N.Acts.runs(key, N.Ue.guard_ms(), acts))), Bool.or(Bool.not(S.Phase.spent(p)), Bool.or(S.Ue.spent(m), N.Acts.runs(key, N.Ue.guard_ms(), acts))), f) : {_ == True{} : Bool}; h)
     case From{+m, +key, +acts}:
       +f = PT.Owe.blind(+q => Bool.or(PL.Lv.chains(S.Phase.nh(q), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(q), S.Ue.mode_k_amf(m), key, acts))), psi, c => n => so => l => o => {==}, g => c => n => r => o => {==}, p)
       (%Equal.sym(Bool, Bool.or(PL.Lv.chains(S.Phase.nh(S.Phase.owe(p, psi)), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(S.Phase.owe(p, psi)), S.Ue.mode_k_amf(m), key, acts))), Bool.or(PL.Lv.chains(S.Phase.nh(p), S.Ue.nh(m)), Bool.and(Bool.not(Tb.Table.present(S.Nh, S.Ue.nh(m))), PL.Lv.firsts(S.Phase.nh(p), S.Ue.mode_k_amf(m), key, acts))), f) : {_ == True{} : Bool}; h)
@@ -1060,7 +1067,7 @@ def Hs.drop_quiet(-R: Type, +st: S.State, +assoc: U32, +k: U32, +es: {Tb.Table.g
       +kept = S.Sessions.sift(S.SOwned{S.Ues.drop_assoc(assoc, ues)}, S.State.sessions(S.Tx.apply(N.Out.tx(d), s0)))
       +hd = PL.Lv.dels(s0, gone, pfcp_seq, PL.Lv.srows_sift(S.SOrphan{S.Ues.drop_assoc(assoc, ues)}, sessions), PL.Lv.krows_orphan(s0, S.Ues.drop_assoc(assoc, ues)))
       +g = N.Gone.stops(sessions, kept)
-      Hs.app(R, k, N.Out.acts(d), g, e, l => P.Bool.contra(R, N.Acts.stops(k, N.Out.acts(d)), l, Hs.quiet(k, N.Out.tx(d), N.Out.acts(d), PL.Lv.does_stops(s0, N.Out.tx(d), N.Out.acts(d), PL.Lv.free(s0, N.Out.tx(d)), hd), PW.Sx.deletions(gone, pfcp_seq))), r => P.Bool.contra(R, N.Acts.stops(k, g), r, Hs.when(k, False{}, sessions, kept, es)))
+      Hs.app(R, k, N.Out.acts(d), g, e, l => P.Bool.contra(R, N.Acts.stops(k, N.Out.acts(d)), l, Hs.quiet(k, N.Out.tx(d), N.Out.acts(d), PL.Lv.does_stops(s0, N.Out.tx(d), N.Out.acts(d), PL.Lv.free(s0, N.Out.tx(d)), PL.Lv.okf_l(s0, d, hd)), PW.Sx.deletions(gone, pfcp_seq))), r => P.Bool.contra(R, N.Acts.stops(k, g), r, Hs.when(k, False{}, sessions, kept, es)))
 
 def Hs.drop_rows(+s: S.State, +assoc: U32, +k: U32, +r: Rw, +e: {Hs.rows(k, r, S.State.ues(s)) == True{} : Bool}) -> {Hs.rows(k, r, S.State.ues(K.Kernel.state(R.Route.drop(s, assoc)))) == True{} : Bool}:
   match s:
@@ -1571,6 +1578,281 @@ def L.amf.ncc.step(st, ev, entropy, k, m, k_amf, nh, ncc, eu, en):
   +kb = S.Ue.mode_k_amf(b)
   +hc = Nc.pair(k, b, acts, after, Nc.step(st, ev, entropy, k, eu), n, Tb.Table.get(S.Ue, k, after), {==}, en)
   (em => Nc.next_or(n, m, S.Nh.same(n, m), {==}, P.Bool.or_true_l(PL.Lv.chains(Some{n}, Some{m}), Bool.and(False{}, PL.Lv.firsts(Some{n}, kb, k, acts)), {==}, (%em : {Bool.or(PL.Lv.chains(Some{n}, _), Bool.and(Bool.not(Tb.Table.present(S.Nh, _)), PL.Lv.firsts(Some{n}, kb, k, acts))) == True{} : Bool}; hc))), em => Nc.begun(kb, k, k_amf, nh, ncc, acts, (%em : {Bool.or(PL.Lv.chains(Some{n}, _), Bool.and(Bool.not(Tb.Table.present(S.Nh, _)), PL.Lv.firsts(Some{n}, kb, k, acts))) == True{} : Bool}; hc)))
+
+# nas_sec.spent_started
+# ---------------------
+# A row written under k with no room in its NAS context is of a context that had
+# none, or has its guard running once the step's actions are done (PL.Lv.wakes);
+# what the step adds to its outcome's actions, the guards of sessions and the
+# deletions of those of an association gone, is under no context's key.
+def Wk.at(+st: S.State, +k: U32, +key: U32, +p: S.Phase, +acts: List<&2, N.Act>, +x: Bool, +ex: {U32.is_eq(key, k) == x : Bool}, +h: {PL.Lv.woken(st, key, p, acts) == True{} : Bool}) -> {Bool.or(Bool.not(x), PL.Lv.woken(st, k, p, acts)) == True{} : Bool}:
+  match x:
+    case True{}:
+      (%P.U32.eq_of_is_eq(key, k, ex) : {PL.Lv.woken(st, _, p, acts) == True{} : Bool}; h)
+    case False{}:
+      {==}
+
+# What PL.Lv.wakes says of the writes under k.
+def Wk.writes(+st: S.State, +k: U32, tx: S.Tx, +acts: List<&2, N.Act>) -> Bool:
+  match tx:
+    case S.Rephase{+key, +p, +sent}:
+      Bool.or(Bool.not(U32.is_eq(key, k)), PL.Lv.woken(st, k, p, acts))
+    case S.Put{+key, +ue}:
+      Bool.or(Bool.not(U32.is_eq(key, k)), PL.Lv.woken(st, k, S.Ue.phase(ue), acts))
+    case S.Both{a, b}:
+      Bool.and(Wk.writes(st, k, a, acts), Wk.writes(st, k, b, acts))
+    case _:
+      True{}
+
+def Wk.of(+st: S.State, +k: U32, +tx: S.Tx, +acts: List<&2, N.Act>, +h: {PL.Lv.wakes(st, tx, acts) == True{} : Bool}) -> {Wk.writes(st, k, tx, acts) == True{} : Bool}:
+  match tx:
+    case S.Rephase{+key, +p, +sent}:
+      Wk.at(st, k, key, p, acts, U32.is_eq(key, k), {==}, h)
+    case S.Put{+key, +ue}:
+      Wk.at(st, k, key, S.Ue.phase(ue), acts, U32.is_eq(key, k), {==}, h)
+    case S.Both{+a, +b}:
+      P.Bool.and_intro(Wk.writes(st, k, a, acts), Wk.writes(st, k, b, acts), Wk.of(st, k, a, acts, P.Bool.and_true_l(PL.Lv.wakes(st, a, acts), PL.Lv.wakes(st, b, acts), h)), Wk.of(st, k, b, acts, P.Bool.and_true_r(PL.Lv.wakes(st, a, acts), PL.Lv.wakes(st, b, acts), h)))
+    case S.Keep{}:
+      {==}
+    case S.Owe{key, psi}:
+      {==}
+    case S.Del{key}:
+      {==}
+    case S.Aside{+x}:
+      {==}
+
+# The same with more actions on either side, those after leaving k's timer alone.
+def Wk.l(+st: S.State, +k: U32, +tx: S.Tx, +xs: List<&2, N.Act>, +ys: List<&2, N.Act>, +h: {Wk.writes(st, k, tx, xs) == True{} : Bool}, +hy: {N.Acts.touches(k, ys) == False{} : Bool}) -> {Wk.writes(st, k, tx, List.append(&2, N.Act, xs, ys)) == True{} : Bool}:
+  match tx:
+    case S.Rephase{+key, +p, +sent}:
+      P.Bool.or_mono(Bool.not(U32.is_eq(key, k)), PL.Lv.woken(st, k, p, xs), PL.Lv.woken(st, k, p, List.append(&2, N.Act, xs, ys)), h, +e => PL.Lv.woken_l(st, k, p, xs, ys, e, hy))
+    case S.Put{+key, +ue}:
+      P.Bool.or_mono(Bool.not(U32.is_eq(key, k)), PL.Lv.woken(st, k, S.Ue.phase(ue), xs), PL.Lv.woken(st, k, S.Ue.phase(ue), List.append(&2, N.Act, xs, ys)), h, +e => PL.Lv.woken_l(st, k, S.Ue.phase(ue), xs, ys, e, hy))
+    case S.Both{+a, +b}:
+      P.Bool.and_intro(Wk.writes(st, k, a, List.append(&2, N.Act, xs, ys)), Wk.writes(st, k, b, List.append(&2, N.Act, xs, ys)), Wk.l(st, k, a, xs, ys, P.Bool.and_true_l(Wk.writes(st, k, a, xs), Wk.writes(st, k, b, xs), h), hy), Wk.l(st, k, b, xs, ys, P.Bool.and_true_r(Wk.writes(st, k, a, xs), Wk.writes(st, k, b, xs), h), hy))
+    case S.Keep{}:
+      {==}
+    case S.Owe{key, psi}:
+      {==}
+    case S.Del{key}:
+      {==}
+    case S.Aside{+x}:
+      {==}
+
+def Wk.r(+st: S.State, +k: U32, +tx: S.Tx, +xs: List<&2, N.Act>, +ys: List<&2, N.Act>, +h: {Wk.writes(st, k, tx, ys) == True{} : Bool}) -> {Wk.writes(st, k, tx, List.append(&2, N.Act, xs, ys)) == True{} : Bool}:
+  match tx:
+    case S.Rephase{+key, +p, +sent}:
+      P.Bool.or_mono(Bool.not(U32.is_eq(key, k)), PL.Lv.woken(st, k, p, ys), PL.Lv.woken(st, k, p, List.append(&2, N.Act, xs, ys)), h, +e => PL.Lv.woken_r(st, k, p, xs, ys, e))
+    case S.Put{+key, +ue}:
+      P.Bool.or_mono(Bool.not(U32.is_eq(key, k)), PL.Lv.woken(st, k, S.Ue.phase(ue), ys), PL.Lv.woken(st, k, S.Ue.phase(ue), List.append(&2, N.Act, xs, ys)), h, +e => PL.Lv.woken_r(st, k, S.Ue.phase(ue), xs, ys, e))
+    case S.Both{+a, +b}:
+      P.Bool.and_intro(Wk.writes(st, k, a, List.append(&2, N.Act, xs, ys)), Wk.writes(st, k, b, List.append(&2, N.Act, xs, ys)), Wk.r(st, k, a, xs, ys, P.Bool.and_true_l(Wk.writes(st, k, a, ys), Wk.writes(st, k, b, ys), h)), Wk.r(st, k, b, xs, ys, P.Bool.and_true_r(Wk.writes(st, k, a, ys), Wk.writes(st, k, b, ys), h)))
+    case S.Keep{}:
+      {==}
+    case S.Owe{key, psi}:
+      {==}
+    case S.Del{key}:
+      {==}
+    case S.Aside{+x}:
+      {==}
+
+# The rows under k before the step.
+def Wk.self(+s: Bool, +r: Bool) -> {Bool.or(Bool.not(s), Bool.or(s, r)) == True{} : Bool}:
+  match s:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def Wk.base_row(+k: U32, +k0: U32, +u0: S.Ue, +more: Tb.Table(S.Ue), +acts: List<&2, N.Act>, +b: Bool, +eb: {U32.is_eq(k0, k) == b : Bool}, +hc: {S.Ues.clear(k0, u0, more) == True{} : Bool}, ih: {Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, more), k, acts}, more) == True{} : Bool}) -> {Hs.rows(k, Woken{Tb.Table.hit(S.Ue, u0, Tb.Table.get(S.Ue, k, more), b), k, acts}, (k0, u0) <> more) == True{} : Bool}:
+  match b:
+    case True{}:
+      +r : Rw = Woken{Some{u0}, k, acts}
+      +h = Hs.holds(r, S.Ue.phase(u0))
+      P.Bool.and_intro(Bool.or(Bool.not(U32.is_eq(k0, k)), h), Hs.rows(k, r, more), P.Bool.or_r(Bool.not(U32.is_eq(k0, k)), h, Wk.self(S.Phase.spent(S.Ue.phase(u0)), N.Acts.runs(k, N.Ue.guard_ms(), acts))), Nc.vacant(k, k0, u0, r, more, hc, P.U32.eq_of_is_eq(k0, k, eb)))
+    case False{}:
+      Hs.other(k, Woken{Tb.Table.get(S.Ue, k, more), k, acts}, k0, u0, more, eb, ih)
+
+def Wk.base(+k: U32, +t: Tb.Table(S.Ue), +acts: List<&2, N.Act>, +eu: {S.Ues.unique(t) == True{} : Bool}) -> {Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, t), k, acts}, t) == True{} : Bool}:
+  match t:
+    case Nil{}:
+      {==}
+    case (+k0, +u0) <> +more:
+      Wk.base_row(k, k0, u0, more, acts, U32.is_eq(k0, k), {==}, P.Bool.and_true_l(S.Ues.clear(k0, u0, more), S.Ues.unique(more), eu), Wk.base(k, more, acts, P.Bool.and_true_r(S.Ues.clear(k0, u0, more), S.Ues.unique(more), eu)))
+
+# A write under k, where no two contexts share a key.
+def Wk.alone(+a: Bool, +s: Bool, +r: Bool, +h: {Bool.or(a, Bool.or(Bool.or(s, False{}), r)) == True{} : Bool}) -> {Bool.or(a, Bool.or(s, r)) == True{} : Bool}:
+  match s:
+    case True{}:
+      h
+    case False{}:
+      h
+
+def Wk.held(+st: S.State, +k: U32, +p: S.Phase, +acts: List<&2, N.Act>, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +h: {PL.Lv.woken(st, k, p, acts) == True{} : Bool}) -> {Hs.holds(Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, p) == True{} : Bool}:
+  Wk.alone(Bool.not(S.Phase.spent(p)), S.Ue.spent(Tb.Table.get(S.Ue, k, S.State.ues(st))), N.Acts.runs(k, N.Ue.guard_ms(), acts), (%eu : {Bool.or(Bool.not(S.Phase.spent(p)), Bool.or(Bool.or(S.Ue.spent(Tb.Table.get(S.Ue, k, S.State.ues(st))), Bool.not(_)), N.Acts.runs(k, N.Ue.guard_ms(), acts))) == True{} : Bool}; h))
+
+def Wk.rephase(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +key: U32, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +ues: Tb.Table(S.Ue), +x: Bool, +ex: {U32.is_eq(key, k) == x : Bool}, +h: {Bool.or(Bool.not(x), PL.Lv.woken(st, k, p, acts)) == True{} : Bool}, +e: {Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, ues) == True{} : Bool}) -> {Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, S.Ues.rephase(key, p, sent, ues)) == True{} : Bool}:
+  match x:
+    case True{}:
+      Hs.rephase_holds(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, key, p, sent, ues, Wk.held(st, k, p, acts, eu, h), e)
+    case False{}:
+      Hs.rephase_other(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, key, p, sent, ues, ex, e)
+
+def Wk.tx(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hw: {Wk.writes(st, k, tx, acts) == True{} : Bool}, +e: {Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, ues) == True{} : Bool}) -> {Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, PT.Tk.ues(tx, ues)) == True{} : Bool}:
+  match tx:
+    case S.Rephase{+key, +p, +sent}:
+      Wk.rephase(st, k, acts, eu, key, p, sent, ues, U32.is_eq(key, k), {==}, hw, e)
+    case S.Put{+key, +u}:
+      P.Bool.and_intro(Bool.or(Bool.not(U32.is_eq(key, k)), Hs.holds(Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, S.Ue.phase(u))), Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, S.Ues.sift(S.Clear{key, u}, ues)), P.Bool.or_mono(Bool.not(U32.is_eq(key, k)), PL.Lv.woken(st, k, S.Ue.phase(u), acts), Hs.holds(Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, S.Ue.phase(u)), hw, +h => Wk.held(st, k, S.Ue.phase(u), acts, eu, h)), Hs.sift(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, S.Clear{key, u}, ues, e))
+    case S.Del{+key}:
+      Hs.sift(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, S.Except{key}, ues, e)
+    case S.Owe{+key, +psi}:
+      Hs.owe(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, key, psi, ues, e)
+    case S.Both{+a, +b}:
+      Wk.tx(st, k, acts, eu, b, PT.Tk.ues(a, ues), P.Bool.and_true_r(Wk.writes(st, k, a, acts), Wk.writes(st, k, b, acts), hw), Wk.tx(st, k, acts, eu, a, ues, P.Bool.and_true_l(Wk.writes(st, k, a, acts), Wk.writes(st, k, b, acts), hw), e))
+    case S.Keep{}:
+      e
+    case S.Aside{+x}:
+      e
+
+def Wk.Q(+st: S.State, +k: U32, o: N.Step()) -> Type:
+  {Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, K.Kernel.actions(o)}, S.State.ues(K.Kernel.state(o))) == True{} : Bool}
+
+# An outcome rendered, judged against acts its own actions are part of.
+def Wk.out_with(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +o: N.GOut(), +acts: List<&2, N.Act>, +hw: {Wk.writes(st, k, N.Out.tx(o), acts) == True{} : Bool}) -> {Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, S.State.ues(K.Kernel.state(N.Step.of(st, o)))) == True{} : Bool}:
+  sr = Equal.sym(Tb.Table(S.Ue), S.State.ues(K.Kernel.state(N.Step.of(st, o))), PT.Tk.ues(N.Out.tx(o), S.State.ues(st)), PT.Tk.render(st, o))
+  (%sr : {Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, _) == True{} : Bool}; Wk.tx(st, k, acts, eu, N.Out.tx(o), S.State.ues(st), hw, Wk.base(k, S.State.ues(st), acts, eu)))
+
+def Wk.gone(+k: U32, +keeps: Bool, +before: Tb.Table(S.Session), +after: Tb.Table(S.Session), +es: {Tb.Table.get(S.Session, k, before) == None{} : Maybe<&2, S.Session>}) -> {N.Acts.touches(k, N.Gone.when(keeps, before, after)) == False{} : Bool}:
+  match keeps:
+    case True{}:
+      {==}
+    case False{}:
+      PGn.Gn.by(g => {N.Acts.touches(k, g) == False{} : Bool}, before, after, Hs.gone(k, before, after, es))
+
+def Wk.step_writes(+st: S.State, +k: U32, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +o: N.GOut(), +h: {PL.Lv.ok(st, o) == True{} : Bool}) -> {Wk.writes(st, k, N.Out.tx(o), K.Kernel.actions(N.Step.of(st, o))) == True{} : Bool}:
+  match o:
+    case (+tx, +acts):
+      +ss = S.State.sessions(S.Tx.apply(tx, st))
+      +g = N.Gone.when(S.Tx.keeps_sessions(tx), S.State.sessions(st), ss)
+      Wk.l(st, k, tx, acts, g, Wk.of(st, k, tx, acts, PL.Lv.ok_wakes(st, (tx, acts), h)), Wk.gone(k, S.Tx.keeps_sessions(tx), S.State.sessions(st), ss, es))
+
+def Wk.out(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +o: N.GOut(), +h: {PL.Lv.ok(st, o) == True{} : Bool}) -> Wk.Q(st, k, N.Step.of(st, o)):
+  Wk.out_with(st, k, eu, o, K.Kernel.actions(N.Step.of(st, o)), Wk.step_writes(st, k, es, o, h))
+
+def Wk.sx_writes(+st: S.State, +k: U32, +tx: S.Tx, +acts: List<&2, N.Act>, +h: {PW.Sx.only(tx) == True{} : Bool}) -> {Wk.writes(st, k, tx, acts) == True{} : Bool}:
+  Wk.of(st, k, tx, acts, PL.Lv.wakes_tame(st, tx, acts, PL.Lv.tame_sx(tx, h)))
+
+def Wk.sx(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +o: N.GOut(), +hx: {PW.Sx.only(N.Out.tx(o)) == True{} : Bool}) -> Wk.Q(st, k, N.Step.of(st, o)):
+  +acts = K.Kernel.actions(N.Step.of(st, o))
+  Wk.out_with(st, k, eu, o, acts, Wk.sx_writes(st, k, N.Out.tx(o), acts, hx))
+
+def Wk.settled(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +k1: U32, +tx: S.Tx, +more: List<&2, N.Act>, +h: {PL.Lv.ok(st, (tx, more)) == True{} : Bool}) -> Wk.Q(st, k, N.Step.of(st, (tx, N.TimerCancel{k1} <> more))):
+  +ss = S.State.sessions(S.Tx.apply(tx, st))
+  +g = N.Gone.when(S.Tx.keeps_sessions(tx), S.State.sessions(st), ss)
+  Wk.out_with(st, k, eu, (tx, more), N.TimerCancel{k1} <> List.append(&2, N.Act, more, g), Wk.r(st, k, tx, [N.TimerCancel{k1}], List.append(&2, N.Act, more, g), Wk.l(st, k, tx, more, g, Wk.of(st, k, tx, more, PL.Lv.ok_wakes(st, (tx, more), h)), Wk.gone(k, S.Tx.keeps_sessions(tx), S.State.sessions(st), ss, es))))
+
+# No session under k, so none deleted or gone under it.
+def Wk.miss(+k: U32, ss: Tb.Table(S.Session)) -> Bool:
+  match ss:
+    case Nil{}:
+      True{}
+    case (+k0, s) <> more:
+      Bool.and(Bool.not(U32.is_eq(k0, k)), Wk.miss(k, more))
+
+def Wk.miss_row(+k: U32, +k0: U32, +s: S.Session, +more: Tb.Table(S.Session), +b: Bool, +h: {Tb.Table.hit(S.Session, s, Tb.Table.get(S.Session, k, more), b) == None{} : Maybe<&2, S.Session>}, ih: {Tb.Table.get(S.Session, k, more) == None{} : Maybe<&2, S.Session>} -> {Wk.miss(k, more) == True{} : Bool}) -> {Bool.and(Bool.not(b), Wk.miss(k, more)) == True{} : Bool}:
+  match b:
+    case True{}:
+      Empty.absurd({False{} == True{} : Bool}, P.Refute.none_some(S.Session, s, Equal.sym(Maybe<&2, S.Session>, Some{s}, None{}, h)))
+    case False{}:
+      ih(h)
+
+def Wk.missed(+k: U32, ss: Tb.Table(S.Session), +h: {Tb.Table.get(S.Session, k, ss) == None{} : Maybe<&2, S.Session>}) -> {Wk.miss(k, ss) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k0, +s) <> +more:
+      Wk.miss_row(k, k0, s, more, U32.is_eq(k0, k), h, +e => Wk.missed(k, more, e))
+
+def Wk.miss_keep(+k: U32, +k0: U32, +s: S.Session, +rest: Tb.Table(S.Session), +b: Bool, +h0: {Bool.not(U32.is_eq(k0, k)) == True{} : Bool}, +hr: {Wk.miss(k, rest) == True{} : Bool}) -> {Wk.miss(k, Tb.Table.keep(S.Session, k0, s, rest, b)) == True{} : Bool}:
+  match b:
+    case True{}:
+      P.Bool.and_intro(Bool.not(U32.is_eq(k0, k)), Wk.miss(k, rest), h0, hr)
+    case False{}:
+      hr
+
+def Wk.miss_sift(+k: U32, +q: S.SSieve, ss: Tb.Table(S.Session), +h: {Wk.miss(k, ss) == True{} : Bool}) -> {Wk.miss(k, S.Sessions.sift(q, ss)) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      {==}
+    case (+k0, +s) <> +more:
+      +a = Bool.not(U32.is_eq(k0, k))
+      Wk.miss_keep(k, k0, s, S.Sessions.sift(q, more), S.SSieve.keeps(q, k0, s), P.Bool.and_true_l(a, Wk.miss(k, more), h), Wk.miss_sift(k, q, more, P.Bool.and_true_r(a, Wk.miss(k, more), h)))
+
+def Wk.del_if(+k: U32, +k0: U32, +s: S.Session, +seq: U32, +more: Tb.Table(S.Session), +known: Bool, +ne: {U32.is_eq(k0, k) == False{} : Bool}, ih: @q:U32 -> {N.Acts.touches(k, N.Out.acts(Up.N4.deletions(more, q))) == False{} : Bool}) -> {N.Acts.touches(k, N.Out.acts(Up.N4.delete_if(k0, s, seq, q => Up.N4.deletions(more, q), known))) == False{} : Bool}:
+  match known:
+    case True{}:
+      +a : N.GOut() = (S.Both{S.Aside{S.Revar{k0, S.SVar{S.Session.up_seid(s), seq, S.Deleting{S.Guard{0}, Up.N4.delete(S.Session.up_seid(s), seq)}}}}, S.Aside{S.BumpSeq{1}}}, [N.Pfcp{S.Session.tag(s), Up.N4.delete(S.Session.up_seid(s), seq)}, N.TimerStart{None{}, k0, Up.N4.t1_ms()}])
+      +b = Up.N4.deletions(more, U32.add(seq, 1))
+      (%Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(a, b)), List.append(&2, N.Act, N.Out.acts(a), N.Out.acts(b)), PL.Lv.join_acts(a, b)) : {N.Acts.touches(k, _) == False{} : Bool}; (%Equal.sym(Bool, U32.is_eq(k0, k), False{}, ne) : {Bool.or(Bool.or(_, False{}), N.Acts.touches(k, N.Out.acts(b))) == False{} : Bool}; ih(U32.add(seq, 1))))
+    case False{}:
+      +a : N.GOut() = (S.Aside{S.DelSession{k0}}, [])
+      +b = Up.N4.deletions(more, seq)
+      (%Equal.sym(List<&2, N.Act>, N.Out.acts(N.Out.join(a, b)), N.Out.acts(b), PL.Lv.join_acts(a, b)) : {N.Acts.touches(k, _) == False{} : Bool}; ih(seq))
+
+def Wk.dels(+k: U32, rows: Tb.Table(S.Session), +seq: U32, +h: {Wk.miss(k, rows) == True{} : Bool}) -> {N.Acts.touches(k, N.Out.acts(Up.N4.deletions(rows, seq))) == False{} : Bool}:
+  match rows:
+    case Nil{}:
+      {==}
+    case (+k0, +s) <> +more:
+      +a = Bool.not(U32.is_eq(k0, k))
+      Wk.del_if(k, k0, s, seq, more, S.Session.known(s), P.Bool.not_true(U32.is_eq(k0, k), P.Bool.and_true_l(a, Wk.miss(k, more), h)), +q => Wk.dels(k, more, q, P.Bool.and_true_r(a, Wk.miss(k, more), h)))
+
+def Wk.drop(+x: S.State, +assoc: U32, +k: U32, +es: {Tb.Table.get(S.Session, k, S.State.sessions(x)) == None{} : Maybe<&2, S.Session>}) -> {N.Acts.touches(k, K.Kernel.actions(R.Route.drop(x, assoc))) == False{} : Bool}:
+  match x:
+    case S.State{+config, +subs, +assocs, +ues, +sessions, +pfcp_seq, +next_ue, +n4}:
+      +gone = S.Sessions.sift(S.SOrphan{S.Ues.drop_assoc(assoc, ues)}, sessions)
+      +d = Up.N4.deletions(gone, pfcp_seq)
+      +kept = S.Sessions.sift(S.SOwned{S.Ues.drop_assoc(assoc, ues)}, S.State.sessions(S.Tx.apply(N.Out.tx(d), S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4})))
+      PL.Lv.touches_app(k, N.Out.acts(d), N.Gone.stops(sessions, kept), Wk.dels(k, gone, pfcp_seq, Wk.miss_sift(k, S.SOrphan{S.Ues.drop_assoc(assoc, ues)}, sessions, Wk.missed(k, sessions, es))), Wk.gone(k, False{}, sessions, kept, es))
+
+# An association's contexts re-initialised: its handovers end, then its contexts go.
+def Wk.reset_writes(+st: S.State, +k: U32, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +assoc: U32) -> {Wk.writes(st, k, N.Out.tx(Ho.Ho.down(st, assoc)), K.Kernel.actions(R.Route.reset(st, assoc))) == True{} : Bool}:
+  +o = Ho.Ho.down(st, assoc)
+  +x = K.Kernel.state(N.Step.of(st, o))
+  +ds = Equal.sym(Tb.Table(S.Session), S.State.sessions(x), S.State.sessions(st), PL.Lw.down_sessions(st, assoc))
+  +ex : {Tb.Table.get(S.Session, k, S.State.sessions(x)) == None{} : Maybe<&2, S.Session>} = (%ds : {Tb.Table.get(S.Session, k, _) == None{} : Maybe<&2, S.Session>}; es)
+  Wk.l(st, k, N.Out.tx(o), K.Kernel.actions(N.Step.of(st, o)), K.Kernel.actions(R.Route.drop(x, assoc)), Wk.step_writes(st, k, es, o, PL.Lw.ho_down(st, assoc)), Wk.drop(x, assoc, k, ex))
+
+def Wk.reset(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +assoc: U32, +acts: List<&2, N.Act>, +hw: {Wk.writes(st, k, N.Out.tx(Ho.Ho.down(st, assoc)), acts) == True{} : Bool}) -> {Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, S.State.ues(K.Kernel.state(R.Route.reset(st, assoc)))) == True{} : Bool}:
+  +o = Ho.Ho.down(st, assoc)
+  Hs.drop_rows(K.Kernel.state(N.Step.of(st, o)), assoc, k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, acts}, Wk.out_with(st, k, eu, o, acts, hw))
+
+def Wk.down(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +assoc: U32) -> Wk.Q(st, k, R.Route.down(st, assoc)):
+  +n : N.Act = N.Note{F.Info{}, "NGAP: association down; its UE contexts and sessions released"}
+  +xs = K.Kernel.actions(R.Route.reset(st, assoc))
+  Wk.reset(st, k, eu, assoc, n <> xs, Wk.r(st, k, N.Out.tx(Ho.Ho.down(st, assoc)), [n], xs, Wk.reset_writes(st, k, es, assoc)))
+
+def Wk.ready(+st: S.State, +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +assoc: U32, +id: B.Bytes(), +ok: Bool, +acts: List<&2, N.Act>, +ht: {N.Acts.touches(k, acts) == False{} : Bool}) -> Wk.Q(st, k, (S.State.ready(N.Step.state(R.Route.reset(st, assoc)), assoc, id, ok), List.append(&2, N.Act, N.Step.acts(R.Route.reset(st, assoc)), acts))):
+  +x = K.Kernel.state(R.Route.reset(st, assoc))
+  +xs = List.append(&2, N.Act, K.Kernel.actions(R.Route.reset(st, assoc)), acts)
+  +hw = Wk.l(st, k, N.Out.tx(Ho.Ho.down(st, assoc)), K.Kernel.actions(R.Route.reset(st, assoc)), acts, Wk.reset_writes(st, k, es, assoc), ht)
+  PW.Walk.assocs(ues => ss => Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, xs}, ues), x, S.Assocs.set(assoc, id, S.State.assocs(x), ok), [], Wk.reset(st, k, eu, assoc, xs, hw))
+
+def Wk.step(+st: S.State, +ev: F.Evt, +entropy: B.Bytes(), +k: U32, +eu: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +es: {Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}) -> Wk.Q(st, k, K.Kernel.step(st, ev, entropy)):
+  PL.Dw.walk(o => Wk.Q(st, k, o), o => Wk.Q(st, k, N.Step.of(st, o)), st, ev, entropy, +acts => sp => tc => nr => Wk.base(k, S.State.ues(st), acts, eu), +assoc => ns => +id => +ok => +acts => sp => tc => nr => Wk.ready(st, k, eu, es, assoc, id, ok, acts, tc(k)), +tlvs => PW.Walk.config(ues => ss => Hs.rows(k, Woken{Tb.Table.get(S.Ue, k, S.State.ues(st)), k, K.Kernel.actions(K.Kernel.config(S.Cfg.complete(tlvs), st, tlvs, entropy))}, ues), S.Cfg.complete(tlvs), st, tlvs, entropy, Wk.base(k, S.State.ues(st), K.Kernel.actions(K.Kernel.config(S.Cfg.complete(tlvs), st, tlvs, entropy)), eu)), +assoc => Wk.down(st, k, eu, es, assoc), o => h => h, +o => +h => Wk.out(st, k, eu, es, o, h), +k1 => +t => +g => +r => ek => eu2 => em => ep => Wk.sx(st, k, eu, Gsm.Gsm.expired(st, k1, t, S.Deleting{g, r}), Nc.resend_sx(k1, t, S.Deleting{S.Guard{U32.add(S.Guard.retries(g), 1)}, r}, r, U32.is_lt(S.Guard.retries(g), Up.N4.n1()))), +len => +bytes => +msg => +rest => ev2 => er => ek => Wk.sx(st, k, eu, Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st))), Nc.deleted_sx(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), +k1 => +tx => +more => ekd => eh => h => Wk.settled(st, k, eu, es, k1, tx, more, h))
+
+def Wk.read(+k: U32, +b: Maybe<&2, S.Ue>, +acts: List<&2, N.Act>, +ues: Tb.Table(S.Ue), +e: {Hs.rows(k, Woken{b, k, acts}, ues) == True{} : Bool}, +m: Maybe<&2, S.Ue>, +em: {Tb.Table.get(S.Ue, k, ues) == m : Maybe<&2, S.Ue>}, +ew: {S.Ue.spent(m) == True{} : Bool}) -> {Bool.or(S.Ue.spent(b), N.Acts.runs(k, N.Ue.guard_ms(), acts)) == True{} : Bool}:
+  match m:
+    case None{}:
+      Empty.absurd({Bool.or(S.Ue.spent(b), N.Acts.runs(k, N.Ue.guard_ms(), acts)) == True{} : Bool}, P.Refute.bool(ew))
+    case Some{+v}:
+      +r = Bool.or(S.Ue.spent(b), N.Acts.runs(k, N.Ue.guard_ms(), acts))
+      (%ew : {Bool.or(Bool.not(_), r) == True{} : Bool}; Nc.found(k, Woken{b, k, acts}, ues, e, v, em))
+
+def L.nas_sec.spent_started(st, ev, entropy, k, eu, es, ew):
+  +after = S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy)))
+  Wk.read(k, Tb.Table.get(S.Ue, k, S.State.ues(st)), K.Kernel.actions(K.Kernel.step(st, ev, entropy)), after, Wk.step(st, ev, entropy, k, eu, es), Tb.Table.get(S.Ue, k, after), {==}, ew)
 
 def L.amf.handover.guarded(st, ev, entropy, assoc, stream, len, bytes, crit, value, k, t, p):
   (Hp.timed(S.State.ues(S.State.initial())), (e0 => Hp.timed_step(st, ev, entropy, e0), (e => Hp.g_guard(p, t, e), (ep => Hp.g_required(st, entropy, assoc, stream, len, bytes, crit, value, k, ep), (ep => Hp.g_ack(st, entropy, assoc, stream, len, bytes, crit, value, k, ep), (e => Hp.fired_ends(st, k, t, Tb.Table.get(S.Ue, k, S.State.ues(st)), {==}, e), es => ex => Hs.none(k, S.State.ues(K.Kernel.state(K.Kernel.step(st, ev, entropy))), Hs.ends(st, ev, entropy, k, es)(ex))))))))

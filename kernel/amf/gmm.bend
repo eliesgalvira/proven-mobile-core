@@ -573,12 +573,11 @@ def Gmm.renew_failed(st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.
     case None{}:
       Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
 
-# Security Mode Complete under the new context: registered again under it,
-# the retired context dropped, both COUNTs where the new context has them,
-# and the releases owed meanwhile sent under it to the UE's gNB, which holds
-# their resources, as at the end of an N2 handover (Ho.Ho.back).
-def Gmm.rekeyed(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, owed: List<&2, U32>) -> N.GOut():
-  Ho.Ho.back(True{}, key, ue, ctx, nh, owed, None{}, [], [N.Note{F.Info{}, "5GMM: NAS keys renewed"}])
+# The UE registered under ctx, a wait of its own over: its guard stopped, or the
+# UE released if ctx has no room left, and the releases it is owed sent to its
+# gNB, which holds their resources, as at the end of an N2 handover (Ho.Ho.back).
+def Gmm.registered(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, owed: List<&2, U32>, text: String) -> N.GOut():
+  Ho.Ho.back(True{}, key, ue, ctx, nh, owed, None{}, [], [N.Note{F.Info{}, text}])
 
 # Completing registration
 # -----------------------
@@ -613,16 +612,17 @@ def Gmm.sm_complete(+st: S.State, +key: U32, +ue: S.Ue, +k_amf: B.Bytes(), ctx: 
     case _ _:
       Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
 
-# Registered once both Initial Context Setup Response and Registration Complete are in.
-def Gmm.setup_done(st: S.State, +key: U32, +ue: S.Ue, guard: S.Guard, ctx: Sec.Nas.Ctx, nh: S.Nh, response: Bool, complete: Bool, both: Bool) -> N.GOut():
+# Registered once both Initial Context Setup Response and Registration Complete
+# are in.
+def Gmm.setup_done(+key: U32, +ue: S.Ue, guard: S.Guard, ctx: Sec.Nas.Ctx, nh: S.Nh, response: Bool, complete: Bool, both: Bool) -> N.GOut():
   match both:
     case True{}:
-      (S.Rephase{key, S.Registered{ctx, nh, None{}}, None{}}, [N.TimerCancel{key}, N.Note{F.Info{}, "5GMM: UE registered"}])
+      Gmm.registered(key, ue, ctx, nh, [], "5GMM: UE registered")
     case False{}:
       (S.Rephase{key, S.ContextSetup{guard, ctx, nh, response, complete}, None{}}, [])
 
-def Gmm.setup_step(st: S.State, key: U32, ue: S.Ue, guard: S.Guard, ctx: Sec.Nas.Ctx, nh: S.Nh, +response: Bool, +complete: Bool) -> N.GOut():
-  Gmm.setup_done(st, key, ue, guard, ctx, nh, response, complete, Bool.and(response, complete))
+def Gmm.setup_step(key: U32, ue: S.Ue, guard: S.Guard, ctx: Sec.Nas.Ctx, nh: S.Nh, +response: Bool, +complete: Bool) -> N.GOut():
+  Gmm.setup_done(key, ue, guard, ctx, nh, response, complete, Bool.and(response, complete))
 
 # Deregistration Request from the UE: Accept unless it is switching off, then release.
 def Gmm.dereg_answer(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, switch_off: Bool) -> N.GOut():
@@ -643,7 +643,7 @@ def Gmm.sphase(+st: S.State, key: U32, +ue: S.Ue, entropy: B.Bytes(), count: Sec
     case Mm.SecurityModeReject{} S.SecurityMode{guard, old, k_amf}:
       Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
     case Mm.RegistrationComplete{} S.ContextSetup{guard, old, nh, response, complete}:
-      Gmm.setup_step(st, key, ue, guard, ctx, nh, response, True{})
+      Gmm.setup_step(key, ue, guard, ctx, nh, response, True{})
     case Mm.DeregistrationRequestUe{} S.ContextSetup{guard, old, nh, response, complete}:
       Gmm.deregister(key, ue, ctx, I.Fields.byte1(fields))
     case Mm.DeregistrationRequestUe{} S.Registered{old, nh, released}:
@@ -717,7 +717,7 @@ def Gmm.retired_opened(+key: U32, +ue: S.Ue, r: Result<&2, &2, B.Err, Sec.Nas.Un
 def Gmm.rekey_kind(st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, nh: S.Nh, owed: List<&2, U32>, mt: Mm.Mm.Type, fields: List<&2, I.Field>) -> N.GOut():
   match mt:
     case Mm.SecurityModeComplete{}:
-      Gmm.rekeyed(key, ue, ctx, nh, owed)
+      Gmm.registered(key, ue, ctx, nh, owed, "5GMM: NAS keys renewed")
     case Mm.SecurityModeReject{}:
       Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
     case Mm.DeregistrationRequestUe{}:
@@ -788,7 +788,7 @@ def Gmm.uplink_of_view(st: S.State, assoc: U32, stream: U32, entropy: B.Bytes(),
 def Gmm.setup_phase(st: S.State, key: U32, ue: S.Ue, p: S.Phase) -> N.GOut():
   match p:
     case S.ContextSetup{guard, ctx, nh, response, complete}:
-      Gmm.setup_step(st, key, ue, guard, ctx, nh, True{}, complete)
+      Gmm.setup_step(key, ue, guard, ctx, nh, True{}, complete)
     case _:
       N.Out.warn("NGAP: Initial Context Setup Response not expected in this phase")
 
