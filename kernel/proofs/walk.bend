@@ -632,7 +632,7 @@ def Pw.phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf
       fail(Ps.Ps.unknown())
     case S.Registered{+ctx, +nh, +released}:
       Pw.identified(Q, st, assoc, stream, amf, ran, items, ts, key, ue, ctx, nh, S.Ue.supi(ue), ek, eg, {==}, released, ep, fail, go)
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       fail(Ps.Ps.unknown())
     case S.Handover{ctx, nh, source, leg, owed}:
       fail(Ps.Ps.unknown())
@@ -715,7 +715,7 @@ def Hw.required_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.B
       fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), ek, eo)
     case S.ContextSetup{guard, ctx, nh, response, complete}:
       fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), ek, eo)
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), ek, eo)
     case S.Renewing{guard, ctx, nh, step}:
       fail(key, ue, N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), ek, eo)
@@ -763,8 +763,8 @@ def Hw.cancel_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Byt
       idle(key, ue, ek, eo, Hw.idle(ue, S.ContextSetup{guard, ctx, nh, response, complete}, eph, {==}))
     case S.Registered{ctx, nh, released}:
       idle(key, ue, ek, eo, Hw.idle(ue, S.Registered{ctx, nh, released}, eph, {==}))
-    case S.Switching{guard, ctx, nh, released}:
-      idle(key, ue, ek, eo, Hw.idle(ue, S.Switching{guard, ctx, nh, released}, eph, {==}))
+    case S.Switching{ctx, nh, released}:
+      idle(key, ue, ek, eo, Hw.idle(ue, S.Switching{ctx, nh, released}, eph, {==}))
     case S.Renewing{guard, ctx, nh, step}:
       idle(key, ue, ek, eo, Hw.idle(ue, S.Renewing{guard, ctx, nh, step}, eph, {==}))
     case S.Releasing{guard}:
@@ -808,7 +808,7 @@ def Hw.status_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Byt
       warn
     case S.Registered{ctx, nh, released}:
       warn
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       warn
     case S.Renewing{guard, ctx, nh, step}:
       warn
@@ -850,7 +850,7 @@ def Hw.ack_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, 
       none
     case S.Registered{ctx, nh, released}:
       none
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       none
     case S.Renewing{guard, ctx, nh, step}:
       none
@@ -892,7 +892,7 @@ def Hw.failure_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.By
       none
     case S.Registered{ctx, nh, released}:
       none
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       none
     case S.Renewing{guard, ctx, nh, step}:
       none
@@ -967,7 +967,7 @@ def Hw.notify_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Byt
       none
     case S.Registered{ctx, nh, released}:
       none
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       none
     case S.Renewing{guard, ctx, nh, step}:
       none
@@ -999,8 +999,8 @@ def Ul.ctx(+st: S.State, +k: U32, +ue: S.Ue, +entropy: B.Bytes(), +nas: B.Bytes(
       (%P.Some.inj(Sec.Nas.Ctx, x, c, ec) : {Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.ContextSetup{g, x, nh, rp, cp}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{_}) : N.GOut()}; {==})
     case S.Registered{+x, +nh, +rl}:
       (%P.Some.inj(Sec.Nas.Ctx, x, c, ec) : {Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Registered{x, nh, rl}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{_}) : N.GOut()}; {==})
-    case S.Switching{+g, +x, +nh, +rl}:
-      (%P.Some.inj(Sec.Nas.Ctx, x, c, ec) : {Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Switching{g, x, nh, rl}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{_}) : N.GOut()}; {==})
+    case S.Switching{+x, +nh, +rl}:
+      (%P.Some.inj(Sec.Nas.Ctx, x, c, ec) : {Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Switching{x, nh, rl}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{_}) : N.GOut()}; {==})
     case S.Handover{+x, +nh, +so, +lg, +ow}:
       Empty.absurd({Gmm.Gmm.mm_in(st, k, ue, entropy, nas, S.Handover{x, nh, so, lg, ow}) == Gmm.Gmm.secured(st, k, ue, entropy, nas, Some{c}) : N.GOut()}, P.Refute.none_some(Sec.Nas.Ctx, c, ec))
     case S.Renewing{+g, +x, +nh, S.Challenge{+av, +rs}}:

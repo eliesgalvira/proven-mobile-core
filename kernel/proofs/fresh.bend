@@ -541,7 +541,7 @@ def Fs.leg_mute(+key: U32, +p: S.Phase, +cause: G.Cause) -> {Fs.amute(Ho.Ho.leg_
       {==}
     case S.Registered{ctx, nh, released}:
       {==}
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       {==}
     case S.Renewing{guard, ctx, nh, step}:
       {==}
@@ -702,7 +702,7 @@ def Fs.nas_with(+q: S.Phase, +c: Sec.Nas.Ctx, +ec: {Tb.Table.present(Sec.Nas.Ctx
       {==}
     case S.Registered{ctx, nh, released}:
       {==}
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       {==}
     case S.Created{}:
       Empty.absurd({S.Phase.nas(S.Phase.with_ctx(S.Created{}, c)) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}, P.Refute.bool(ec))
@@ -1100,7 +1100,7 @@ def Fs.nas_of_ctx(+q: S.Phase, +c: Sec.Nas.Ctx, +e: {S.Phase.ctx(q) == Some{c} :
       e
     case S.Registered{ctx, nh, released}:
       e
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       e
     case S.Renewing{guard, ctx, nh, S.Challenge{av, rs}}:
       e
@@ -2176,7 +2176,7 @@ def Fs.row_only(+assoc: U32, +k: U32, +u: S.Ue, +p: S.Phase) -> {Bool.and(Fs.onl
       {==}
     case S.ContextSetup{guard, ctx, nh, response, complete}:
       {==}
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       {==}
     case S.Renewing{guard, ctx, nh, step}:
       {==}

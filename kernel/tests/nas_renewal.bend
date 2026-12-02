@@ -55,7 +55,7 @@ def registered_at(+st: S.State, dl: Sec.Nas.Count, ul: Maybe<&2, Sec.Nas.Count>)
   with_counts(st, c => nh => S.Registered{c, nh, None{}}, dl, ul)
 
 def switching_at(+st: S.State, dl: Sec.Nas.Count, ul: Maybe<&2, Sec.Nas.Count>) -> S.State:
-  with_counts(st, c => nh => S.Switching{S.Guard{0}, c, nh, []}, dl, ul)
+  with_counts(st, c => nh => S.Switching{c, nh, []}, dl, ul)
 
 def keys_in(c: Maybe<&2, Sec.Nas.Ctx>) -> Sec.Nas.Keys:
   match c:

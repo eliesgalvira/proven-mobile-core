@@ -2543,14 +2543,17 @@ law amf.path_switch.stored_capabilities:
   & ({N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)))) == True{} : Bool} -> {Gs.Gsm.switch_end(key, ue, ctx, nh, released, p <> more, Some{cfg}) == (St.Rephase{key, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)), nh, None{}}, None{}}, Ng.SwitchAck{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ue.caps(ue), nh, p <> more, released, St.Cfg.sst(cfg)} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)), [Ng.TimerCancel{key}, Ng.Note{F.Info{}, "NGAP: Path Switch done"}])) : Ng.GOut()})
   & ({N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)))) == False{} : Bool} -> {Gs.Gsm.switch_end(key, ue, ctx, nh, released, p <> more, Some{cfg}) == (St.Rephase{key, St.Releasing{St.Guard{0}}, None{}}, Ng.SwitchAck{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ue.caps(ue), nh, p <> more, released, St.Cfg.sst(cfg)} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)), [Ng.TimerCancel{key}, Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{key}, key, Ng.Ue.guard_ms()}, Ng.Note{F.Info{}, "NGAP: Path Switch done"}])) : Ng.GOut()})
 
-# TS 38.413 §8.4.4.3: the switch's guard firing before the UPF settled every
-# session gives the switch up: Path Switch Request Failure to the target that
-# claimed the UE, naming every session the switch released or still holds
-# (switched, or waiting for the UPF), then UE Context Release Command, the
-# context Releasing under a new guard. A session still waiting settles under
-# its own guard and goes with the UE. The kernel definitions named are pinned
-# by their unfoldings.
-law amf.path_switch.guard_fails:
+# TS 38.413 §8.4.4.2-3, TS 23.502 §4.9.1.2.2 step 7: the switch's guard firing
+# before the UPF settled every session ends the switch with what it has. The
+# sessions still waiting for the UPF (Repointing) count as refused: each gets
+# its Session Deletion Request, and the target is told it was released. With a
+# session of the UE switched already (Active), the target gets Path Switch
+# Request Acknowledge and the UE stays registered
+# (amf.path_switch.stored_capabilities unfolds Gs.Gsm.switch_end there); with
+# none, Path Switch Request Failure (amf.path_switch.failure_sent), then UE
+# Context Release Command, the context Releasing under a new guard. The kernel
+# definitions named are pinned by their unfoldings.
+law amf.path_switch.guard_settles:
   for +st: St.State
   for +entropy: B.Bytes()
   for +k: U32
@@ -2559,10 +2562,11 @@ law amf.path_switch.guard_fails:
   for +ctx: N.Nas.Ctx
   for +nh: St.Nh
   for +released: List<&2, U32>
-  for +key: U32
+  for +cfg: Maybe<&2, St.Cfg>
   for +j: U32
   for +t: St.Session
   for +more: Tb.Table(St.Session)
+  for +seq: U32
   for +psi: U32
   for +ps: List<&2, U32>
   for +g2: St.Guard
@@ -2570,18 +2574,32 @@ law amf.path_switch.guard_fails:
   for +accept: Sm.Sm
   for +request: B.Bytes()
   for +et: {Tb.Table.get(St.Ue, k, St.State.ues(st)) == Some{u} : Maybe<&2, St.Ue>}
-  for +ep: {St.Ue.phase(u) == St.Switching{g, ctx, nh, released} : St.Phase}
-  {Ke.Kernel.step(st, F.TimerFired{k}, entropy) == Ng.Step.of(st, (St.Rephase{k, St.Releasing{St.Guard{0}}, None{}}, [Ng.SwitchFail{St.Ue.assoc(u), St.Ue.stream(u), Some{k}, Ng.Ngap.big(k), St.Ue.ran_id(u), List.append(&2, U32, released, Gs.Gsm.held_psis(k, St.State.sessions(st))), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, Ng.Release{St.Ue.assoc(u), St.Ue.stream(u), k, St.Ue.ran_id(u), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}, Ng.Note{F.Warn{}, "NGAP: Path Switch failed; UE released"}])) : Ng.Step()}
-  & {Gs.Gsm.held_psis(key, []) == [] : List<&2, U32>}
-  & {Gs.Gsm.held_psis(key, (j, t) <> more) == Gs.Gsm.psi_if(St.Session.psi(t), Gs.Gsm.held_psis(key, more), Bool.and(St.Maybe.same_u32(St.Session.tag(t), Some{key}), Gs.Gsm.held(St.Session.phase(t)))) : List<&2, U32>}
+  for +ep: {St.Ue.phase(u) == St.Switching{ctx, nh, released} : St.Phase}
+  {Ke.Kernel.step(st, F.TimerFired{k}, entropy) == Ng.Step.of(st, Ng.Out.join(Up.N4.deletions(St.Sessions.sift(St.SRepointing{k}, St.State.sessions(st)), St.State.pfcp_seq(st)), Gs.Gsm.switch_end(k, u, ctx, nh, List.append(&2, U32, released, Gs.Gsm.psis(St.Sessions.sift(St.SRepointing{k}, St.State.sessions(st)))), Gs.Gsm.active_psis(k, St.State.sessions(st)), St.State.config(st)))) : Ng.Step()}
+  & {Gs.Gsm.switch_end(k, u, ctx, nh, released, [], cfg) == (St.Rephase{k, St.Releasing{St.Guard{0}}, None{}}, [Ng.SwitchFail{St.Ue.assoc(u), St.Ue.stream(u), Some{k}, Ng.Ngap.big(k), St.Ue.ran_id(u), List.append(&2, U32, released, []), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, Ng.Release{St.Ue.assoc(u), St.Ue.stream(u), k, St.Ue.ran_id(u), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}, Ng.Note{F.Warn{}, "NGAP: Path Switch failed; UE released"}]) : Ng.GOut()}
+  & {Up.N4.deletions([], seq) == (St.Keep{}, []) : Ng.GOut()}
+  & ({St.Session.known(t) == True{} : Bool} -> {Up.N4.deletions((j, t) <> more, seq) == Ng.Out.join((St.Both{St.Aside{St.Revar{j, St.SVar{St.Session.up_seid(t), seq, St.Deleting{St.Guard{0}, Up.N4.delete(St.Session.up_seid(t), seq)}}}}, St.Aside{St.BumpSeq{1}}}, [Ng.Pfcp{St.Session.tag(t), Up.N4.delete(St.Session.up_seid(t), seq)}, Ng.TimerStart{None{}, j, Up.N4.t1_ms()}]), Up.N4.deletions(more, U32.add(seq, 1))) : Ng.GOut()})
+  & ({St.Session.known(t) == False{} : Bool} -> {Up.N4.deletions((j, t) <> more, seq) == Ng.Out.join((St.Aside{St.DelSession{j}}, []), Up.N4.deletions(more, seq)) : Ng.GOut()})
+  & {St.Sessions.sift(St.SRepointing{k}, []) == [] : Tb.Table(St.Session)}
+  & {St.Sessions.sift(St.SRepointing{k}, (j, t) <> more) == Tb.Table.keep(St.Session, j, t, St.Sessions.sift(St.SRepointing{k}, more), Bool.and(St.Maybe.same_u32(St.Session.tag(t), Some{k}), St.SPhase.repointing(St.Session.phase(t)))) : Tb.Table(St.Session)}
+  & {Gs.Gsm.psis([]) == [] : List<&2, U32>}
+  & {Gs.Gsm.psis((j, t) <> more) == St.Session.psi(t) <> Gs.Gsm.psis(more) : List<&2, U32>}
+  & {Gs.Gsm.active_psis(k, []) == [] : List<&2, U32>}
+  & {Gs.Gsm.active_psis(k, (j, t) <> more) == Gs.Gsm.psi_if(St.Session.psi(t), Gs.Gsm.active_psis(k, more), Bool.and(St.Maybe.same_u32(St.Session.tag(t), Some{k}), Gs.Gsm.active(St.Session.phase(t)))) : List<&2, U32>}
   & {Gs.Gsm.psi_if(psi, ps, True{}) == psi <> ps : List<&2, U32>}
   & {Gs.Gsm.psi_if(psi, ps, False{}) == ps : List<&2, U32>}
-  & {Gs.Gsm.held(St.Active{}) == True{} : Bool}
-  & {Gs.Gsm.held(St.Repointing{g2, request}) == True{} : Bool}
-  & {Gs.Gsm.held(St.Creating{g2, pti, accept, request}) == False{} : Bool}
-  & {Gs.Gsm.held(St.Setting{g2, pti}) == False{} : Bool}
-  & {Gs.Gsm.held(St.Modifying{g2, request}) == False{} : Bool}
-  & {Gs.Gsm.held(St.Deleting{g2, request}) == False{} : Bool}
+  & {St.SPhase.repointing(St.Active{}) == False{} : Bool}
+  & {St.SPhase.repointing(St.Repointing{g2, request}) == True{} : Bool}
+  & {St.SPhase.repointing(St.Creating{g2, pti, accept, request}) == False{} : Bool}
+  & {St.SPhase.repointing(St.Setting{g2, pti}) == False{} : Bool}
+  & {St.SPhase.repointing(St.Modifying{g2, request}) == False{} : Bool}
+  & {St.SPhase.repointing(St.Deleting{g2, request}) == False{} : Bool}
+  & {Gs.Gsm.active(St.Active{}) == True{} : Bool}
+  & {Gs.Gsm.active(St.Repointing{g2, request}) == False{} : Bool}
+  & {Gs.Gsm.active(St.Creating{g2, pti, accept, request}) == False{} : Bool}
+  & {Gs.Gsm.active(St.Setting{g2, pti}) == False{} : Bool}
+  & {Gs.Gsm.active(St.Modifying{g2, request}) == False{} : Bool}
+  & {Gs.Gsm.active(St.Deleting{g2, request}) == False{} : Bool}
 
 # amf (ticket 28)
 # ---------------

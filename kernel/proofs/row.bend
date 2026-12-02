@@ -1229,8 +1229,8 @@ def Ro.waiting_hears(p: S.Phase, +ep: {Tb.Table.present(U32, S.Phase.pending(p))
       Empty.absurd({S.Phase.deaf(S.ContextSetup{g, c, n, r, cm}) == False{} : Bool}, P.Refute.bool(ep))
     case S.Registered{+c, +n, +r}:
       Empty.absurd({S.Phase.deaf(S.Registered{c, n, r}) == False{} : Bool}, P.Refute.bool(ep))
-    case S.Switching{+g, +c, +n, +r}:
-      Empty.absurd({S.Phase.deaf(S.Switching{g, c, n, r}) == False{} : Bool}, P.Refute.bool(ep))
+    case S.Switching{+c, +n, +r}:
+      Empty.absurd({S.Phase.deaf(S.Switching{c, n, r}) == False{} : Bool}, P.Refute.bool(ep))
     case S.Renewing{+g, +c, +n, +s}:
       Empty.absurd({S.Phase.deaf(S.Renewing{g, c, n, s}) == False{} : Bool}, P.Refute.bool(ep))
     case S.Releasing{+g}:

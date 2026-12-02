@@ -932,10 +932,9 @@ def Gmm.idle(+key: U32, +ue: S.Ue, room: Bool) -> N.GOut():
       Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
 
 # The guard fired: retransmit the last downlink message, or give up and
-# release; a Path Switch the UPF never finished is given up at once
-# (Gsm.Gsm.switch_expired); an N2
-# handover ends with the UE at its owner; a release the gNB never completed
-# ends here, sessions deleted.
+# release; a Path Switch the UPF never finished ends with what it has
+# (Gsm.Gsm.switch_expired); an N2 handover ends with the UE at its owner; a
+# release the gNB never completed ends here, sessions deleted.
 def Gmm.expired(st: S.State, key: U32, ue: S.Ue, +p: S.Phase) -> N.GOut():
   match p:
     case S.Created{}:
@@ -950,8 +949,8 @@ def Gmm.expired(st: S.State, key: U32, ue: S.Ue, +p: S.Phase) -> N.GOut():
       Gmm.retry_if(st, key, ue, guard, p, U32.is_lt(S.Guard.retries(guard), Gmm.max_retries()))
     case S.Registered{+ctx, nh, released}:
       Gmm.idle(key, ue, N.Out.room(ctx))
-    case S.Switching{guard, ctx, nh, released}:
-      Gsm.Gsm.switch_expired(st, key, ue, released)
+    case S.Switching{ctx, nh, released}:
+      Gsm.Gsm.switch_expired(st, key, ue, ctx, nh, released)
     case S.Handover{ctx, nh, source, leg, owed}:
       Ho.Ho.expired(key, ue, ctx, nh, leg, owed)
     case S.Renewing{+guard, ctx, nh, step}:

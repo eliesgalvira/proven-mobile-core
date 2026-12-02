@@ -47,7 +47,7 @@ def Ow.phase_add(+p: S.Phase, +q: U32, +h: {Ob.held(p) == True{} : Bool}) -> {S.
       h
     case S.Registered{ctx, nh, released}:
       h
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       h
     case S.Renewing{guard, ctx, nh, S.Rekey{o, +owed}}:
       PWr.Ow.add_self(q, owed)

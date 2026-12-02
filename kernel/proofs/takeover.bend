@@ -175,7 +175,7 @@ def Owe.blind(f: S.Phase -> Bool, +psi: U32, h: @c:Sec.Nas.Ctx -> @n:S.Nh -> @s:
       {==}
     case S.Registered{ctx, nh, released}:
       {==}
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       {==}
     case S.Releasing{guard}:
       {==}
@@ -1359,7 +1359,7 @@ def W.phase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +mt: Mm.Mm.
           Tk.kept_get(k, u, S.State.ues(st), eu)
         case S.Registered{old, nh, released}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
-        case S.Switching{guard, old, nh, released}:
+        case S.Switching{old, nh, released}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
         case S.Handover{old, nh, source, leg, owed}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
@@ -1383,7 +1383,7 @@ def W.phase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +mt: Mm.Mm.
           Tk.kept_get(k, u, S.State.ues(st), eu)
         case S.Registered{old, nh, released}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
-        case S.Switching{guard, old, nh, released}:
+        case S.Switching{old, nh, released}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
         case S.Handover{old, nh, source, leg, owed}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
@@ -1407,7 +1407,7 @@ def W.phase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +mt: Mm.Mm.
           Tk.kept_get(k, u, S.State.ues(st), eu)
         case S.Registered{old, nh, released}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
-        case S.Switching{guard, old, nh, released}:
+        case S.Switching{old, nh, released}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
         case S.Handover{old, nh, source, leg, owed}:
           Tk.kept_get(k, u, S.State.ues(st), eu)
@@ -1588,7 +1588,7 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
           W.setup_step(st, key, ue, guard, ctx, nh, response, True{}, k, u, eu, h1)
         case S.Registered{old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
-        case S.Switching{guard, old, nh, released}:
+        case S.Switching{old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Handover{old, nh, source, leg, owed}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
@@ -1612,7 +1612,7 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
           W.deregister(st, key, ue, ctx, I.Fields.byte1(fields), k, u, eu, h2)
         case S.Registered{old, nh, released}:
           W.deregister(st, key, ue, ctx, I.Fields.byte1(fields), k, u, eu, h2)
-        case S.Switching{guard, old, nh, released}:
+        case S.Switching{old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Handover{old, nh, source, leg, owed}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
@@ -1640,7 +1640,7 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Registered{old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
-        case S.Switching{guard, old, nh, released}:
+        case S.Switching{old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Handover{old, nh, source, leg, owed}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
@@ -1666,7 +1666,7 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Registered{old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
-        case S.Switching{guard, old, nh, released}:
+        case S.Switching{old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Handover{old, nh, source, leg, owed}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
@@ -1696,7 +1696,7 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Registered{old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
-        case S.Switching{guard, old, nh, released}:
+        case S.Switching{old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Handover{old, nh, source, leg, owed}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
@@ -1718,7 +1718,7 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Registered{old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
-        case S.Switching{guard, old, nh, released}:
+        case S.Switching{old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Handover{old, nh, source, leg, owed}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
@@ -1742,7 +1742,7 @@ def W.sphase(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +count: Se
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Registered{old, +nh, released}:
           W.ul(st, key, ue, entropy, ctx, nh, fields, opts, k, u, eu, h1, h2)
-        case S.Switching{guard, old, nh, released}:
+        case S.Switching{old, nh, released}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
         case S.Handover{old, nh, source, leg, owed}:
           W.verified(st, key, ue, ctx, "5GMM: message not expected in this phase", k, u, eu, h1)
@@ -1914,7 +1914,7 @@ def W.mm_in(+st: S.State, +key: U32, +ue: S.Ue, +entropy: B.Bytes(), +nas: B.Byt
       W.secured(st, key, ue, entropy, nas, Some{ctx}, k, u, eu, h1, h2)
     case S.Registered{+ctx, nh, released}:
       W.secured(st, key, ue, entropy, nas, Some{ctx}, k, u, eu, h1, h2)
-    case S.Switching{guard, +ctx, nh, released}:
+    case S.Switching{+ctx, nh, released}:
       W.secured(st, key, ue, entropy, nas, Some{ctx}, k, u, eu, h1, h2)
     case S.Handover{ctx, nh, source, leg, owed}:
       W.secured(st, key, ue, entropy, nas, None{}, k, u, eu, h1, h2)
@@ -1967,7 +1967,7 @@ def W.setup_phase(+st: S.State, +key: U32, +ue: S.Ue, +p: S.Phase, +k: U32, +u: 
       W.setup_step(st, key, ue, guard, ctx, nh, True{}, complete, k, u, eu, h1)
     case S.Registered{old, nh, released}:
       Tk.kept_get(k, u, S.State.ues(st), eu)
-    case S.Switching{guard, old, nh, released}:
+    case S.Switching{old, nh, released}:
       Tk.kept_get(k, u, S.State.ues(st), eu)
     case S.Handover{old, nh, source, leg, owed}:
       Tk.kept_get(k, u, S.State.ues(st), eu)
@@ -2180,13 +2180,13 @@ def W.ps_go(+st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.By
   +g : S.Guard = S.Guard{0}
   +n = S.Nh.next(nh)
   +rel = Sw.Sw.released(ts, rows)
-  +v = S.Ue.moved(ue, assoc, ran, stream, S.Switching{g, ctx, n, rel})
+  +v = S.Ue.moved(ue, assoc, ran, stream, S.Switching{ctx, n, rel})
   +a = Sw.Sw.sessions(ts, rows, S.State.pfcp_seq(st))
   +b : N.GOut() = (S.Put{key, v}, [])
   +ues = S.State.ues(st)
   ha = Equal.trans(Bool, U32.is_eq(assoc, S.Ue.assoc(u)), U32.is_eq(S.Ue.assoc(u), assoc), False{}, P.U32.sym(assoc, S.Ue.assoc(u)), ea)
   es = Equal.sym(Tb.Table(S.Ue), Tk.ues(N.Out.tx(a), ues), ues, W.ps_sessions_ues(ts, rows, S.State.pfcp_seq(st), ues))
-  h : Tk.Kept(k, u, Tk.ues(N.Out.tx(b), Tk.ues(N.Out.tx(a), ues))) = (%es : Tk.Kept(k, u, S.Ues.put(key, v, _)); W.ps_put_case(k, u, key, ue, assoc, ran, stream, S.Switching{g, ctx, n, rel}, sp, ues, eu, eun, ha, em, esupi, {==}, U32.is_eq(k, key), {==}))
+  h : Tk.Kept(k, u, Tk.ues(N.Out.tx(b), Tk.ues(N.Out.tx(a), ues))) = (%es : Tk.Kept(k, u, S.Ues.put(key, v, _)); W.ps_put_case(k, u, key, ue, assoc, ran, stream, S.Switching{ctx, n, rel}, sp, ues, eu, eun, ha, em, esupi, {==}, U32.is_eq(k, key), {==}))
   Tk.ok_also(k, u, ues, N.Out.join(a, b), [N.TimerStart{Some{key}, key, Ps.Ps.guard_ms()}, N.Note{F.Info{}, "NGAP: Path Switch Request; the UE moved, its PDU sessions being switched"}], Tk.ok_join(k, u, ues, a, b, h))
 
 def W.ps_of_view(+st: S.State, +assoc: U32, +stream: U32, +r: Result<&2, &2, B.Err, V.PathSwitchRequest.View>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +eun: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +ea: {U32.is_eq(S.Ue.assoc(u), assoc) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Ps.Ps.of_view(st, assoc, stream, r)):
@@ -2390,7 +2390,7 @@ def Tk.sp_row(+assoc: U32, +k1: U32, +u1: S.Ue, +p: S.Phase, +k: U32, +w: S.Ue, 
       {==}
     case S.ContextSetup{guard, ctx, nh, response, complete}:
       {==}
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       {==}
     case S.Renewing{guard, ctx, nh, step}:
       {==}
@@ -2471,7 +2471,7 @@ def Tk.row_self(+assoc: U32, +k: U32, +u: S.Ue, +p: S.Phase, +x: Tb.Table(S.Ue),
       Inl{eg}
     case S.ContextSetup{guard, ctx, nh, response, complete}:
       Inl{eg}
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       Inl{eg}
     case S.Renewing{guard, ctx, nh, step}:
       Inl{eg}

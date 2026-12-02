@@ -439,8 +439,8 @@ def Hp.expired_calm(+st: S.State, +k: U32, +u: S.Ue, +t: U32, +p: S.Phase, +e: {
       Empty.absurd({Hp.calm(Gmm.Gmm.expired(st, k, u, S.ContextSetup{guard, ctx, nh, response, complete})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
     case S.Registered{ctx, nh, released}:
       Empty.absurd({Hp.calm(Gmm.Gmm.expired(st, k, u, S.Registered{ctx, nh, released})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
-    case S.Switching{guard, ctx, nh, released}:
-      Empty.absurd({Hp.calm(Gmm.Gmm.expired(st, k, u, S.Switching{guard, ctx, nh, released})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
+    case S.Switching{ctx, nh, released}:
+      Empty.absurd({Hp.calm(Gmm.Gmm.expired(st, k, u, S.Switching{ctx, nh, released})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
     case S.Renewing{guard, ctx, nh, step}:
       Empty.absurd({Hp.calm(Gmm.Gmm.expired(st, k, u, S.Renewing{guard, ctx, nh, step})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
     case S.Releasing{guard}:
@@ -528,7 +528,7 @@ def Hp.timed_p(+p: S.Phase) -> {Bool.or(S.Phase.idle(p), Tb.Table.present(S.Guar
       {==}
     case S.Registered{ctx, nh, released}:
       {==}
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       {==}
     case S.Handover{ctx, nh, source, leg, owed}:
       {==}
@@ -564,8 +564,8 @@ def Hp.g_guard(+p: S.Phase, +t: U32, +e: {S.Phase.pending(p) == Some{t} : Maybe<
       Empty.absurd({Tb.Table.present(S.Guard, S.Phase.guard(S.ContextSetup{guard, ctx, nh, response, complete})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
     case S.Registered{ctx, nh, released}:
       Empty.absurd({Tb.Table.present(S.Guard, S.Phase.guard(S.Registered{ctx, nh, released})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
-    case S.Switching{guard, ctx, nh, released}:
-      Empty.absurd({Tb.Table.present(S.Guard, S.Phase.guard(S.Switching{guard, ctx, nh, released})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
+    case S.Switching{ctx, nh, released}:
+      Empty.absurd({Tb.Table.present(S.Guard, S.Phase.guard(S.Switching{ctx, nh, released})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
     case S.Renewing{guard, ctx, nh, step}:
       Empty.absurd({Tb.Table.present(S.Guard, S.Phase.guard(S.Renewing{guard, ctx, nh, step})) == True{} : Bool}, P.Refute.none_some(U32, t, e))
     case S.Releasing{guard}:
@@ -653,8 +653,8 @@ def Hp.expired_ends(+st: S.State, +k: U32, +u: S.Ue, +t: U32, +p: S.Phase, +eg: 
       Empty.absurd({S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, u, S.ContextSetup{guard, ctx, nh, response, complete})))))) == None{} : Maybe<&2, U32>}, P.Refute.none_some(U32, t, e))
     case S.Registered{ctx, nh, released}:
       Empty.absurd({S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, u, S.Registered{ctx, nh, released})))))) == None{} : Maybe<&2, U32>}, P.Refute.none_some(U32, t, e))
-    case S.Switching{guard, ctx, nh, released}:
-      Empty.absurd({S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, u, S.Switching{guard, ctx, nh, released})))))) == None{} : Maybe<&2, U32>}, P.Refute.none_some(U32, t, e))
+    case S.Switching{ctx, nh, released}:
+      Empty.absurd({S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, u, S.Switching{ctx, nh, released})))))) == None{} : Maybe<&2, U32>}, P.Refute.none_some(U32, t, e))
     case S.Renewing{guard, ctx, nh, step}:
       Empty.absurd({S.Ue.pending(Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(N.Step.of(st, Gmm.Gmm.expired(st, k, u, S.Renewing{guard, ctx, nh, step})))))) == None{} : Maybe<&2, U32>}, P.Refute.none_some(U32, t, e))
     case S.Releasing{guard}:

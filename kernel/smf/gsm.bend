@@ -620,13 +620,6 @@ def Gsm.repoint_done(+st: S.State, +skey: U32, +s: S.Session, ok: Bool) -> N.GOu
     case False{}:
       Up.N4.deletions([(skey, s)], S.State.pfcp_seq(st))
 
-def Gsm.repointing(p: S.SPhase) -> Bool:
-  match p:
-    case S.Repointing{guard, request}:
-      True{}
-    case _:
-      False{}
-
 def Gsm.active(p: S.SPhase) -> Bool:
   match p:
     case S.Active{}:
@@ -640,7 +633,7 @@ def Gsm.waits(+key: U32, +skey: U32, ss: Tb.Table(S.Session)) -> Bool:
     case Nil{}:
       False{}
     case (+k, +t) <> more:
-      Bool.or(Bool.and(Bool.and(S.Maybe.same_u32(S.Session.tag(t), Some{key}), Bool.not(U32.is_eq(k, skey))), Gsm.repointing(S.Session.phase(t))), Gsm.waits(key, skey, more))
+      Bool.or(Bool.and(Bool.and(S.Maybe.same_u32(S.Session.tag(t), Some{key}), Bool.not(U32.is_eq(k, skey))), S.SPhase.repointing(S.Session.phase(t))), Gsm.waits(key, skey, more))
 
 def Gsm.psi_if(psi: U32, more: List<&2, U32>, hit: Bool) -> List<&2, U32>:
   match hit:
@@ -657,34 +650,17 @@ def Gsm.active_psis(+key: U32, ss: Tb.Table(S.Session)) -> List<&2, U32>:
     case (k, +t) <> more:
       Gsm.psi_if(S.Session.psi(t), Gsm.active_psis(key, more), Bool.and(S.Maybe.same_u32(S.Session.tag(t), Some{key}), Gsm.active(S.Session.phase(t))))
 
-# A session the switch still holds: switched already, or waiting for the UPF.
-def Gsm.held(p: S.SPhase) -> Bool:
-  match p:
-    case S.Active{}:
-      True{}
-    case S.Repointing{guard, request}:
-      True{}
-    case _:
-      False{}
-
-def Gsm.held_psis(+key: U32, ss: Tb.Table(S.Session)) -> List<&2, U32>:
-  match ss:
+def Gsm.psis(rows: Tb.Table(S.Session)) -> List<&2, U32>:
+  match rows:
     case Nil{}:
       []
-    case (k, +t) <> more:
-      Gsm.psi_if(S.Session.psi(t), Gsm.held_psis(key, more), Bool.and(S.Maybe.same_u32(S.Session.tag(t), Some{key}), Gsm.held(S.Session.phase(t))))
+    case (k, s) <> more:
+      S.Session.psi(s) <> Gsm.psis(more)
 
 # No session switched: Failure naming every session released, then the UE released.
 def Gsm.switch_failed(+key: U32, +ue: S.Ue, psis: List<&2, U32>) -> N.GOut():
   +cause = N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())
   (S.Rephase{key, S.Releasing{S.Guard{0}}, None{}}, [N.SwitchFail{S.Ue.assoc(ue), S.Ue.stream(ue), Some{key}, N.Ngap.big(key), S.Ue.ran_id(ue), psis, cause}, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), cause}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Warn{}, "NGAP: Path Switch failed; UE released"}])
-
-# The switch's guard fired before the UPF settled every session: the switch
-# is given up as if none were switched (TS 38.413 §8.4.4.3), the Failure
-# naming every session it released or still holds, and the UE released. A
-# session still waiting settles under its own guard and goes with the UE.
-def Gsm.switch_expired(st: S.State, +key: U32, +ue: S.Ue, released: List<&2, U32>) -> N.GOut():
-  Gsm.switch_failed(key, ue, List.append(&2, U32, released, Gsm.held_psis(key, S.State.sessions(st))))
 
 def Gsm.switch_end(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +switched: List<&2, U32>, cfg: Maybe<&2, S.Cfg>) -> N.GOut():
   match switched cfg:
@@ -695,19 +671,25 @@ def Gsm.switch_end(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, +nh: S.Nh, +released:
     case _ _:
       Gsm.switch_failed(key, ue, List.append(&2, U32, released, switched))
 
-def Gsm.switch_next(+st: S.State, +key: U32, +ue: S.Ue, guard: S.Guard, ctx: Sec.Nas.Ctx, nh: S.Nh, released: List<&2, U32>, switched: List<&2, U32>, waits: Bool) -> N.GOut():
+# The switch's guard fired before the UPF settled every session: the switch
+# ends as if the UPF had refused those still waiting, deleted there.
+def Gsm.switch_expired(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, +nh: S.Nh, released: List<&2, U32>) -> N.GOut():
+  +waiting = S.Sessions.sift(S.SRepointing{key}, S.State.sessions(st))
+  N.Out.join(Up.N4.deletions(waiting, S.State.pfcp_seq(st)), Gsm.switch_end(key, ue, ctx, nh, List.append(&2, U32, released, Gsm.psis(waiting)), Gsm.active_psis(key, S.State.sessions(st)), S.State.config(st)))
+
+def Gsm.switch_next(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, released: List<&2, U32>, switched: List<&2, U32>, waits: Bool) -> N.GOut():
   match waits:
     case True{}:
-      (S.Rephase{key, S.Switching{guard, ctx, nh, released}, None{}}, [])
+      (S.Rephase{key, S.Switching{ctx, nh, released}, None{}}, [])
     case False{}:
       Gsm.switch_end(key, ue, ctx, nh, released, switched, S.State.config(st))
 
 def Gsm.switch_ue(+st: S.State, +skey: U32, +s: S.Session, +ok: Bool, +ue: S.Ue, p: S.Phase) -> N.GOut():
   match p:
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       +key = S.Session.ue(s)
       +psi = S.Session.psi(s)
-      Gsm.switch_next(st, key, ue, guard, ctx, nh, Gsm.psi_if(psi, released, Bool.not(ok)), Gsm.psi_if(psi, Gsm.active_psis(key, S.State.sessions(st)), ok), Gsm.waits(key, skey, S.State.sessions(st)))
+      Gsm.switch_next(st, key, ue, ctx, nh, Gsm.psi_if(psi, released, Bool.not(ok)), Gsm.psi_if(psi, Gsm.active_psis(key, S.State.sessions(st)), ok), Gsm.waits(key, skey, S.State.sessions(st)))
     case _:
       (S.Keep{}, [])
 

@@ -137,7 +137,7 @@ def Fl.caps_note(+caps: G.UESecurityCapabilities, +m: Maybe<&2, N.Keyed()>) -> {
 
 def Fl.go(+st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +items: G.PDUSessionResourceToBeSwitchedDLList(), +ts: List<&2, S.Tunnel>, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh) -> Fl.Cls(Ps.Ps.go(st, assoc, stream, amf, ran, items, ts, key, ue, ctx, nh, S.Sessions.of_ue(key, S.State.sessions(st)), True{})):
   +rows = S.Sessions.of_ue(key, S.State.sessions(st))
-  +v = S.Ue.moved(ue, assoc, ran, stream, S.Switching{S.Guard{0}, ctx, S.Nh.next(nh), Sw.Sw.released(ts, rows)})
+  +v = S.Ue.moved(ue, assoc, ran, stream, S.Switching{ctx, S.Nh.next(nh), Sw.Sw.released(ts, rows)})
   +a = Sw.Sw.sessions(ts, rows, S.State.pfcp_seq(st))
   +b : N.GOut() = (S.Put{key, v}, [])
   +more : List<&2, N.Act> = [N.TimerStart{Some{key}, key, Ps.Ps.guard_ms()}, N.Note{F.Info{}, "NGAP: Path Switch Request; the UE moved, its PDU sessions being switched"}]
@@ -260,7 +260,7 @@ def Mv.put(+key: U32, +ue: S.Ue, +a: U32, +r: B.Bytes(), +s: U32, +p: S.Phase, +
 
 def Mv.go(+st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +items: G.PDUSessionResourceToBeSwitchedDLList(), +ts: List<&2, S.Tunnel>, +k: U32, +eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}) -> Mv.Qt(st, k, assoc, ran, N.Out.tx(Ps.Ps.go(st, assoc, stream, amf, ran, items, ts, key, ue, ctx, nh, S.Sessions.of_ue(key, S.State.sessions(st)), True{}))):
   +rows = S.Sessions.of_ue(key, S.State.sessions(st))
-  +p : S.Phase = S.Switching{S.Guard{0}, ctx, S.Nh.next(nh), Sw.Sw.released(ts, rows)}
+  +p : S.Phase = S.Switching{ctx, S.Nh.next(nh), Sw.Sw.released(ts, rows)}
   +v = S.Ue.moved(ue, assoc, ran, stream, p)
   +a = Sw.Sw.sessions(ts, rows, S.State.pfcp_seq(st))
   +b : N.GOut() = (S.Put{key, v}, [])
@@ -324,9 +324,16 @@ def L.amf.path_switch.stored_capabilities(st, entropy, assoc, stream, len1, byte
 # The switch's guard fires
 # ------------------------
 
-def L.amf.path_switch.guard_fails(st, entropy, k, u, g, ctx, nh, released, key, j, t, more, psi, ps, g2, pti, accept, request, et, ep):
-  +o = Gsm.Gsm.switch_expired(st, k, u, released)
+def Gs.ended(+k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +released: List<&2, U32>, +cfg: Maybe<&2, S.Cfg>) -> {Gsm.Gsm.switch_end(k, u, ctx, nh, released, [], cfg) == Gsm.Gsm.switch_failed(k, u, List.append(&2, U32, released, [])) : N.GOut()}:
+  match cfg:
+    case None{}:
+      {==}
+    case Some{c}:
+      {==}
+
+def L.amf.path_switch.guard_settles(st, entropy, k, u, g, ctx, nh, released, cfg, j, t, more, seq, psi, ps, g2, pti, accept, request, et, ep):
+  +o = Gsm.Gsm.switch_expired(st, k, u, ctx, nh, released)
   set = Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.State.ues(st)), Some{u}, et)
-  sep = Equal.sym(S.Phase, S.Ue.phase(u), S.Switching{g, ctx, nh, released}, ep)
+  sep = Equal.sym(S.Phase, S.Ue.phase(u), S.Switching{ctx, nh, released}, ep)
   e0 : {K.Kernel.step(st, F.TimerFired{k}, entropy) == N.Step.of(st, o) : N.Step()} = (%set : {N.Step.of(st, K.Kernel.fired_ue(st, k, _)) == N.Step.of(st, o) : N.Step()}; (%sep : {N.Step.of(st, Gmm.Gmm.expired(st, k, u, _)) == N.Step.of(st, o) : N.Step()}; {==}))
-  (e0, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, {==}))))))))))
+  (e0, (Gs.ended(k, u, ctx, nh, released, cfg), ({==}, (e => (%Equal.sym(Bool, S.Session.known(t), True{}, e) : {Up.N4.delete_if(j, t, seq, q => Up.N4.deletions(more, q), _) == N.Out.join((S.Both{S.Aside{S.Revar{j, S.SVar{S.Session.up_seid(t), seq, S.Deleting{S.Guard{0}, Up.N4.delete(S.Session.up_seid(t), seq)}}}}, S.Aside{S.BumpSeq{1}}}, [N.Pfcp{S.Session.tag(t), Up.N4.delete(S.Session.up_seid(t), seq)}, N.TimerStart{None{}, j, Up.N4.t1_ms()}]), Up.N4.deletions(more, U32.add(seq, 1))) : N.GOut()}; {==}), (e => (%Equal.sym(Bool, S.Session.known(t), False{}, e) : {Up.N4.delete_if(j, t, seq, q => Up.N4.deletions(more, q), _) == N.Out.join((S.Aside{S.DelSession{j}}, []), Up.N4.deletions(more, seq)) : N.GOut()}; {==}), ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, ({==}, {==}))))))))))))))))))))))))

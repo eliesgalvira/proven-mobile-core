@@ -11,6 +11,7 @@ import ../table.bend as Tb
 import ../state.bend as S
 import ../step.bend as K
 import ../amf/ngap.bend as N
+import ../smf/gsm.bend as Gsm
 import ./lib/check.bend as C
 import ./lib/vec.bend as V
 import ./lib/amf.bend as A
@@ -62,12 +63,56 @@ def doubled(r: Result<&2, &2, B.Err, W.PathSwitchRequest.View>) -> Ap.Bits():
     case _:
       []
 
+# The request naming PDU session 2 to switch too, to the tunnel of session 1.
+def and_two(items: G.PDUSessionResourceToBeSwitchedDLList()) -> G.PDUSessionResourceToBeSwitchedDLList():
+  match items:
+    case G.PDUSessionResourceToBeSwitchedDLItem{psi, +transfer, x} <> more:
+      [G.PDUSessionResourceToBeSwitchedDLItem{1, transfer, None{}}, G.PDUSessionResourceToBeSwitchedDLItem{2, transfer, None{}}]
+    case _:
+      []
+
+def switching_two(r: Result<&2, &2, B.Err, W.PathSwitchRequest.View>) -> Ap.Bits():
+  match r:
+    case Done{W.PathSwitchRequest.View{ran, amf, uli, caps, items, failed, rrc}}:
+      G.PDUSessionResourceToBeSwitchedDLList.write(and_two(items), 0n, [])
+    case _:
+      []
+
 def second(xs: List<&2, B.Bytes()>) -> B.Bytes():
   match xs:
     case x <> y <> more:
       y
     case _:
       []
+
+# The PDU session the state after the first answer holds as active.
+def switched_of(+o: N.Step()) -> List<&2, U32>:
+  Gsm.Gsm.active_psis(1, S.State.sessions(K.Kernel.state(o)))
+
+def other(psis: List<&2, U32>) -> U32:
+  match psis:
+    case 1 <> more:
+      2
+    case _:
+      1
+
+# The switch's guard fires with one session switched and the other still
+# waiting for the UPF: acknowledged (TS 38.413 §8.4.4.2), the one waiting
+# counted as refused, its late answer ignored.
+def guard_after_one(+msgs: List<&2, V.Vec>, +st: S.State, +psr: B.Bytes()) -> IO(Unit):
+  do IO<Unit>:
+    +o1 : N.Step() = H.step(H.with_session(st, 2), H.on(2, H.with_ie(76, switching_two(W.PathSwitchRequest.view(A.ies_of(Fr.Pdu.read(psr)))), psr)))
+    +mods : List<&2, B.Bytes()> = Pc.pfcp_sends(K.Kernel.frames(o1))
+    +o2 : N.Step() = H.step(K.Kernel.state(o1), Pc.pfcp_event(Pc.with_seq(H.hex(msgs, 53n), Pc.pfcp_seq(Pc.head_or_empty(mods)))))
+    C.Check.report("two sessions to switch, the UPF accepts the first: nothing answered yet", Bool.and(A.phase_is(K.Kernel.state(o2), "switching"), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), mods), 2n), Nat.is_eq(List.length(&2, F.Action, A.sends(K.Kernel.frames(o2))), 0n))))
+    +o3 : N.Step() = H.step(K.Kernel.state(o2), F.TimerFired{1})
+    +sent : List<&2, F.Action> = A.sends(K.Kernel.frames(o3))
+    +ack : B.Bytes() = A.first_bytes(sent)
+    +left : B.Bytes() = H.ie(77, ack)
+    C.Check.report("the switch's guard fires then: Path Switch Request Acknowledge to gNB 2, one session switched and the other released, the UE registered, no Failure and no UE release", Bool.and(H.is_pdu(ack, 1, 25), Bool.and(A.phase_is(K.Kernel.state(o3), "registered"), Bool.and(B.bytes_eq(left, Ap.pack(G.PDUSessionResourceSwitchedList.write(N.Ngap.switched(switched_of(o2)), 0n, []))), Bool.and(Bool.not(B.bytes_eq(H.ie(68, ack), [])), Nat.is_eq(List.length(&2, F.Action, sent), 2n))))))
+    C.Check.report("the session still waiting: its Session Deletion Request, then PDU Session Release Command #26 to the UE", Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o3))), 54), B.bytes_eq(H.dl_plain(A.first_bytes(List.drop(&2, F.Action, sent, 1n))), H.release_plain(other(switched_of(o2))))))
+    +o4 : N.Step() = H.step(K.Kernel.state(o3), Pc.pfcp_event(Pc.with_seq(H.hex(msgs, 53n), Pc.pfcp_seq(second(mods)))))
+    C.Check.report("the UPF's late acceptance of it: logged, nothing sent, nothing changed", Bool.and(H.unchanged(K.Kernel.state(o3), o4), Nat.is_eq(List.length(&2, F.Action, A.sends(K.Kernel.frames(o4))), 0n)))
 
 def main() -> IO(Unit):
   do IO<Unit>:
@@ -130,3 +175,4 @@ def main() -> IO(Unit):
     +o_guard : N.Step() = H.step(st1, F.TimerFired{1})
     +sent_guard : List<&2, F.Action> = A.sends(K.Kernel.frames(o_guard))
     C.Check.report("the switch's guard fires: Path Switch Request Failure to gNB 2 naming the session still waiting for the UPF (TS 38.413 §8.4.4.3), then the UE released by gNB 2", Bool.and(A.phase_is(K.Kernel.state(o_guard), "releasing"), Bool.and(H.is_pdu(A.first_bytes(sent_guard), 2, 25), Bool.and(B.bytes_eq(H.ie(69, A.first_bytes(sent_guard)), Ap.pack(G.PDUSessionResourceReleasedListPSFail.write(N.Ngap.released_fail([1], N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())), 0n, []))), H.is_pdu(A.first_bytes(List.drop(&2, F.Action, sent_guard, 1n)), 0, 41)))))
+    guard_after_one(msgs, st, psr)

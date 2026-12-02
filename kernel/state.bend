@@ -235,27 +235,27 @@ def Side.unanswered(m: Maybe<&2, Side>, +a: U32) -> Bool:
       False{}
 
 # Where a UE is in registration. Every phase but Registered carries the guard
-# timer that bounds it (T3570 identifying, T3560 authenticating and in
-# security mode, T3550 setting up the context, the Path Switch waiting on the
-# UPF, the N2 handover's preparation then completion, and the wait for the
-# gNB's UE Context Release Complete), so no context waits forever. The N2
-# handover's guard is never retried, so its phase holds no retry count. A UE
-# in N2 handover stays with its owner, the source, until the target's
-# Handover Notify; it holds the {NH, NCC} sent to the target, and the PDU
-# session identities it is owed the release of: those of the sessions dropped
-# after their Accept while the handover is pending, released once its route
-# is fixed (Phase.owe). A registered UE keeps
-# the side its last N2 handover released until it leaves Registered or that
-# side's association is re-initialised. Created
-# is a context the InitialUEMessage has just made, before its first procedure
-# places it; no stored context is in it (amf.contexts.guarded). The SUPI a
-# SUCI de-conceals to stays in Authenticating, out of the SUPI index, until
-# 5G-AKA verifies it. A registered UE whose NAS COUNT nears its end renews
-# its keys (Renewing, under T3560): its context stays in force through the
-# new challenge, and the context Security Mode takes into use replaces it
-# while the old one is kept, retired, until the UE completes. Until then no
-# NAS message may go to the UE (TS 33.501 §6.7.2), so, as in N2 handover,
-# St.Phase.ctx gives no context and a session's release is owed.
+# timer that bounds it (T3570 identifying, T3560 authenticating and in security
+# mode, T3550 setting up the context, the Path Switch waiting on the UPF, the
+# N2 handover's preparation then completion, and the wait for the gNB's UE
+# Context Release Complete), so no context waits forever. The Path Switch's
+# guard and the N2 handover's are never retried, so their phases hold no retry
+# count. A UE in N2 handover stays with its owner, the source, until the
+# target's Handover Notify; it holds the {NH, NCC} sent to the target, and the
+# PDU session identities it is owed the release of: those of the sessions
+# dropped after their Accept while the handover is pending, released once its
+# route is fixed (Phase.owe). A registered UE keeps the side its last N2
+# handover released until it leaves Registered or that side's association is
+# re-initialised. Created is a context the InitialUEMessage has just made,
+# before its first procedure places it; no stored context is in it
+# (amf.contexts.guarded). The SUPI a SUCI de-conceals to stays in
+# Authenticating, out of the SUPI index, until 5G-AKA verifies it. A registered
+# UE whose NAS COUNT nears its end renews its keys (Renewing, under T3560): its
+# context stays in force through the new challenge, and the context Security
+# Mode takes into use replaces it while the old one is kept, retired, until the
+# UE completes. Until then no NAS message may go to the UE (TS 33.501 §6.7.2),
+# so, as in N2 handover, St.Phase.ctx gives no context and a session's release
+# is owed.
 type Phase is Data:
   Created{}
   Identifying{guard: Guard}
@@ -263,7 +263,7 @@ type Phase is Data:
   SecurityMode{guard: Guard, ctx: N.Nas.Ctx, k_amf: B.Bytes()}
   ContextSetup{guard: Guard, ctx: N.Nas.Ctx, nh: Nh, response: Bool, complete: Bool}
   Registered{ctx: N.Nas.Ctx, nh: Nh, released: Maybe<&2, Side>}
-  Switching{guard: Guard, ctx: N.Nas.Ctx, nh: Nh, released: List<&2, U32>}
+  Switching{ctx: N.Nas.Ctx, nh: Nh, released: List<&2, U32>}
   Handover{ctx: N.Nas.Ctx, nh: Nh, source: U32, leg: Leg, owed: List<&2, U32>}
   Renewing{guard: Guard, ctx: N.Nas.Ctx, nh: Nh, step: Renewal}
   Releasing{guard: Guard}
@@ -306,8 +306,8 @@ def Phase.guard(p: Phase) -> Maybe<&2, Guard>:
       Some{guard}
     case Registered{ctx, nh, released}:
       None{}
-    case Switching{guard, ctx, nh, released}:
-      Some{guard}
+    case Switching{ctx, nh, released}:
+      Some{Guard{0}}
     case Handover{ctx, nh, source, leg, owed}:
       Some{Guard{0}}
     case Renewing{guard, ctx, nh, step}:
@@ -335,8 +335,6 @@ def Phase.with_guard(p: Phase, g: Guard) -> Phase:
       SecurityMode{g, ctx, k_amf}
     case ContextSetup{guard, ctx, nh, response, complete}:
       ContextSetup{g, ctx, nh, response, complete}
-    case Switching{guard, ctx, nh, released}:
-      Switching{g, ctx, nh, released}
     case Renewing{guard, ctx, nh, step}:
       Renewing{g, ctx, nh, step}
     case Releasing{guard}:
@@ -353,7 +351,7 @@ def Phase.ctx(p: Phase) -> Maybe<&2, N.Nas.Ctx>:
       Some{ctx}
     case Registered{ctx, nh, released}:
       Some{ctx}
-    case Switching{guard, ctx, nh, released}:
+    case Switching{ctx, nh, released}:
       Some{ctx}
     case Renewing{guard, ctx, nh, step}:
       Renewal.ctx(step, ctx)
@@ -381,8 +379,8 @@ def Phase.with_ctx(p: Phase, c: N.Nas.Ctx) -> Phase:
       ContextSetup{guard, c, nh, response, complete}
     case Registered{ctx, nh, released}:
       Registered{c, nh, released}
-    case Switching{guard, ctx, nh, released}:
-      Switching{guard, c, nh, released}
+    case Switching{ctx, nh, released}:
+      Switching{c, nh, released}
     case Renewing{guard, ctx, nh, step}:
       Renewing{guard, c, nh, step}
     case other:
@@ -469,7 +467,7 @@ def Phase.nh(p: Phase) -> Maybe<&2, Nh>:
       Some{nh}
     case Registered{ctx, nh, released}:
       Some{nh}
-    case Switching{guard, ctx, nh, released}:
+    case Switching{ctx, nh, released}:
       Some{nh}
     case Handover{ctx, nh, source, leg, owed}:
       Some{nh}
@@ -772,6 +770,14 @@ def SPhase.guard(p: SPhase) -> Maybe<&2, Guard>:
       Some{guard}
     case Active{}:
       None{}
+
+# A session repointed by a Path Switch or an N2 handover, waiting for the UPF.
+def SPhase.repointing(p: SPhase) -> Bool:
+  match p:
+    case Repointing{guard, request}:
+      True{}
+    case _:
+      False{}
 
 # Not being deleted: a session belongs to its UE until it is.
 def SPhase.live(p: SPhase) -> Bool:
@@ -1284,8 +1290,9 @@ def Sessions.each(+key: U32, +e: SEach, sessions: Tb.Table(Session)) -> Bool:
       Bool.and(Bool.or(Bool.not(U32.is_eq(k, key)), SEach.holds(e, s)), Sessions.each(key, e, more))
 
 # Which sessions to keep: those not of a UE, those of one UE, those owned, the
-# orphans, those clear of a session, the victims of one, all but a key. A
-# session being deleted is of no UE and owned (Session.tag, Session.owned).
+# orphans, those clear of a session, the victims of one, all but a key, those
+# of a UE being repointed. A session being deleted is of no UE and owned
+# (Session.tag, Session.owned).
 type SSieve is Data:
   SOthers{ue: U32}
   SOf{ue: U32}
@@ -1294,8 +1301,9 @@ type SSieve is Data:
   SClear{key: U32, s: Session}
   SVictims{key: U32, s: Session}
   SExcept{key: U32}
+  SRepointing{ue: U32}
 
-def SSieve.keeps(s: SSieve, k: U32, t: Session) -> Bool:
+def SSieve.keeps(s: SSieve, k: U32, +t: Session) -> Bool:
   match s:
     case SOthers{ue}:
       Bool.not(Maybe.same_u32(Session.tag(t), Some{ue}))
@@ -1311,6 +1319,8 @@ def SSieve.keeps(s: SSieve, k: U32, t: Session) -> Bool:
       Bool.and(Bool.not(U32.is_eq(k, key)), Session.conflicts(u, t))
     case SExcept{key}:
       Bool.not(U32.is_eq(k, key))
+    case SRepointing{ue}:
+      Bool.and(Maybe.same_u32(Session.tag(t), Some{ue}), SPhase.repointing(Session.phase(t)))
 
 def Sessions.sift(+s: SSieve, sessions: Tb.Table(Session)) -> Tb.Table(Session):
   match sessions:

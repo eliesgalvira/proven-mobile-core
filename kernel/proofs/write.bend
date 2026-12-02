@@ -109,7 +109,7 @@ def Ow.phase_grows(-f: List<&2, U32> -> Bool, +p: S.Phase, +q: U32, +h: {f(S.Pha
       h
     case S.Registered{ctx, nh, released}:
       h
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       h
     case S.Releasing{guard}:
       h
@@ -434,7 +434,7 @@ def Wr.plain_ctx(p: S.Phase, +c: Sec.Nas.Ctx, +h: {Tb.Table.present(Sec.Nas.Ctx,
       {==}
     case S.Registered{ctx, nh, released}:
       {==}
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       {==}
     case S.Renewing{guard, ctx, nh, S.Challenge{av, resynced}}:
       {==}
@@ -473,7 +473,7 @@ def Wr.bare_owed(p: S.Phase, +h: {S.Phase.nas(p) == None{} : Maybe<&2, Sec.Nas.C
       {==}
     case S.Registered{ctx, nh, released}:
       {==}
-    case S.Switching{guard, ctx, nh, released}:
+    case S.Switching{ctx, nh, released}:
       {==}
     case S.Releasing{guard}:
       {==}
