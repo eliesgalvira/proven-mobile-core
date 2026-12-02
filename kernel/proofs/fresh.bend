@@ -1770,13 +1770,13 @@ def Fs.failed_last_ii(+key: U32, +ue: S.Ue, +seq: U32, +m: Maybe<&2, Sigma<&2, &
         case False{}:
           Fs.failed_ii(key, ue, seq, m, c)
 
-def Fs.faileds_ii(+st: S.State, +key: U32, +ue: S.Ue, +items: G.PDUSessionResourceFailedToSetupListSURes(), +seen: List<&2, U32>, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>) -> Fs.Ii(key, c, Gsm.Gsm.faileds(st, key, ue, items, seen, seq, c)):
+def Fs.faileds_ii(+st: S.State, +key: U32, +ue: S.Ue, +items: G.PDUSessionResourceFailedToSetupListSURes(), +oks: List<&2, U32>, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>) -> Fs.Ii(key, c, Gsm.Gsm.faileds(st, key, ue, items, oks, seq, c)):
   match items:
     case Nil{}:
       Fs.ii_mute(key, c, (S.Keep{}, []), {==})
     case G.PDUSessionResourceFailedToSetupItemSURes{+psi, transfer, x} <> +more:
-      +a = Gsm.Gsm.failed_last(key, ue, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)
-      Fs.ii_then(key, c, Gsm.Gsm.after((S.Aside{S.BumpSeq{1}}, []), a), c2 => Gsm.Gsm.faileds(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2), Fs.ii_after(key, c, (S.Aside{S.BumpSeq{1}}, []), a, {==}, Fs.failed_last_ii(key, ue, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)), +c2 => Fs.faileds_ii(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2))
+      +a = Gsm.Gsm.failed_last(key, ue, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, oks), c)
+      Fs.ii_then(key, c, Gsm.Gsm.after((S.Aside{S.BumpSeq{1}}, []), a), c2 => Gsm.Gsm.faileds(st, key, ue, more, oks, U32.add(seq, 1), c2), Fs.ii_after(key, c, (S.Aside{S.BumpSeq{1}}, []), a, {==}, Fs.failed_last_ii(key, ue, seq, S.Sessions.by_psi(key, psi, S.State.sessions(st)), Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, oks), c)), +c2 => Fs.faileds_ii(st, key, ue, more, oks, U32.add(seq, 1), c2))
 
 def Fs.results_ii(+st: S.State, +key: U32, +ue: S.Ue, +oks: G.PDUSessionResourceSetupListSURes(), +fails: G.PDUSessionResourceFailedToSetupListSURes(), +seq: U32, +seq2: U32, +c: Maybe<&2, Sec.Nas.Ctx>) -> Fs.Ii(key, c, Gsm.Gsm.then(Gsm.Gsm.set_ups(st, key, ue, oks, fails, [], seq, c), c2 => Gsm.Gsm.faileds(st, key, ue, fails, Gsm.Gsm.ok_psis(oks), seq2, c2))):
   Fs.ii_then(key, c, Gsm.Gsm.set_ups(st, key, ue, oks, fails, [], seq, c), c2 => Gsm.Gsm.faileds(st, key, ue, fails, Gsm.Gsm.ok_psis(oks), seq2, c2), Fs.set_ups_ii(st, key, ue, oks, fails, [], seq, c), +c2 => Fs.faileds_ii(st, key, ue, fails, Gsm.Gsm.ok_psis(oks), seq2, c2))

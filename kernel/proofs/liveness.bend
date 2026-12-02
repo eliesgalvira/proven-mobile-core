@@ -4618,14 +4618,14 @@ def Lw.failed_last(+st: S.State, +key: U32, +ue: S.Ue, +seq: U32, +m: Maybe<&2, 
         case False{}:
           Lw.failed(st, key, ue, seq, m, c, ekey, em, eg)
 
-def Lw.faileds(+st: S.State, +key: U32, +ue: S.Ue, +items: G.PDUSessionResourceFailedToSetupListSURes(), +seen: List<&2, U32>, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>, +ekey: {Lv.held(st, key) == True{} : Bool}) -> {Lv.okf0(st, Gsm.Gsm.Item.out(Gsm.Gsm.faileds(st, key, ue, items, seen, seq, c))) == True{} : Bool}:
+def Lw.faileds(+st: S.State, +key: U32, +ue: S.Ue, +items: G.PDUSessionResourceFailedToSetupListSURes(), +oks: List<&2, U32>, +seq: U32, +c: Maybe<&2, Sec.Nas.Ctx>, +ekey: {Lv.held(st, key) == True{} : Bool}) -> {Lv.okf0(st, Gsm.Gsm.Item.out(Gsm.Gsm.faileds(st, key, ue, items, oks, seq, c))) == True{} : Bool}:
   match items:
     case Nil{}:
       {==}
     case G.PDUSessionResourceFailedToSetupItemSURes{+psi, transfer, x} <> +more:
       +m = S.Sessions.by_psi(key, psi, S.State.sessions(st))
-      +a = Gsm.Gsm.failed_last(key, ue, seq, m, Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c)
-      PW.It.then(o => {Lv.okf0(st, o) == True{} : Bool}, Lw.join(st), Gsm.Gsm.after((S.Aside{S.BumpSeq{1}}, []), a), c2 => Gsm.Gsm.faileds(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2), PW.It.after(o => {Lv.okf0(st, o) == True{} : Bool}, Lw.join(st), (S.Aside{S.BumpSeq{1}}, []), a, {==}, Lw.failed_last(st, key, ue, seq, m, Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, seen), c, ekey, Lv.by_psi(key, psi, S.State.sessions(st)), Lv.got_by_psi(key, psi, S.State.sessions(st)))), +c2 => Lw.faileds(st, key, ue, more, psi <> seen, U32.add(seq, 1), c2, ekey))
+      +a = Gsm.Gsm.failed_last(key, ue, seq, m, Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, oks), c)
+      PW.It.then(o => {Lv.okf0(st, o) == True{} : Bool}, Lw.join(st), Gsm.Gsm.after((S.Aside{S.BumpSeq{1}}, []), a), c2 => Gsm.Gsm.faileds(st, key, ue, more, oks, U32.add(seq, 1), c2), PW.It.after(o => {Lv.okf0(st, o) == True{} : Bool}, Lw.join(st), (S.Aside{S.BumpSeq{1}}, []), a, {==}, Lw.failed_last(st, key, ue, seq, m, Gsm.Gsm.named_failed(psi, more), S.Owed.has(psi, oks), c, ekey, Lv.by_psi(key, psi, S.State.sessions(st)), Lv.got_by_psi(key, psi, S.State.sessions(st)))), +c2 => Lw.faileds(st, key, ue, more, oks, U32.add(seq, 1), c2, ekey))
 
 def Lw.results(+st: S.State, +key: U32, +ue: S.Ue, +oks: G.PDUSessionResourceSetupListSURes(), +fails: G.PDUSessionResourceFailedToSetupListSURes(), +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}) -> {Lv.okf(st, Gsm.Gsm.results(st, key, ue, oks, fails)) == True{} : Bool}:
   +seq = S.State.pfcp_seq(st)

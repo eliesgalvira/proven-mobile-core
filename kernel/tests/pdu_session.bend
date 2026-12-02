@@ -68,12 +68,19 @@ def items_of(r: Result<&2, &2, B.Err, W.PDUSessionResourceSetupRequest.View>) ->
 def setup_items(bytes: B.Bytes()) -> G.PDUSessionResourceSetupListSUReq():
   items_of(W.PDUSessionResourceSetupRequest.view(A.ies_of(Fr.Pdu.read(bytes))))
 
-def failed_ie(psi: U32) -> Fr.Ie:
-  N.Ngap.ie(58, Fr.Criticality.ignore(), G.PDUSessionResourceFailedToSetupListSURes.write([G.PDUSessionResourceFailedToSetupItemSURes{psi, Ap.pack(G.PDUSessionResourceSetupUnsuccessfulTransfer.write(G.PDUSessionResourceSetupUnsuccessfulTransfer{N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified()), None{}, None{}}, 0n, [])), None{}}], 0n, []))
+def failed_items(psis: List<&2, U32>) -> G.PDUSessionResourceFailedToSetupListSURes():
+  match psis:
+    case Nil{}:
+      []
+    case psi <> more:
+      G.PDUSessionResourceFailedToSetupItemSURes{psi, Ap.pack(G.PDUSessionResourceSetupUnsuccessfulTransfer.write(G.PDUSessionResourceSetupUnsuccessfulTransfer{N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified()), None{}, None{}}, 0n, [])), None{}} <> failed_items(more)
 
-# A PDU Session Resource Setup Response from the gNB that failed the session.
-def setup_failure(ran: B.Bytes()) -> B.Bytes():
-  N.Ngap.pdu(Fr.Pdu.successful(), 29, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), failed_ie(1)])
+def failed_ie(psis: List<&2, U32>) -> Fr.Ie:
+  N.Ngap.ie(58, Fr.Criticality.ignore(), G.PDUSessionResourceFailedToSetupListSURes.write(failed_items(psis), 0n, []))
+
+# A PDU Session Resource Setup Response from the gNB that failed the sessions.
+def setup_failure(ran: B.Bytes(), psis: List<&2, U32>) -> B.Bytes():
+  N.Ngap.pdu(Fr.Pdu.successful(), 29, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), failed_ie(psis)])
 
 # Warning log lines among the actions.
 def warns(actions: List<&2, F.Action>) -> Nat:
@@ -105,7 +112,7 @@ def setup_twice(ran: B.Bytes(), oks: G.PDUSessionResourceSetupListSURes()) -> B.
 def setup_and_failed(ran: B.Bytes(), oks: G.PDUSessionResourceSetupListSURes()) -> B.Bytes():
   match oks:
     case G.PDUSessionResourceSetupItemSURes{+psi, transfer, x} <> more:
-      N.Ngap.pdu(Fr.Pdu.successful(), 29, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), N.Ngap.ie(75, Fr.Criticality.ignore(), G.PDUSessionResourceSetupListSURes.write([G.PDUSessionResourceSetupItemSURes{psi, transfer, None{}}], 0n, [])), failed_ie(psi)])
+      N.Ngap.pdu(Fr.Pdu.successful(), 29, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), N.Ngap.ie(75, Fr.Criticality.ignore(), G.PDUSessionResourceSetupListSURes.write([G.PDUSessionResourceSetupItemSURes{psi, transfer, None{}}], 0n, [])), failed_ie([psi])])
     case _:
       []
 
@@ -138,7 +145,7 @@ def release_nas(+ran: B.Bytes(), +bytes: B.Bytes()) -> B.Bytes():
 # One naming PDU session 1 set up with a transfer that does not decode, and
 # PDU session 2 failed.
 def setup_mixed(ran: B.Bytes()) -> B.Bytes():
-  N.Ngap.pdu(Fr.Pdu.successful(), 29, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), N.Ngap.ie(75, Fr.Criticality.ignore(), G.PDUSessionResourceSetupListSURes.write(A.unreadable_items([1]), 0n, [])), failed_ie(2)])
+  N.Ngap.pdu(Fr.Pdu.successful(), 29, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), N.Ngap.ie(75, Fr.Criticality.ignore(), G.PDUSessionResourceSetupListSURes.write(A.unreadable_items([1]), 0n, [])), failed_ie([2])])
 
 # Two protected NAS messages under consecutive sequence numbers.
 def consecutive(msgs: List<&2, B.Bytes()>) -> Bool:
@@ -354,8 +361,10 @@ def main() -> IO(Unit):
     +o_mixed : N.Step() = step(st_two, A.data(1, setup_mixed(ran)))
     +mixed : List<&2, B.Bytes()> = N.Acts.nas(1, K.Kernel.actions(o_mixed))
     C.Check.report("one response sets session 1 up with a transfer that does not decode and fails session 2: PDU Session Release Command for 1, then Establishment Reject #26 for 2, under consecutive sequence numbers, nas_sec.downlink_fresh kept", Bool.and(consecutive(mixed), Bool.and(B.bytes_eq(inner(Pc.head_or_empty(mixed)), rel_cmd), A.fresh(st_two, 1, o_mixed))))
-    +o_gnb : N.Step() = step(st2, A.data(1, setup_failure(ran)))
+    +o_gnb : N.Step() = step(st2, A.data(1, setup_failure(ran, [1])))
     C.Check.report("the gNB fails the setup: Session Deletion at the UPF, Establishment Reject #26, the session being deleted", Bool.and(Pc.sphase_is(K.Kernel.state(o_gnb), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_gnb))), 54), B.bytes_eq(inner(A.nas_of(A.first_bytes(A.sends(K.Kernel.frames(o_gnb))))), [126, 0, 104, 1, 0, 5, 46, 1, 1, 195, 26, 18, 1]))))
+    +o_gnb2 : N.Step() = step(st2, A.data(1, setup_failure(ran, [1, 1])))
+    C.Check.report("the gNB names the session twice, both times as failed: its Accept was never forwarded (TS 24.501 §6.4.1.7 e), so Establishment Reject #26 once, no Release Command, Session Deletion at the UPF", Bool.and(Pc.sphase_is(K.Kernel.state(o_gnb2), "deleting"), Bool.and(U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_gnb2))), 54), Bool.and(Nat.is_eq(List.length(&2, F.Action, A.sends(K.Kernel.frames(o_gnb2))), 1n), B.bytes_eq(inner(A.nas_of(A.first_bytes(A.sends(K.Kernel.frames(o_gnb2))))), [126, 0, 104, 1, 0, 5, 46, 1, 1, 195, 26, 18, 1])))))
     +o_dnn : N.Step() = step(st_reg, A.data(1, A.uplink(ran, uli, A.ue_protect(2, ul_transport(A.hex_of(A.entry(32n, msgs), "hex"), [37, 4, 3, 102, 111, 111])))))
     C.Check.report("an unknown DNN: Establishment Reject #27, no session, no PFCP", Bool.and(Nat.is_eq(Pc.session_count(K.Kernel.state(o_dnn)), 0n), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_dnn))), 0n), B.bytes_eq(inner(A.nas_of(A.first_bytes(A.sends(K.Kernel.frames(o_dnn))))), [126, 0, 104, 1, 0, 5, 46, 1, 1, 195, 27, 18, 1]))))
     +st_small : S.State = A.registered_with(List.append(&2, T.Tlv, A.config([T.Tlv.make(32, A.subscriber([0, 0, 0, 0, 0, 32]))]), [T.Tlv.make(10, [31])]), msgs)
