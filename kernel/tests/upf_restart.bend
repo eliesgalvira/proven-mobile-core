@@ -98,6 +98,8 @@ def forged(+st: S.State) -> IO(Unit):
     C.Check.report("a Heartbeat Response with a larger stamp and another sequence number than ours: nothing at all", Bool.and(untouched(o_wrong), Nat.is_eq(List.length(&2, N.Act, K.Kernel.actions(o_wrong)), 0n)))
     +o_less : N.Step() = to(o, answer(o, 99))
     C.Check.report("the answer to ours with a smaller stamp: discarded, the request still outstanding", Bool.and(sends(o_less, []), Bool.and(untouched(o_less), up(o_less))))
+    +o_bare : N.Step() = to(o, Pc.pfcp_event(Up.N4.msg(2, None{}, Pc.last_seq(Pc.pfcp_sends(K.Kernel.frames(o)), 0), [])))
+    C.Check.report("the answer to ours with no stamp: the same", Bool.and(sends(o_bare, []), Bool.and(untouched(o_bare), up(o_bare))))
 
 # The UPF, its stamp 100, answers the last request a step sent, and those its
 # answers bring, three at most.
@@ -192,6 +194,43 @@ def numbers(+msgs: List<&2, V.Vec>) -> IO(Unit):
     +st : S.State = round(H.with_session(H.active(msgs), 2))
     +o5 : N.Step() = H.step(st, Pc.pfcp_event(Up.N4.msg(55, Some{[0, 0, 0, 0, 0, 0, 0, 2]}, seq1(S.State.sessions(st)), [Up.N4.byte(19, 1)])))
     C.Check.report("a Session Deletion Response whose number an active session was once asked under: the one being deleted goes", Bool.and(sessions(o5, 1n), Pc.sphase_is(K.Kernel.state(o5), "active")))
+
+# Messages numbered one after another from q on.
+def numbered(msgs: List<&2, B.Bytes()>, +q: U32) -> Bool:
+  match msgs:
+    case Nil{}:
+      True{}
+    case m <> more:
+      Bool.and(U32.is_eq(Pc.pfcp_seq(m), q), numbered(more, U32.add(q, 1)))
+
+# A step from st sends requests of the types ks, the first numbered skip after the
+# number st has next, and spends n numbers.
+def spends(+st: S.State, skip: U32, ks: List<&2, U32>, n: U32, +o: N.Step()) -> Bool:
+  +q : U32 = S.State.pfcp_seq(st)
+  Bool.and(sends(o, ks), Bool.and(numbered(Pc.pfcp_sends(K.Kernel.frames(o)), U32.add(q, skip)), U32.is_eq(S.State.pfcp_seq(K.Kernel.state(o)), U32.add(q, n))))
+
+# The UPF refuses with cause 72 the Session Modification Request a step sent.
+def unheld(+o: N.Step()) -> N.Step():
+  to(o, Pc.pfcp_event(Up.N4.msg(53, Some{[0, 0, 0, 0, 0, 0, 0, 2]}, Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(o))), [Up.N4.byte(19, 72)])))
+
+# Every request of ours spends its sequence number, so no two have the same until
+# the 24 bits go round.
+def spent(+msgs: List<&2, V.Vec>, +st: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +kn : S.State = known(st, 100)
+    +b1 : N.Step() = fire(kn)
+    +b2 : N.Step() = fire(K.Kernel.state(to(b1, answer(b1, 100))))
+    C.Check.report("two Heartbeat Requests in a row: one number, then the next", Bool.and(spends(kn, 0, [1], 1, b1), spends(K.Kernel.state(b1), 0, [1], 1, b2)))
+    C.Check.report("a Session Establishment Request spends its number", spends(H.registered(msgs), 0, [50], 1, H.asked(msgs)))
+    +set : S.State = H.setting(msgs)
+    +m : N.Step() = H.step(set, H.on(1, H.hex(msgs, 40n)))
+    C.Check.report("a Session Modification Request: one number spent for the session the gNB named, one for the request", spends(set, 0, [52], 2, m))
+    +two : S.State = H.with_session(st, 2)
+    C.Check.report("a Path Switch of one session of two: the Session Modification Request, then the Session Deletion Request under the next number, one number spent per session and one more for the deletion", spends(two, 0, [52, 54], 3, H.step(two, H.on(2, H.hex(msgs, 51n)))))
+    C.Check.report("the gNB's association down with two sessions: two Session Deletion Requests, a number each", spends(two, 0, [54, 54], 2, H.step(two, F.NgapAssocDown{1})))
+    C.Check.report("cause 72 to a Session Modification Request: the Session Deletion Request and the Association Setup Request under the next two numbers, and neither is next", spends(K.Kernel.state(m), 0, [54, 5], 3, unheld(m)))
+    +c : N.Step() = H.asked(msgs)
+    C.Check.report("cause 72 to a Session Establishment Request: the Association Setup Request's number, the one after the next, is spent", spends(K.Kernel.state(c), 1, [5], 2, to(c, Pc.pfcp_event(Pc.with_cause(Pc.with_seq(H.hex(msgs, 36n), Pc.pfcp_seq(Pc.first_pfcp(K.Kernel.frames(c)))), 72)))))
 
 def restarted(+msgs: List<&2, V.Vec>, +st: S.State) -> IO(Unit):
   do IO<Unit>:
@@ -327,6 +366,7 @@ def main() -> IO(Unit):
     blind(msgs, st)
     first(st)
     numbers(msgs)
+    spent(msgs, st)
     restarted(msgs, st)
     handed(msgs, st)
     renewed(msgs, st)

@@ -6210,7 +6210,7 @@ def Lw.alive_stamp(+st: S.State, +known: Maybe<&2, U32>, +request: B.Bytes(), +q
     case None{}:
       {==}
     case Some{+s}:
-      Lw.alive_as(st, known, request, q, resent, s, Up.Stamp.against(known, s), el)
+      Lw.alive_as(st, known, request, q, resent, s, Up.N4.stamp_cmp(known, s), el)
 
 def Lw.alive_seq(+st: S.State, +known: Maybe<&2, U32>, +request: B.Bytes(), +q: U32, +resent: U32, +stamp: Maybe<&2, U32>, +ok: Bool, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}) -> {Lv.okf(st, Up.N4.alive_seq(st, known, stamp, ok)) == True{} : Bool}:
   match ok:
@@ -6248,7 +6248,7 @@ def Lw.asked_by(+st: S.State, +seq: U32, +stamp: Maybe<&2, U32>) -> {Lv.okf(st, 
     case None{}:
       {==}
     case Some{+s}:
-      Lw.asked_as(st, seq, Up.Stamp.against(Up.Link.stamp(S.N4.link(S.State.n4(st))), s))
+      Lw.asked_as(st, seq, Up.N4.stamp_cmp(Up.Link.stamp(S.N4.link(S.State.n4(st))), s))
 
 def Dw.k4(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, +eo: {U32.is_eq(Pf.Msg.kind(msg), Pf.Type.session_deletion_response()) == b : Bool}, lift: Dw.Lift(ok, st), answered: {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_k4(st, msg, Pf.Msg.kind(msg), b)):
   match b:

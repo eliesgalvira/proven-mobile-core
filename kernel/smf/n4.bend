@@ -348,11 +348,11 @@ def N4.assoc_response(+st: S.State, msg: Pf.Msg) -> N.GOut():
 # restarted; with a smaller one, or none, the message is discarded. Only the
 # answer to a Heartbeat Request of ours, by its sequence number, says what the
 # UPF's stamp is. A Heartbeat Request carries no number of ours, so anyone who
-# can write the UPF's address could send one: it is answered, and what it says
-# is neither kept nor acted on.
+# can write the UPF's address could send one: it is answered or discarded, and
+# what it says is neither kept nor acted on.
 
-# The answer to a Heartbeat Request of ours, stamp s, against what is known.
-def Stamp.against(known: Maybe<&2, U32>, +s: U32) -> Cmp:
+# How the stamp s compares with the one known: equal where none is known.
+def N4.stamp_cmp(known: Maybe<&2, U32>, +s: U32) -> Cmp:
   match known:
     case None{}:
       EQ{}
@@ -380,7 +380,7 @@ def N4.alive_stamp(+st: S.State, known: Maybe<&2, U32>, stamp: Maybe<&2, U32>) -
     case None{}:
       N4.discarded()
     case Some{+s}:
-      N4.alive_as(st, s, Stamp.against(known, s))
+      N4.alive_as(st, s, N4.stamp_cmp(known, s))
 
 def N4.alive_seq(+st: S.State, known: Maybe<&2, U32>, stamp: Maybe<&2, U32>, ok: Bool) -> N.GOut():
   match ok:
@@ -410,7 +410,8 @@ def Link.stamp(l: S.Link) -> Maybe<&2, U32>:
     case _:
       None{}
 
-# A Heartbeat Request from the UPF, answered at any time.
+# A Heartbeat Request from the UPF, answered whatever the association is at,
+# unless its stamp is old or missing.
 def N4.asked_as(+st: S.State, +seq: U32, c: Cmp) -> N.GOut():
   match c:
     case LT{}:
@@ -423,7 +424,7 @@ def N4.asked_by(+st: S.State, +seq: U32, stamp: Maybe<&2, U32>) -> N.GOut():
     case None{}:
       N4.discarded()
     case Some{+s}:
-      N4.asked_as(st, seq, Stamp.against(Link.stamp(S.N4.link(S.State.n4(st))), s))
+      N4.asked_as(st, seq, N4.stamp_cmp(Link.stamp(S.N4.link(S.State.n4(st))), s))
 
 def N4.heartbeat_answer(+st: S.State, +msg: Pf.Msg) -> N.GOut():
   N4.asked_by(st, Pf.Msg.seq(msg), N4.stamp(msg))
