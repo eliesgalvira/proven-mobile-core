@@ -1518,11 +1518,11 @@ def W.rekey_told(+st: S.State, +key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, +nh: S.N
     case (+c, +acts):
       W.told(st, key, ue, S.Renewing{S.Guard{0}, c, nh, S.Rekey{old, []}}, S.Sent{S.Ue.ngksi(ue), smc}, acts, N.Out.room(c), k, u, eu, h2)
 
-def W.rekey_if(+st: S.State, +key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, +nh: S.Nh, +ea: Sec.Nas.Ea, +ia: Sec.Nas.Ia, +new: Sec.Nas.Ctx, +same: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.rekey_if(key, ue, old, nh, ea, ia, new, same)):
-  match same:
-    case True{}:
-      W.abandon(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
+def W.rekey_if(+st: S.State, +key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, +nh: S.Nh, +ea: Sec.Nas.Ea, +ia: Sec.Nas.Ia, +new: Sec.Nas.Ctx, +apart: Bool, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.rekey_if(key, ue, old, nh, ea, ia, new, apart)):
+  match apart:
     case False{}:
+      W.abandon(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
+    case True{}:
       +smc = Gmm.Gmm.security_mode_command(Gmm.Gmm.alg(ea, ia), S.Ue.ngksi(ue), N.Ue.caps(ue), [])
       W.rekey_told(st, key, ue, old, nh, smc, N.Out.seal(new, Sec.IntegrityNew{}, smc, m => Gmm.Gmm.dl(key, ue, m)), k, u, eu, h2)
 
@@ -1531,7 +1531,7 @@ def W.rekey(+st: S.State, +key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, +nh: S.Nh, +k
   +ea = Sec.Nas.Keys.ea(keys)
   +ia = Sec.Nas.Keys.ia(keys)
   +new = Gmm.Gmm.nas_ctx(k_amf, ea, ia)
-  W.rekey_if(st, key, ue, old, nh, ea, ia, new, Sec.Nas.Keys.same(keys, Sec.Nas.Ctx.keys(new)), k, u, eu, h2)
+  W.rekey_if(st, key, ue, old, nh, ea, ia, new, Sec.Nas.Keys.apart(keys, Sec.Nas.Ctx.keys(new)), k, u, eu, h2)
 
 def W.renew_keys(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +av: Au.Av, +cfg: Maybe<&2, S.Cfg>, +supi: Maybe<&2, B.Digits()>, +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.renew_keys(key, ue, ctx, nh, av, cfg, supi)):
   match cfg supi:

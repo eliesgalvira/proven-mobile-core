@@ -247,6 +247,32 @@ def collisions(+ran: B.Bytes(), +uli: Maybe<&2, G.UserLocationInformation>, +st_
     +o_off : N.Step() = step(st_r, A.data(1, A.uplink(ran, uli, ue_at(keys(), Sec.Count{0, 11}, deregistration(9)))))
     C.Check.report("Deregistration Request, switch off, during the renewal: the UE released, nothing sealed", released_bare(o_off))
 
+# UE 1 renewing with the keys in force replaced by k.
+def holding(+st: S.State, +k: Sec.Nas.Keys, m: Maybe<&2, S.Ue>) -> S.State:
+  match m:
+    case Some{S.Ue{a, r, s, sp, t, rg, n, S.Renewing{g, Sec.Ctx{k0, d, u}, nh, step}, ld}}:
+      S.Tx.apply(S.Rephase{1, S.Renewing{g, Sec.Ctx{k, d, u}, nh, step}, None{}}, st)
+    case _:
+      st
+
+# The Authentication Response taken under keys in force k that seal, whole or
+# in part, as the new ones would: the UE is released, nothing sealed, and
+# nas_sec.downlink_fresh refuses the Security Mode Command under them.
+def alike(+ran: B.Bytes(), +uli: Maybe<&2, G.UserLocationInformation>, +st_r: S.State, +st_k: S.State, +smc: B.Bytes(), +what: String, +k: Sec.Nas.Keys) -> IO(Unit):
+  do IO<Unit>:
+    +st : S.State = holding(st_r, k, A.ue1(st_r))
+    C.Check.report("the keys in force the renewal's new ones but for " ++ what ++ ": the UE released, nothing sealed", released_quiet(step(st, A.data(1, A.uplink(ran, uli, ue_at(k, Sec.Count{0, 11}, auth_response(st_r)))))))
+    C.Check.report("nas_sec.downlink_fresh refuses them as a renewal's: " ++ what, Bool.not(N.Fresh.okay(S.Ue.nas(A.ue1(st)), None{}, S.Ue.nas(A.ue1(st_k)), S.Ue.nas(A.ue1(st)), [smc])))
+
+def alikes_of(+ran: B.Bytes(), +uli: Maybe<&2, G.UserLocationInformation>, +st_r: S.State, +st_k: S.State, +smc: B.Bytes(), new: Sec.Nas.Keys) -> IO(Unit):
+  match new:
+    case Sec.Keys{+ki, +ke, +ea, +ia, x}:
+      do IO<Unit>:
+        alike(ran, uli, st_r, st_k, smc, "the bearer, 33 for 1, of which the algorithms take five bits", Sec.Keys{ki, ke, ea, ia, 33})
+        alike(ran, uli, st_r, st_k, smc, "the cipher key", Sec.Keys{ki, List.reverse(&2, U32, ke), ea, ia, 1})
+        alike(ran, uli, st_r, st_k, smc, "the integrity key", Sec.Keys{List.reverse(&2, U32, ki), ke, ea, ia, 1})
+        alike(ran, uli, st_r, st_k, smc, "an octet after each key's sixteen", Sec.Keys{List.append(&2, U32, ki, [0]), List.append(&2, U32, ke, [0]), ea, ia, 1})
+
 # T3560 runs out in either step of the renewal (TS 24.501 §5.4.1.3.7 c,
 # §5.4.2.7 b): the UE released, nothing sealed.
 def expiries(+st_r: S.State, +st_k: S.State) -> IO(Unit):
@@ -379,6 +405,7 @@ def main() -> IO(Unit):
     complete_last(ran, uli, st_k)
     failures(ran, uli, st_r, req)
     collisions(ran, uli, st_r, st_k)
+    alikes_of(ran, uli, st_r, st_k, smc, fresh)
     expiries(st_r, st_k)
     +st_u : S.State = registered_at(st0, Sec.Count{0, 20}, Some{Sec.Count{65535, 0}})
     +o_u : N.Step() = step(st_u, A.data(1, A.uplink(ran, uli, ue_at(keys(), Sec.Count{65535, 1}, sm))))

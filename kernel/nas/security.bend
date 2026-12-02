@@ -1,5 +1,6 @@
 import Base
 import ../bytes.bend as B
+import ../crypto/aes.bend as A
 import ../crypto/cmac.bend as M
 import ../crypto/ctr.bend as C
 
@@ -200,6 +201,18 @@ def Nas.Keys.same(a: Nas.Keys, b: Nas.Keys) -> Bool:
   match a b:
     case Keys{i1, e1, ea1, ia1, b1} Keys{i2, e2, ea2, ia2, b2}:
       Bool.and(B.bytes_eq(i1, i2), Bool.and(B.bytes_eq(e1, e2), Bool.and(U32.is_eq(Nas.Ea.id(ea1), Nas.Ea.id(ea2)), Bool.and(U32.is_eq(Nas.Ia.id(ia1), Nas.Ia.id(ia2)), U32.is_eq(b1, b2)))))
+
+# The same key to AES-128, which takes its first sixteen octets.
+def Nas.Key.same(a: B.Bytes(), b: B.Bytes()) -> Bool:
+  B.bytes_eq(A.Aes.to_bytes(A.Aes.block_of(a)), A.Aes.to_bytes(A.Aes.block_of(b)))
+
+# Neither the integrity key nor the cipher key of one is the other's, whatever
+# its algorithms and bearer: a COUNT used under one may be used again under the
+# other.
+def Nas.Keys.apart(a: Nas.Keys, b: Nas.Keys) -> Bool:
+  match a b:
+    case Keys{i1, e1, ea1, ia1, b1} Keys{i2, e2, ea2, ia2, b2}:
+      Bool.not(Bool.or(Nas.Key.same(i1, i2), Nas.Key.same(e1, e2)))
 
 def Nas.downlink() -> U32:
   1

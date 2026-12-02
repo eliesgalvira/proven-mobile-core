@@ -448,17 +448,17 @@ law nas_sec.count_exhaustion:
   & ({N.Nas.Count.room(d) == False{} : Bool} -> {Ng.Out.seal(N.Ctx{keys, d, ul}, prot, msg, m => Gm.Gmm.dl(key, u, m)) == (N.Ctx{keys, d, ul}, []) : Ng.Told()})
   & {Gm.Gmm.auth_request(x, w) == Mm.Mm.write(Mm.Mm{Mm.AuthenticationRequest{}, [I.FByte{x}, I.FLv{I.LenBody{2, [0, 0]}}], [I.Ie{33, I.Tv{16n}, 0, Au.Av.rand(w)}, I.Ie{32, I.Tlv{}, 16, Au.Av.autn(w)}]}) : B.Bytes()}
 
-# TS 33.501 §6.9.4, §6.7.2: the renewal's challenge answered with the RES*
-# its vector expects, under the context in force, takes keys from the new
-# K_AMF (km) into use under the algorithms in force, unless they equal the
-# keys in force: the UE's own row changes in place and nothing else
-# (Ng.Step.turns), holding, under a guard at no retry, the new keys at
-# downlink COUNT 1 with no uplink COUNT, the context that verified the answer
-# retired, nothing owed; the actions are the Security Mode Command sealed
-# under the new keys at COUNT 0, integrity protected only, asking for neither
-# the IMEISV nor RINMR (the UE is registered), and T3560. Keys equal to those
-# in force, whose COUNTs would start again, release the UE instead. The
-# kernel definitions named are pinned by their unfoldings.
+# TS 33.501 §6.9.4, §6.7.2: the renewal's challenge answered with the RES* its
+# vector expects, under the context in force, takes keys from the new K_AMF
+# (km) into use under the algorithms in force, unless either is in force
+# already (Nas.Keys.apart, compared as AES-128 takes them): the UE's own row
+# changes in place and nothing else (Ng.Step.turns), holding, under a guard at
+# no retry, the new keys at downlink COUNT 1 with no uplink COUNT, the context
+# that verified the answer retired, nothing owed; the actions are the Security
+# Mode Command sealed under the new keys at COUNT 0, integrity protected only,
+# asking for neither the IMEISV nor RINMR (the UE is registered), and T3560. A
+# key in force already, which would seal at COUNTs used under it, releases the
+# UE instead. The kernel definitions named are pinned by their unfoldings.
 law nas_sec.renewal_rekeys:
   for +st: St.State
   for +entropy: B.Bytes()
@@ -508,6 +508,11 @@ law nas_sec.renewal_rekeys:
   for +y: U32
   for +z: U32
   for +caps: B.Bytes()
+  for +ki2: B.Bytes()
+  for +ke2: B.Bytes()
+  for +ea2: N.Nas.Ea
+  for +ia2: N.Nas.Ia
+  for +kx2: U32
   for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 46, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
   for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
   for +ev: {GV.UplinkNASTransport.view(ies) == Done{GV.UplinkNASTransport.View{amf, ran, nas, uli}} : Result<&2, &2, B.Err, GV.UplinkNASTransport.View>}
@@ -520,10 +525,11 @@ law nas_sec.renewal_rekeys:
   for +eok: {Au.Ausf.verify(av, res) == True{} : Bool}
   for +ecf: {St.State.config(st) == Some{cf} : Maybe<&2, St.Cfg>}
   for +ekm: {Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s) == km : B.Bytes()}
-  ({N.Nas.Keys.same(N.Keys{ki, ke, ea, ia, kx}, N.Keys{K.kdf.k_nas_int(km, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(km, N.Nas.Ea.id(ea)), ea, ia, 1}) == False{} : Bool} -> Ng.Step.turns(st, Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{St.Guard{0}, N.Ctx{N.Keys{K.kdf.k_nas_int(km, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(km, N.Nas.Ea.id(ea)), ea, ia, 1}, N.Nas.Count.next(N.Nas.Count.zero()), None{}}, nh, St.Rekey{N.Ctx{N.Keys{ki, ke, ea, ia, kx}, d, ul}, []}}, Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg)), [])}, St.State.subs(st), [Ng.DlNas{a, sm, k, r, N.Nas.seal(N.Keys{K.kdf.k_nas_int(km, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(km, N.Nas.Ea.id(ea)), ea, ia, 1}, N.IntegrityNew{}, N.Nas.downlink(), N.Nas.Count.zero(), Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg)), []))}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}], i))
-  & ({N.Nas.Keys.same(N.Keys{ki, ke, ea, ia, kx}, N.Keys{K.kdf.k_nas_int(km, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(km, N.Nas.Ea.id(ea)), ea, ia, 1}) == True{} : Bool} -> Ng.Step.turns(st, Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Releasing{St.Guard{0}}, ld}, St.State.subs(st), [Ng.Release{a, sm, k, r, Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}], i))
+  ({N.Nas.Keys.apart(N.Keys{ki, ke, ea, ia, kx}, N.Keys{K.kdf.k_nas_int(km, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(km, N.Nas.Ea.id(ea)), ea, ia, 1}) == True{} : Bool} -> Ng.Step.turns(st, Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{St.Guard{0}, N.Ctx{N.Keys{K.kdf.k_nas_int(km, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(km, N.Nas.Ea.id(ea)), ea, ia, 1}, N.Nas.Count.next(N.Nas.Count.zero()), None{}}, nh, St.Rekey{N.Ctx{N.Keys{ki, ke, ea, ia, kx}, d, ul}, []}}, Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg)), [])}, St.State.subs(st), [Ng.DlNas{a, sm, k, r, N.Nas.seal(N.Keys{K.kdf.k_nas_int(km, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(km, N.Nas.Ea.id(ea)), ea, ia, 1}, N.IntegrityNew{}, N.Nas.downlink(), N.Nas.Count.zero(), Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg)), []))}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}], i))
+  & ({N.Nas.Keys.apart(N.Keys{ki, ke, ea, ia, kx}, N.Keys{K.kdf.k_nas_int(km, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(km, N.Nas.Ea.id(ea)), ea, ia, 1}) == False{} : Bool} -> Ng.Step.turns(st, Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Releasing{St.Guard{0}}, ld}, St.State.subs(st), [Ng.Release{a, sm, k, r, Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}], i))
   & {Gm.Gmm.security_mode_command(y, z, caps, []) == Mm.Mm.write(Mm.Mm{Mm.SecurityModeCommand{}, [I.FByte{y}, I.FByte{z}, I.FLv{I.LenBody{U32.from_nat(List.length(&2, U32, caps)), caps}}], []}) : B.Bytes()}
   & {Gm.Gmm.alg(ea, ia) == U32.or(U32.shln(N.Nas.Ea.id(ea), 4n), N.Nas.Ia.id(ia)) : U32}
+  & {N.Nas.Keys.apart(N.Keys{ki, ke, ea, ia, kx}, N.Keys{ki2, ke2, ea2, ia2, kx2}) == Bool.not(Bool.or(B.bytes_eq(A.Aes.to_bytes(A.Aes.block_of(ki)), A.Aes.to_bytes(A.Aes.block_of(ki2))), B.bytes_eq(A.Aes.to_bytes(A.Aes.block_of(ke)), A.Aes.to_bytes(A.Aes.block_of(ke2))))) : Bool}
 
 # TS 33.501 §6.7.2: the AMF ciphers downlink under the new keys only once
 # Security Mode Complete verifies under them, and until then nothing goes to
@@ -590,27 +596,26 @@ law nas_sec.renewal_completes:
 # security protected NAS messages the actions carry to the UE keyed k (in DL
 # NAS Transport, Initial Context Setup, PDU Session Resource Setup or Release)
 # are each sealed under the COUNT after the one before (Ng.Fresh.run). Where
-# k's phase held a NAS context before the step (St.Phase.nas, in force or
-# kept through an N2 handover), they go under its keys, the first at its
-# downlink COUNT, and a context k holds after has those very keys; only where
-# k held none do they start at 0, under a context taken into use by Security
-# Mode (TS 24.501 §5.4.2), so keys that seal alike cannot start a held
-# context's COUNT again. The one exception is a renewal's (Ng.Fresh.renews,
-# TS 33.501 §6.9.4): before a COUNT runs out, Security Mode takes new keys
-# into use while the context held before, with none retired beside it,
-# stays, untouched, as the retired one k holds after (St.Ue.retired); its
-# keys are not the new ones, and the
-# new keys' COUNT starts at 0 with no uplink COUNT yet, so no COUNT is used
-# twice under either. If k holds a context after the step, its downlink
-# COUNT is the one after the last of them: unchanged when there is none, so
-# the next step starts where this one ends, and no COUNT is used twice under
-# k's keys. If it holds none, they are still sealed in turn from where k's
-# context left off, under its keys; where k held none either, under one
-# context's keys from 0, which no context keeps. That last case rests on no
-# two NAS contexts sharing keys, since 5G-AKA derives each context's keys
-# from a fresh RAND, an advancing SQN and the SUPI; no law states it, as it
-# cannot be stated without an assumption about entropy. It holds where no
-# two contexts are stored under the same AMF UE NGAP ID (amf.indexes.unique).
+# k's phase held a NAS context before the step (St.Phase.nas, in force or kept
+# through an N2 handover), they go under its keys, the first at its downlink
+# COUNT, and a context k holds after has those very keys; only where k held
+# none do they start at 0, under a context taken into use by Security Mode (TS
+# 24.501 §5.4.2). The one exception is a renewal's (Ng.Fresh.renews, TS 33.501
+# §6.9.4): before a COUNT runs out, Security Mode takes new keys into use while
+# the context held before, with none retired beside it, stays, untouched, as
+# the retired one k holds after (St.Ue.retired); neither the new integrity key
+# nor the new cipher key is the one it held (Nas.Keys.apart), and the new keys'
+# COUNT starts at 0 with no uplink COUNT yet, so no COUNT is used twice under
+# any of them. If k holds a context after the step, its downlink COUNT is the
+# one after the last of them: unchanged when there is none, so the next step
+# starts where this one ends, and no COUNT is used twice under k's keys. If it
+# holds none, they are still sealed in turn from where k's context left off,
+# under its keys; where k held none either, under one context's keys from 0,
+# which no context keeps. That last case rests on no two NAS contexts sharing
+# keys, since 5G-AKA derives each context's keys from a fresh RAND, an
+# advancing SQN and the SUPI; no law states it, as it cannot be stated without
+# an assumption about entropy. It holds where no two contexts are stored under
+# the same AMF UE NGAP ID (amf.indexes.unique).
 law nas_sec.downlink_fresh:
   for +st: St.State
   for +ev: F.Evt

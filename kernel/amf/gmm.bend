@@ -525,13 +525,13 @@ def Gmm.rekey_told(+key: U32, +ue: S.Ue, old: Sec.Nas.Ctx, nh: S.Nh, smc: B.Byte
     case (+c, acts):
       Gmm.told(key, ue, S.Renewing{S.Guard{0}, c, nh, S.Rekey{old, []}}, S.Sent{S.Ue.ngksi(ue), smc}, acts, N.Out.room(c))
 
-# New keys equal to the ones in force would start their COUNT again: the UE
-# is released instead.
-def Gmm.rekey_if(+key: U32, +ue: S.Ue, old: Sec.Nas.Ctx, nh: S.Nh, +ea: Sec.Nas.Ea, +ia: Sec.Nas.Ia, new: Sec.Nas.Ctx, same: Bool) -> N.GOut():
-  match same:
-    case True{}:
-      Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
+# New keys one of which is in force already would seal again at a COUNT used
+# under it: the UE is released instead.
+def Gmm.rekey_if(+key: U32, +ue: S.Ue, old: Sec.Nas.Ctx, nh: S.Nh, +ea: Sec.Nas.Ea, +ia: Sec.Nas.Ia, new: Sec.Nas.Ctx, apart: Bool) -> N.GOut():
+  match apart:
     case False{}:
+      Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
+    case True{}:
       +smc = Gmm.security_mode_command(Gmm.alg(ea, ia), S.Ue.ngksi(ue), N.Ue.caps(ue), [])
       Gmm.rekey_told(key, ue, old, nh, smc, N.Out.seal(new, Sec.IntegrityNew{}, smc, m => Gmm.dl(key, ue, m)))
 
@@ -541,7 +541,7 @@ def Gmm.rekey(+key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, nh: S.Nh, +k_amf: B.Bytes
   +ea = Sec.Nas.Keys.ea(keys)
   +ia = Sec.Nas.Keys.ia(keys)
   +new = Gmm.nas_ctx(k_amf, ea, ia)
-  Gmm.rekey_if(key, ue, old, nh, ea, ia, new, Sec.Nas.Keys.same(keys, Sec.Nas.Ctx.keys(new)))
+  Gmm.rekey_if(key, ue, old, nh, ea, ia, new, Sec.Nas.Keys.apart(keys, Sec.Nas.Ctx.keys(new)))
 
 def Gmm.renew_keys(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +av: Au.Av, cfg: Maybe<&2, S.Cfg>, supi: Maybe<&2, B.Digits()>) -> N.GOut():
   match cfg supi:
