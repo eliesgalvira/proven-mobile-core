@@ -182,18 +182,24 @@ type Tunnel is Data:
   Tunnel{psi: U32, teid: U32, addr: B.Bytes()}
 
 # The target of an N2 handover (TS 23.502 §4.9.1.3), which knows the UE by
-# its AMF-UE-NGAP-ID too: asked with Handover Request, or acknowledged, having
-# acknowledged with its RAN-UE-NGAP-ID, on a stream, with its tunnels.
+# its AMF-UE-NGAP-ID too: asked with Handover Request; acknowledged, having
+# acknowledged with its RAN-UE-NGAP-ID, on a stream, with its tunnels; or gone,
+# its UE contexts re-initialised, so that no handover is pending to it and all
+# that is left is to send the UE the releases it is owed.
 type Leg is Data:
   Asked{target: U32}
   Acked{target: U32, ran: B.Bytes(), stream: U32, tunnels: List<&2, Tunnel>}
+  Gone{}
 
-def Leg.target(l: Leg) -> U32:
+# The target a handover is pending to.
+def Leg.pending(l: Leg) -> Maybe<&2, U32>:
   match l:
     case Asked{target}:
-      target
+      Some{target}
     case Acked{target, ran, stream, tunnels}:
-      target
+      Some{target}
+    case Gone{}:
+      None{}
 
 # The side an N2 handover released, the source after Handover Notify or the
 # target after a cancel or the guard firing, kept so that its UE Context
@@ -202,12 +208,15 @@ def Leg.target(l: Leg) -> U32:
 type Side is Data:
   Side{assoc: U32, ran: Maybe<&2, B.Bytes()>}
 
-def Leg.side(l: Leg) -> Side:
+# The side released with a handover's target, none when it is gone.
+def Leg.side(l: Leg) -> Maybe<&2, Side>:
   match l:
     case Asked{target}:
-      Side{target, None{}}
+      Some{Side{target, None{}}}
     case Acked{target, ran, stream, tunnels}:
-      Side{target, Some{ran}}
+      Some{Side{target, Some{ran}}}
+    case Gone{}:
+      None{}
 
 def Side.is(m: Maybe<&2, Side>, +a: U32, +r: B.Bytes()) -> Bool:
   match m:
@@ -456,7 +465,7 @@ def Phase.owed_once(p: Phase) -> Bool:
 def Phase.pending(p: Phase) -> Maybe<&2, U32>:
   match p:
     case Handover{ctx, nh, source, leg, owed}:
-      Some{Leg.target(leg)}
+      Leg.pending(leg)
     case _:
       None{}
 
@@ -511,6 +520,14 @@ def Phase.refused(p: Phase) -> List<&2, U32>:
 def Phase.idle(p: Phase) -> Bool:
   Bool.not(Tb.Table.present(U32, Phase.pending(p)))
 
+# In no N2 handover, pending or ended with the releases its UE is owed still to go.
+def Phase.steady(p: Phase) -> Bool:
+  match p:
+    case Handover{ctx, nh, source, leg, owed}:
+      False{}
+    case _:
+      True{}
+
 # A UE in N2 handover, or whose renewal's Security Mode is pending, keeps
 # its NAS security context, though no NAS message goes to it meanwhile.
 def Phase.secured(p: Phase) -> Bool:
@@ -529,6 +546,22 @@ def Phase.deaf_in(m: Maybe<&2, N.Nas.Ctx>, secured: Bool) -> Bool:
 def Phase.deaf(+p: Phase) -> Bool:
   Phase.deaf_in(Phase.ctx(p), Phase.secured(p))
 
+# A UE whose handover's target is gone waits for its guard, which sends it the
+# releases it is owed.
+def Leg.gone(l: Leg) -> Bool:
+  match l:
+    case Gone{}:
+      True{}
+    case _:
+      False{}
+
+def Phase.gone(p: Phase) -> Bool:
+  match p:
+    case Handover{ctx, nh, source, leg, owed}:
+      Leg.gone(leg)
+    case _:
+      False{}
+
 # A registered UE whose NAS context has no room left waits for its guard,
 # which releases it.
 def Phase.spent(p: Phase) -> Bool:
@@ -538,12 +571,19 @@ def Phase.spent(p: Phase) -> Bool:
     case _:
       False{}
 
-# A pending handover belongs to association a when a is the source it started
-# from and not its target.
+# A handover pending to target t belongs to association a when a is the source
+# it started from and not its target.
+def Leg.owned_by(t: Maybe<&2, U32>, +source: U32, +a: U32) -> Bool:
+  match t:
+    case Some{target}:
+      Bool.and(U32.is_eq(a, source), Bool.not(U32.is_eq(target, source)))
+    case None{}:
+      True{}
+
 def Phase.owned_by(p: Phase, +a: U32) -> Bool:
   match p:
     case Handover{ctx, nh, +source, leg, owed}:
-      Bool.and(U32.is_eq(a, source), Bool.not(U32.is_eq(Leg.target(leg), source)))
+      Leg.owned_by(Leg.pending(leg), source, a)
     case _:
       True{}
 
@@ -676,6 +716,13 @@ def Ue.pending(m: Maybe<&2, Ue>) -> Maybe<&2, U32>:
       None{}
     case Some{u}:
       Phase.pending(Ue.phase(u))
+
+def Ue.steady(m: Maybe<&2, Ue>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{u}:
+      Phase.steady(Ue.phase(u))
 
 def Ue.nh(m: Maybe<&2, Ue>) -> Maybe<&2, Nh>:
   match m:
@@ -1136,6 +1183,13 @@ def Ue.identified(m: Maybe<&2, Ue>) -> Bool:
     case Some{+u}:
       Bool.or(Bool.not(Phase.secured(Ue.phase(u))), Tb.Table.present(B.Digits(), Ue.supi(u)))
 
+def Ue.gone(m: Maybe<&2, Ue>) -> Bool:
+  match m:
+    case None{}:
+      False{}
+    case Some{u}:
+      Phase.gone(Ue.phase(u))
+
 def Ue.spent(m: Maybe<&2, Ue>) -> Bool:
   match m:
     case None{}:
@@ -1257,6 +1311,43 @@ def Ues.owe(+key: U32, +psi: U32, ues: Tb.Table(Ue)) -> Tb.Table(Ue):
       []
     case (+k, +u) <> more:
       (k, Ue.owe_if(u, psi, U32.is_eq(k, key))) <> Ues.owe(key, psi, more)
+
+# Each context that is owed something, owed those instead.
+def Owed.instead(was: List<&2, U32>, +owed: List<&2, U32>) -> List<&2, U32>:
+  match was:
+    case Nil{}:
+      []
+    case p <> more:
+      owed
+
+def Phase.owing(+owed: List<&2, U32>, p: Phase) -> Phase:
+  match p:
+    case Handover{ctx, nh, source, leg, was}:
+      Handover{ctx, nh, source, leg, Owed.instead(was, owed)}
+    case Renewing{guard, ctx, nh, Rekey{old, was}}:
+      Renewing{guard, ctx, nh, Rekey{old, Owed.instead(was, owed)}}
+    case other:
+      other
+
+def Ues.owing(+owed: List<&2, U32>, ues: Tb.Table(Ue)) -> Tb.Table(Ue):
+  match ues:
+    case Nil{}:
+      []
+    case (k, +u) <> more:
+      (k, Ue.with_phase(u, Phase.owing(owed, Ue.phase(u)))) <> Ues.owing(owed, more)
+
+def State.owing(+owed: List<&2, U32>, st: State) -> State:
+  match st:
+    case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      State{config, subs, assocs, Ues.owing(owed, ues), sessions, pfcp_seq, next_ue, n4}
+
+# n for each row of a table.
+def Rows.times(-V: Data, +n: Nat, t: Tb.Table(V)) -> Nat:
+  match t:
+    case Nil{}:
+      0n
+    case row <> more:
+      Nat.add(n, Rows.times(V, n, more))
 
 # Sessions
 # --------

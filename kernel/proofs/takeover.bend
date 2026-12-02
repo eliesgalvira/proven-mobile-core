@@ -2359,12 +2359,14 @@ def Tk.join_by(-D: Tb.Table(S.Ue) -> Type, +ues: Tb.Table(S.Ue), +a: N.GOut(), +
           h
 
 def Tk.sp_leg(+k1: U32, +u1: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +leg: S.Leg, +owed: List<&2, U32>, +t: Bool, +s: Bool, +k: U32, +w: S.Ue, +ne: {U32.is_eq(k, k1) == False{} : Bool}) -> {Tk.sp(k, w, Ho.Ho.down_leg(k1, u1, ctx, nh, leg, owed, t, s)) == True{} : Bool}:
-  match t s:
-    case True{} _:
-      Tk.sp_rephase(k, w, k1, S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(k1, u1, owed, ctx)), nh, None{}}, None{}, ne)
-    case False{} True{}:
+  match owed t s:
+    case Nil{} True{} _:
+      Tk.sp_rephase(k, w, k1, S.Registered{ctx, nh, None{}}, None{}, ne)
+    case +p <> +more True{} _:
+      Tk.sp_rephase(k, w, k1, S.Handover{ctx, nh, S.Ue.assoc(u1), S.Gone{}, p <> more}, None{}, ne)
+    case _ False{} True{}:
       {==}
-    case False{} False{}:
+    case _ False{} False{}:
       {==}
 
 def Tk.sp_side(+k1: U32, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +b: Bool, +k: U32, +w: S.Ue, +ne: {U32.is_eq(k, k1) == False{} : Bool}) -> {Tk.sp(k, w, Ho.Ho.down_side(k1, ctx, nh, b)) == True{} : Bool}:
@@ -2428,30 +2430,31 @@ def Tk.assoc_phase(+u: S.Ue, +p: S.Phase) -> {U32.is_eq(S.Ue.assoc(S.Ue.with_pha
     case S.Ue{+assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
       P.U32.is_eq_refl(assoc)
 
-# u's own row rephased Registered for the association it waited on: its
-# context keeps its owner and, its SUPI verified, secures it.
-def Tk.forgot(+assoc: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +m: Maybe<&2, U32>, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +ew: {Ho.Ho.waits(u, assoc, m) == True{} : Bool}) -> Tk.Down(k, u, S.Ues.rephase(k, S.Registered{ctx, nh, None{}}, None{}, x)):
-  +p : S.Phase = S.Registered{ctx, nh, None{}}
+# u's own row rephased for the association it waited on, still with its NAS
+# security context: it keeps its owner and, its SUPI verified, secures it.
+def Tk.forgot(+assoc: U32, +k: U32, +u: S.Ue, +p: S.Phase, +m: Maybe<&2, U32>, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +ew: {Ho.Ho.waits(u, assoc, m) == True{} : Bool}, +hp: {S.Phase.secured(p) == True{} : Bool}) -> Tk.Down(k, u, S.Ues.rephase(k, p, None{}, x)):
   +v = S.Ue.with_phase(u, p)
   sr = Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.Ues.rephase(k, p, None{}, x)), Some{v}, Rephase.self(k, p, None{}, u, x, eg))
-  Inr{(%sr : {Tk.held(u, _) == True{} : Bool}; P.Bool.and_intro(U32.is_eq(S.Ue.assoc(v), S.Ue.assoc(u)), S.Ue.secures(v, S.Ue.supi(u)), Tk.assoc_phase(u, p), W.secures_self(u, p, None{}, PW.Walk.waits_supi(u, assoc, m, ew), {==})))}
+  Inr{(%sr : {Tk.held(u, _) == True{} : Bool}; P.Bool.and_intro(U32.is_eq(S.Ue.assoc(v), S.Ue.assoc(u)), S.Ue.secures(v, S.Ue.supi(u)), Tk.assoc_phase(u, p), W.secures_self(u, p, None{}, PW.Walk.waits_supi(u, assoc, m, ew), hp)))}
 
 # The handover of u's own row: when aimed at the association, its context
-# becomes Registered with its security context.
+# stays with its owner with its security context.
 def Tk.leg_self(+assoc: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +leg: S.Leg, +owed: List<&2, U32>, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +t: Bool, +et: {Ho.Ho.aimed(u, assoc) == t : Bool}, +s: Bool) -> Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.down_leg(k, u, ctx, nh, leg, owed, t, s)), x)):
-  match t s:
-    case True{} _:
-      Tk.forgot(assoc, k, u, Gsm.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, S.Phase.pending(S.Ue.phase(u)), x, eg, et)
-    case False{} True{}:
+  match owed t s:
+    case Nil{} True{} _:
+      Tk.forgot(assoc, k, u, S.Registered{ctx, nh, None{}}, S.Phase.pending(S.Ue.phase(u)), x, eg, et, {==})
+    case +p <> +more True{} _:
+      Tk.forgot(assoc, k, u, S.Handover{ctx, nh, S.Ue.assoc(u), S.Gone{}, p <> more}, S.Phase.pending(S.Ue.phase(u)), x, eg, et, {==})
+    case _ False{} True{}:
       Inl{eg}
-    case False{} False{}:
+    case _ False{} False{}:
       Inl{eg}
 
 # A side released on the association, of u's own row: forgotten.
 def Tk.side_self(+assoc: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +m: Maybe<&2, U32>, +x: Tb.Table(S.Ue), +eg: {Tb.Table.get(S.Ue, k, x) == Some{u} : Maybe<&2, S.Ue>}, +b: Bool, +eb: {Ho.Ho.waits(u, assoc, m) == b : Bool}) -> Tk.Down(k, u, Tk.ues(N.Out.tx(Ho.Ho.down_side(k, ctx, nh, b)), x)):
   match b:
     case True{}:
-      Tk.forgot(assoc, k, u, ctx, nh, m, x, eg, eb)
+      Tk.forgot(assoc, k, u, S.Registered{ctx, nh, None{}}, m, x, eg, eb, {==})
     case False{}:
       Inl{eg}
 

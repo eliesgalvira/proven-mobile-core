@@ -163,13 +163,25 @@ def failed(+hands: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
     +o : N.Step() = H.step(st_b, H.on(1, ours(H.hand("HandoverFailure", hands))))
     C.Check.report("Handover Failure from gNB 1: Handover Preparation Failure to gNB 2, then B's release to gNB 2, once, fresh, the UE registered there", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o)), 2, 12), Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o)), o), Bool.and(A.fresh(st_b, 1, o), A.phase_is(K.Kernel.state(o), "registered")))))
 
+def owes(+st: S.State, +psi: U32) -> Bool:
+  S.Ue.owes(A.ue1(st), psi)
+
+# The target gone: the step sends the UE nothing and leaves B's release owed, the
+# UE's guard running for 2 ms; when it fires, B's release goes to gNB 2, once, and
+# the UE is registered there.
+def turned(+what: String, +st: S.State, +o: N.Step()) -> IO(Unit):
+  do IO<Unit>:
+    +st1 : S.State = K.Kernel.state(o)
+    C.Check.report(what ++ ": nothing to the UE yet, B's release owed still, the UE's turn in 2 ms", Bool.and(silent(o), Bool.and(owes(st1, 2), Bool.and(N.Acts.runs(1, 2, K.Kernel.actions(o)), A.fresh(st, 1, o)))))
+    +o1 : N.Step() = H.step(st1, F.TimerFired{1})
+    C.Check.report(what ++ ", then the UE's turn: B's release to gNB 2, once, fresh, the UE registered there, owed nothing, nothing to the target", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o1)), o1), Bool.and(A.fresh(st1, 1, o1), Bool.and(A.phase_is(K.Kernel.state(o1), "registered"), Bool.and(Bool.not(owes(K.Kernel.state(o1), 2)), Bool.and(B.bytes_eq(H.sent_on(1, K.Kernel.frames(o1)), []), silent(H.step(K.Kernel.state(o1), F.TimerFired{1}))))))))
+
 # The guard of the handover fires, and the target's association goes down.
 def ended(+st_b: S.State) -> IO(Unit):
   do IO<Unit>:
     +o_t : N.Step() = H.step(st_b, F.TimerFired{1})
     C.Check.report("the preparation guard fires: Handover Preparation Failure to gNB 2, then B's release to gNB 2, fresh", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_t)), 2, 12), Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_t)), o_t), A.fresh(st_b, 1, o_t))))
-    +o_d : N.Step() = H.step(st_b, F.NgapAssocDown{1})
-    C.Check.report("the target's association goes down: B's release to gNB 2, fresh, the UE registered there", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_d)), o_d), Bool.and(A.fresh(st_b, 1, o_d), A.phase_is(K.Kernel.state(o_d), "registered"))))
+    turned("the target's association goes down", st_b, H.step(st_b, F.NgapAssocDown{1}))
     +o_s : N.Step() = H.step(st_b, F.NgapAssocDown{2})
     C.Check.report("the source's association goes down instead: the UE gone, nothing left to tell it", Bool.and(silent(o_s), Nat.is_eq(A.ue_count(K.Kernel.state(o_s)), 0n)))
 
@@ -215,17 +227,24 @@ def acked(+msgs: List<&2, V.Vec>, +st_ack: S.State) -> IO(Unit):
     C.Check.report("acknowledged, then Handover Cancel: B's release to gNB 2, once, fresh, gNB 1 told to release the UE", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_c)), o_c), Bool.and(A.fresh(st_ack, 1, o_c), Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o_c)), 0, 41), A.phase_is(K.Kernel.state(o_c), "registered")))))
     +o_t : N.Step() = H.step(st_ack, F.TimerFired{1})
     C.Check.report("acknowledged, then the completion guard fires: B's release to gNB 2, once, fresh, gNB 1 told to release the UE", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_t)), o_t), Bool.and(A.fresh(st_ack, 1, o_t), H.is_pdu(H.sent_on(1, K.Kernel.frames(o_t)), 0, 41))))
-    +o_d : N.Step() = H.step(st_ack, F.NgapAssocDown{1})
-    C.Check.report("acknowledged, then the target's association goes down: B's release to gNB 2, once, fresh, the UE registered there", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_d)), o_d), Bool.and(A.fresh(st_ack, 1, o_d), A.phase_is(K.Kernel.state(o_d), "registered"))))
-    +o_s : N.Step() = H.step(st_ack, H.on(1, H.hex(msgs, 8n)))
-    C.Check.report("acknowledged, then NG Setup from the target: B's release to gNB 2, once, fresh, the UE registered there", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_s)), o_s), Bool.and(A.fresh(st_ack, 1, o_s), A.phase_is(K.Kernel.state(o_s), "registered"))))
+    turned("acknowledged, then the target's association goes down", st_ack, H.step(st_ack, F.NgapAssocDown{1}))
+    turned("acknowledged, then NG Setup from the target", st_ack, H.step(st_ack, H.on(1, H.hex(msgs, 8n))))
 
-# NG Setup from the target asked re-initialises its contexts: B's release
-# through the source.
+# NG Setup from the target asked re-initialises its contexts; what may come
+# before the UE's turn.
 def target_setup(+msgs: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
   do IO<Unit>:
     +o : N.Step() = H.step(st_b, H.on(1, H.hex(msgs, 8n)))
-    C.Check.report("NG Setup from the target asked: B's release to gNB 2, once, fresh, the UE registered there", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o)), o), Bool.and(A.fresh(st_b, 1, o), A.phase_is(K.Kernel.state(o), "registered"))))
+    turned("NG Setup from the target asked", st_b, o)
+    +st_w : S.State = K.Kernel.state(o)
+    +o_a : N.Step() = H.step(st_w, H.on(1, ours(H.hex(msgs, 61n))))
+    C.Check.report("the acknowledgement of that handover, come late: Error Indication, the UE's turn still to come", Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o_a)), 0, 9), Bool.and(silent(o_a), Bool.and(owes(K.Kernel.state(o_a), 2), Bool.not(N.Acts.touches(1, K.Kernel.actions(o_a)))))))
+    +o_s : N.Step() = H.step(st_w, H.on(1, H.hex(msgs, 8n)))
+    C.Check.report("NG Setup from that gNB again: nothing to the source, the UE's turn still to come", Bool.and(B.bytes_eq(H.sent_on(2, K.Kernel.frames(o_s)), []), Bool.and(owes(K.Kernel.state(o_s), 2), Bool.not(N.Acts.touches(1, K.Kernel.actions(o_s))))))
+    +o_c : N.Step() = H.step(st_w, H.on(2, H.hex(msgs, 63n)))
+    C.Check.report("Handover Cancel from the source: acknowledged, B's release at once, once, fresh, nothing to the target, the UE registered", Bool.and(B.bytes_eq(H.sent_on(2, K.Kernel.frames(o_c)), H.hex(msgs, 66n)), Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_c)), o_c), Bool.and(A.fresh(st_w, 1, o_c), Bool.and(B.bytes_eq(H.sent_on(1, K.Kernel.frames(o_c)), []), A.phase_is(K.Kernel.state(o_c), "registered"))))))
+    +o_d : N.Step() = H.step(st_w, F.NgapAssocDown{2})
+    C.Check.report("the source's association goes down: the UE gone, nothing to the target or the UE", Bool.and(silent(o_d), Bool.and(B.bytes_eq(H.sent_on(1, K.Kernel.frames(o_d)), []), Nat.is_eq(A.ue_count(K.Kernel.state(o_d)), 0n))))
 
 # The target admitted B: at Handover Notify it holds B's resources, so B's
 # release goes through it in a PDU Session Resource Release Command.
@@ -300,6 +319,10 @@ def guard_on(acts: List<&2, N.Act>, +b: Bool) -> Bool:
 def let_go(+a: U32, +o: N.Step()) -> Bool:
   Bool.and(A.phase_is(K.Kernel.state(o), "releasing"), Bool.and(release_to(a, K.Kernel.actions(o)), guard_on(K.Kernel.actions(o), False{})))
 
+# A COUNT without room found at the UE's turn: released there.
+def turn_spent(+st: S.State, +o: N.Step()) -> Bool:
+  Bool.and(silent(o), Bool.and(A.fresh(st, 1, o), let_go(2, H.step(K.Kernel.state(o), F.TimerFired{1}))))
+
 # UE 1 left registered at gNB a with a COUNT without room, as the step came
 # from an association that did not own it; its guard runs, and releases it.
 def put_off(+a: U32, +st: S.State, +o: N.Step()) -> Bool:
@@ -323,7 +346,7 @@ def last_counts(+msgs: List<&2, V.Vec>, +hands: List<&2, V.Vec>, +st_b: S.State)
     +st_n : S.State = at_count(H.after(st_b, H.on(1, ours(H.hex(msgs, 75n)))), Sec.Count{65535, 255})
     C.Check.report("Handover Notify at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 1, released there by its guard", put_off(1, st_n, H.step(st_n, H.on(1, ours(H.hex(msgs, 77n))))))
     C.Check.report("Handover Failure at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 2, released there by its guard", put_off(2, st_x, H.step(st_x, H.on(1, ours(H.hand("HandoverFailure", hands))))))
-    C.Check.report("the target's association goes down at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 2, released there by its guard", put_off(2, st_x, H.step(st_x, F.NgapAssocDown{1})))
+    C.Check.report("the target's association goes down at downlink COUNT 0xFFFFFF: nothing sealed, the UE released on gNB 2 at its turn", turn_spent(st_x, H.step(st_x, F.NgapAssocDown{1})))
 
 # In the window before that guard fires, Handover Required would start the
 # guard again for a UE that can be told nothing, so it is refused.

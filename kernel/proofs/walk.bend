@@ -927,6 +927,8 @@ def Hw.status_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Byt
         case S.Acked{+t, +r, +s, ts}:
           +o : N.GOut() = (S.Keep{}, [N.UeSend{t, s, key, Ho.Ho.dl_status(key, r, container)}])
           Hw.fit(Q, o, N.Out.warn("NGAP: Uplink RAN Status Transfer too large to relay"), N.Acts.fit(N.Out.acts(o)), {==}, ef => go(key, ue, t, r, s, ek, eo, ef), warn("NGAP: Uplink RAN Status Transfer too large to relay"))
+        case S.Gone{}:
+          warn("NGAP: Uplink RAN Status Transfer with no target ready")
     case S.Created{}:
       warn("NGAP: Uplink RAN Status Transfer with no target ready")
     case S.Identifying{guard}:
@@ -973,6 +975,8 @@ def Hw.ack_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, 
           Hw.fit(Q, o, N.Out.warn("NGAP: Handover Request Acknowledge too large to relay"), N.Acts.fit(N.Out.acts(o)), {==}, ef => go(key, ue, ctx, nh, source, owed, t, ek, ep, eph, ef), large(key, ue, ek, ep))
         case S.Acked{t, r, s, ts}:
           none
+        case S.Gone{}:
+          none
     case S.Created{}:
       none
     case S.Identifying{guard}:
@@ -1014,6 +1018,8 @@ def Hw.failure_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.By
         case S.Asked{+t}:
           go(key, ue, ctx, nh, source, owed, t, ek, ep, eph)
         case S.Acked{t, r, s, ts}:
+          none
+        case S.Gone{}:
           none
     case S.Created{}:
       none
@@ -1090,6 +1096,8 @@ def Hw.notify_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Byt
           none
         case S.Acked{+t, +r, +s, +ts}:
           Hw.notify_supi(Q, st, assoc, amf, ran, key, ue, ctx, nh, source, owed, t, r, s, ts, S.Ue.supi(ue), {==}, ek, ep, eph, none, go)
+        case S.Gone{}:
+          none
     case S.Created{}:
       none
     case S.Identifying{guard}:

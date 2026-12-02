@@ -1178,12 +1178,12 @@ def Ro.empty_nil(xs: List<&2, B.Bytes()>, +h: {List.is_empty(&2, B.Bytes(), xs) 
     case +x <> +more:
       Empty.absurd({(x <> more) == [] : List<&2, B.Bytes()>}, P.Refute.bool(h))
 
-def Ro.hushed(+m0: Maybe<&2, S.Ue>, m: Maybe<&2, S.Ue>, +msgs: List<&2, B.Bytes()>, +f: Ro.Fin(m0, m, msgs), +ep: {Tb.Table.present(U32, S.Ue.pending(m)) == True{} : Bool}) -> {msgs == [] : List<&2, B.Bytes()>}:
+def Ro.hushed(+m0: Maybe<&2, S.Ue>, m: Maybe<&2, S.Ue>, +msgs: List<&2, B.Bytes()>, +f: Ro.Fin(m0, m, msgs), +ep: {S.Ue.steady(m) == False{} : Bool}) -> {msgs == [] : List<&2, B.Bytes()>}:
   match m:
     case None{}:
-      Empty.absurd({msgs == [] : List<&2, B.Bytes()>}, P.Refute.bool(ep))
+      Empty.absurd({msgs == [] : List<&2, B.Bytes()>}, P.Refute.true_false(ep))
     case Some{+u}:
-      Ro.empty_nil(msgs, P.Bool.or_true_r(S.Phase.idle(S.Ue.phase(u)), List.is_empty(&2, B.Bytes(), msgs), (%Equal.sym(Bool, Tb.Table.present(U32, S.Phase.pending(S.Ue.phase(u))), True{}, ep) : {Bool.not(_) == False{} : Bool}; {==}), PWr.Wr.row_hushed(m0, u, msgs, PWr.Wr.ok_row(m0, u, msgs, f))))
+      Ro.empty_nil(msgs, P.Bool.or_true_r(S.Phase.steady(S.Ue.phase(u)), List.is_empty(&2, B.Bytes(), msgs), ep, PWr.Wr.row_hushed(m0, u, msgs, PWr.Wr.ok_row(m0, u, msgs, f))))
 
 def L.amf.handover.quiet(st, ev, entropy, k, eu, ep):
   Ro.hushed(PF.Fs.at(st, k), Ro.row_after(st, ev, entropy, k), Ro.msgs(st, ev, entropy, k), Ro.step(st, ev, entropy, k, eu), ep)
@@ -1242,33 +1242,33 @@ def Ro.settled_at(+m0: Maybe<&2, S.Ue>, m: Maybe<&2, S.Ue>, +psi: U32, +msgs: Li
       PWr.Wr.paid_one(S.Ue.owed(m0), psi, S.Ue.phase(u), S.Ue.nas(m0), msgs, PWr.Wr.row_paid(m0, u, msgs, PWr.Wr.ok_row(m0, u, msgs, f)), ho)
 
 # A context kept through an N2 handover can be sent to again.
-def Ro.waiting_hears(p: S.Phase, +ep: {Tb.Table.present(U32, S.Phase.pending(p)) == True{} : Bool}) -> {S.Phase.deaf(p) == False{} : Bool}:
+def Ro.waiting_hears(p: S.Phase, +ep: {S.Phase.steady(p) == False{} : Bool}) -> {S.Phase.deaf(p) == False{} : Bool}:
   match p:
     case S.Handover{c, n, so, l, o}:
       {==}
     case S.Created{}:
-      Empty.absurd({S.Phase.deaf(S.Created{}) == False{} : Bool}, P.Refute.bool(ep))
+      Empty.absurd({S.Phase.deaf(S.Created{}) == False{} : Bool}, P.Refute.true_false(ep))
     case S.Identifying{+g}:
-      Empty.absurd({S.Phase.deaf(S.Identifying{g}) == False{} : Bool}, P.Refute.bool(ep))
+      Empty.absurd({S.Phase.deaf(S.Identifying{g}) == False{} : Bool}, P.Refute.true_false(ep))
     case S.Authenticating{+g, +av, +r, +sp}:
-      Empty.absurd({S.Phase.deaf(S.Authenticating{g, av, r, sp}) == False{} : Bool}, P.Refute.bool(ep))
+      Empty.absurd({S.Phase.deaf(S.Authenticating{g, av, r, sp}) == False{} : Bool}, P.Refute.true_false(ep))
     case S.SecurityMode{+g, +c, +ka}:
-      Empty.absurd({S.Phase.deaf(S.SecurityMode{g, c, ka}) == False{} : Bool}, P.Refute.bool(ep))
+      Empty.absurd({S.Phase.deaf(S.SecurityMode{g, c, ka}) == False{} : Bool}, P.Refute.true_false(ep))
     case S.ContextSetup{+g, +c, +n, +r, +cm}:
-      Empty.absurd({S.Phase.deaf(S.ContextSetup{g, c, n, r, cm}) == False{} : Bool}, P.Refute.bool(ep))
+      Empty.absurd({S.Phase.deaf(S.ContextSetup{g, c, n, r, cm}) == False{} : Bool}, P.Refute.true_false(ep))
     case S.Registered{+c, +n, +r}:
-      Empty.absurd({S.Phase.deaf(S.Registered{c, n, r}) == False{} : Bool}, P.Refute.bool(ep))
+      Empty.absurd({S.Phase.deaf(S.Registered{c, n, r}) == False{} : Bool}, P.Refute.true_false(ep))
     case S.Switching{+c, +n, +r}:
-      Empty.absurd({S.Phase.deaf(S.Switching{c, n, r}) == False{} : Bool}, P.Refute.bool(ep))
+      Empty.absurd({S.Phase.deaf(S.Switching{c, n, r}) == False{} : Bool}, P.Refute.true_false(ep))
     case S.Renewing{+g, +c, +n, +s}:
-      Empty.absurd({S.Phase.deaf(S.Renewing{g, c, n, s}) == False{} : Bool}, P.Refute.bool(ep))
+      Empty.absurd({S.Phase.deaf(S.Renewing{g, c, n, s}) == False{} : Bool}, P.Refute.true_false(ep))
     case S.Releasing{+g}:
-      Empty.absurd({S.Phase.deaf(S.Releasing{g}) == False{} : Bool}, P.Refute.bool(ep))
+      Empty.absurd({S.Phase.deaf(S.Releasing{g}) == False{} : Bool}, P.Refute.true_false(ep))
 
-def Ro.pending_hears(m: Maybe<&2, S.Ue>, +ep: {Tb.Table.present(U32, S.Ue.pending(m)) == True{} : Bool}) -> {S.Ue.deaf(m) == False{} : Bool}:
+def Ro.pending_hears(m: Maybe<&2, S.Ue>, +ep: {S.Ue.steady(m) == False{} : Bool}) -> {S.Ue.deaf(m) == False{} : Bool}:
   match m:
     case None{}:
-      Empty.absurd({S.Ue.deaf(None{}) == False{} : Bool}, P.Refute.bool(ep))
+      Empty.absurd({S.Ue.deaf(None{}) == False{} : Bool}, P.Refute.true_false(ep))
     case Some{+u}:
       Ro.waiting_hears(S.Ue.phase(u), ep)
 
@@ -1279,7 +1279,7 @@ def Ro.none_released(b: Maybe<&2, Sec.Nas.Ctx>, +psi: U32) -> {Gsm.Gsm.released_
     case Some{Sec.Ctx{keys, dl, ul}}:
       {==}
 
-def Ro.kept(+m0: Maybe<&2, S.Ue>, +m: Maybe<&2, S.Ue>, +psi: U32, +msgs: List<&2, B.Bytes()>, +f: Ro.Fin(m0, m, msgs), +ho: {S.Ue.owes(m0, psi) == True{} : Bool}, +ep: {Tb.Table.present(U32, S.Ue.pending(m)) == True{} : Bool}) -> {S.Ue.owes(m, psi) == True{} : Bool}:
+def Ro.kept(+m0: Maybe<&2, S.Ue>, +m: Maybe<&2, S.Ue>, +psi: U32, +msgs: List<&2, B.Bytes()>, +f: Ro.Fin(m0, m, msgs), +ho: {S.Ue.owes(m0, psi) == True{} : Bool}, +ep: {S.Ue.steady(m) == False{} : Bool}) -> {S.Ue.owes(m, psi) == True{} : Bool}:
   +r = Gsm.Gsm.released_under(S.Ue.nas(m0), psi, msgs)
   +er : {r == False{} : Bool} = (%Equal.sym(List<&2, B.Bytes()>, msgs, [], Ro.hushed(m0, m, msgs, f, ep)) : {Gsm.Gsm.released_under(S.Ue.nas(m0), psi, _) == False{} : Bool}; Ro.none_released(S.Ue.nas(m0), psi))
   +eb : {Bool.or(S.Ue.deaf(m), r) == False{} : Bool} = (%Equal.sym(Bool, S.Ue.deaf(m), False{}, Ro.pending_hears(m, ep)) : {Bool.or(_, r) == False{} : Bool}; er)
