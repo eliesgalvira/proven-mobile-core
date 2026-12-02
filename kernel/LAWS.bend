@@ -371,9 +371,11 @@ law nas_sec.count_24_bits:
 # Request sealed at the COUNT it held, ciphered under its keys, with the
 # vector from the subscriber's next SQN and the RAND the step's entropy
 # gives, and the next ngKSI; that request in DL NAS Transport and T3560 are
-# the actions, and the subscriber's SQN moves on. Where the COUNT has no room
-# nothing is sealed (Ng.Out.seal). The kernel definitions named are pinned by
-# their unfoldings; nas_sec.renewal_rekeys and nas_sec.renewal_completes
+# the actions, and the subscriber's SQN moves on. Where the COUNT held has no
+# room nothing is sealed and the UE is released; where the request leaves
+# none, it goes and then the UE is released (UE Context Release Command
+# under its guard); the vector is drawn either way. The kernel definitions
+# named are pinned by their unfoldings; nas_sec.renewal_rekeys and nas_sec.renewal_completes
 # state the renewal's next steps, nas_sec.downlink_fresh the COUNTs each
 # context uses.
 law nas_sec.count_exhaustion:
@@ -431,9 +433,9 @@ law nas_sec.count_exhaustion:
   for +dd: {N.Nas.Ctx.due(N.Ctx{keys, d, ul}) == True{} : Bool}
   for +ecf: {St.State.config(st) == Some{cf} : Maybe<&2, St.Cfg>}
   for +esb: {Au.Subscribers.find(s, St.State.subs(st)) == Some{sub} : Maybe<&2, Au.Subscriber>}
-  for +er1: {N.Nas.Count.room(d) == True{} : Bool}
-  for +er2: {N.Nas.Count.room(N.Nas.Count.next(d)) == True{} : Bool}
-  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.join(Ng.Out.also(Gm.Gmm.place(st, k, St.Ue{a, r, sm, Some{s}, tm, rg, U32.xor(n, 1), St.Renewing{St.Guard{0}, N.Ctx{keys, N.Nas.Count.next(d), ul}, nh, St.Challenge{Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n)), False{}}}, Gm.Gmm.auth_request(U32.xor(n, 1), Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n)))}), [Ng.DlNas{a, sm, k, r, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), d, Gm.Gmm.auth_request(U32.xor(n, 1), Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n))))}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}]), (St.Subs{Au.Subscribers.update(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), St.State.subs(st))}, []))) : Ng.Step()}
+  ({N.Nas.Count.room(d) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(d)) == True{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.join(Ng.Out.also(Gm.Gmm.place(st, k, St.Ue{a, r, sm, Some{s}, tm, rg, U32.xor(n, 1), St.Renewing{St.Guard{0}, N.Ctx{keys, N.Nas.Count.next(d), ul}, nh, St.Challenge{Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n)), False{}}}, Gm.Gmm.auth_request(U32.xor(n, 1), Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n)))}), [Ng.DlNas{a, sm, k, r, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), d, Gm.Gmm.auth_request(U32.xor(n, 1), Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n))))}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}]), (St.Subs{Au.Subscribers.update(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), St.State.subs(st))}, []))) : Ng.Step()})
+  & ({N.Nas.Count.room(d) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(d)) == False{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.join(Ng.Out.prepend(Ng.DlNas{a, sm, k, r, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), d, Gm.Gmm.auth_request(U32.xor(n, 1), Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n))))}, Ng.Out.prepend(Ng.Release{a, sm, k, r, Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.Out.also(Gm.Gmm.place(st, k, St.Ue{a, r, sm, Some{s}, tm, rg, U32.xor(n, 1), St.Releasing{St.Guard{0}}, ld}), [Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}]))), (St.Subs{Au.Subscribers.update(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), St.State.subs(st))}, []))) : Ng.Step()})
+  & ({N.Nas.Count.room(d) == False{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.join(Ng.Out.prepend(Ng.Release{a, sm, k, r, Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.Out.also(Gm.Gmm.place(st, k, St.Ue{a, r, sm, Some{s}, tm, rg, U32.xor(n, 1), St.Releasing{St.Guard{0}}, ld}), [Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}])), (St.Subs{Au.Subscribers.update(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), St.State.subs(st))}, []))) : Ng.Step()})
   & {N.Nas.Count.due(N.Count{o, q}) == Bool.not(U32.is_lt(o, 65535)) : Bool}
   & {N.Nas.Ctx.due(N.Ctx{keys, d, ul}) == Bool.or(N.Nas.Count.due(d), N.Nas.Count.due_ul(ul)) : Bool}
   & {N.Nas.Count.due_ul(Some{d}) == N.Nas.Count.due(d) : Bool}
