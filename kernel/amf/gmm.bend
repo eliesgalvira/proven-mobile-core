@@ -578,7 +578,7 @@ def Gmm.renew_failed(st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.
 # and the releases owed meanwhile sent under it to the UE's gNB, which holds
 # their resources, as at the end of an N2 handover (Ho.Ho.back).
 def Gmm.rekeyed(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, owed: List<&2, U32>) -> N.GOut():
-  Ho.Ho.back(key, ue, ctx, nh, owed, None{}, [N.TimerCancel{key}], [N.Note{F.Info{}, "5GMM: NAS keys renewed"}])
+  Ho.Ho.back(True{}, key, ue, ctx, nh, owed, None{}, [], [N.Note{F.Info{}, "5GMM: NAS keys renewed"}])
 
 # Completing registration
 # -----------------------
@@ -922,6 +922,15 @@ def Gmm.retry_if(st: S.State, +key: U32, +ue: S.Ue, +guard: S.Guard, p: S.Phase,
     case False{}:
       Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
 
+# A registered UE waits for nothing, so its guard runs only where a context
+# without room was left to it (Ho.Ho.settle): the UE is released.
+def Gmm.idle(+key: U32, +ue: S.Ue, room: Bool) -> N.GOut():
+  match room:
+    case True{}:
+      (S.Keep{}, [])
+    case False{}:
+      Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
+
 # The guard fired: retransmit the last downlink message, or give up and
 # release; a Path Switch the UPF never finished is given up at once
 # (Gsm.Gsm.switch_expired); an N2
@@ -939,8 +948,8 @@ def Gmm.expired(st: S.State, key: U32, ue: S.Ue, +p: S.Phase) -> N.GOut():
       Gmm.retry_if(st, key, ue, guard, p, U32.is_lt(S.Guard.retries(guard), Gmm.max_retries()))
     case S.ContextSetup{+guard, ctx, nh, response, complete}:
       Gmm.retry_if(st, key, ue, guard, p, U32.is_lt(S.Guard.retries(guard), Gmm.max_retries()))
-    case S.Registered{ctx, nh, released}:
-      (S.Keep{}, [])
+    case S.Registered{+ctx, nh, released}:
+      Gmm.idle(key, ue, N.Out.room(ctx))
     case S.Switching{guard, ctx, nh, released}:
       Gsm.Gsm.switch_expired(st, key, ue, released)
     case S.Handover{ctx, nh, source, leg, owed}:

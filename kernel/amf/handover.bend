@@ -221,16 +221,33 @@ def Ho.required_phase(+st: S.State, +key: U32, +ue: S.Ue, kind: G.HandoverType()
 # The target's answers
 # --------------------
 
-# The handover over, the UE staying with its owner, the source, which holds
-# the resources of every session the UE is owed the release of: registered
-# with the side given, each release sent to the source under the NAS context
-# in turn, between the actions before and after.
+# Each release the UE is owed sent to its owner, the source, which holds the
+# resources of every session released, under the NAS context in turn.
 def Ho.paid(+key: U32, +ue: S.Ue, owed: List<&2, U32>, ctx: Sec.Nas.Ctx) -> N.Told():
   Gsm.Gsm.releases_held(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), None{}, owed, ctx)
 
-def Ho.back(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, owed: List<&2, U32>, side: Maybe<&2, S.Side>, before: List<&2, N.Act>, after: List<&2, N.Act>) -> N.GOut():
+# What becomes of the UE's guard once the releases it is owed are sent: it
+# stops while the context they leave has room. With none the UE can be told
+# nothing more (N.Out.spent): it is released at once where its owner or its
+# guard ended the wait (own); where another association did, which may leave no
+# other's UE without its NAS context (amf.takeover.authenticated), its guard
+# runs and releases it (Gmm.idle).
+def Ho.settle(+key: U32, +ue: S.Ue, room: Bool, own: Bool) -> List<&2, N.Act>:
+  match room own:
+    case True{} _:
+      [N.TimerCancel{key}]
+    case False{} True{}:
+      N.Out.spent(key, ue)
+    case False{} False{}:
+      [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]
+
+# The wait over, a handover's or a renewal's, the UE staying with its owner:
+# registered with the side given, or released (Ho.settle), the releases it is
+# owed sent between the actions before and after.
+def Ho.back(+own: Bool, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, owed: List<&2, U32>, side: Maybe<&2, S.Side>, before: List<&2, N.Act>, after: List<&2, N.Act>) -> N.GOut():
   +paid = Ho.paid(key, ue, owed, ctx)
-  (S.Rephase{key, S.Registered{Gsm.Gsm.Told.ctx(paid), nh, side}, None{}}, List.append(&2, N.Act, before, List.append(&2, N.Act, Gsm.Gsm.Told.acts(paid), after)))
+  +room = N.Out.room(Gsm.Gsm.Told.ctx(paid))
+  (S.Rephase{key, N.Out.left(S.Registered{Gsm.Gsm.Told.ctx(paid), nh, side}, Bool.or(Bool.not(own), room)), None{}}, List.append(&2, N.Act, before, List.append(&2, N.Act, Gsm.Gsm.Told.acts(paid), List.append(&2, N.Act, Ho.settle(key, ue, room, own), after))))
 
 # Handover Request Acknowledge: Handover Command to the source, under the completion guard.
 def Ho.ack_phase(+assoc: U32, +stream: U32, +key: U32, +ue: S.Ue, +ran: B.Bytes(), admitted: G.PDUSessionResourceAdmittedList(), container: B.Bytes(), p: S.Phase) -> N.GOut():
@@ -247,7 +264,7 @@ def Ho.ack_phase(+assoc: U32, +stream: U32, +key: U32, +ue: S.Ue, +ran: B.Bytes(
 def Ho.failure_phase(+assoc: U32, +key: U32, +ue: S.Ue, cause: G.Cause, p: S.Phase) -> N.GOut():
   match p:
     case S.Handover{ctx, nh, source, S.Asked{t}, owed}:
-      Ho.back(key, ue, ctx, nh, owed, None{}, [Ho.preparation_failure(key, ue, cause)], [N.TimerCancel{key}, N.Note{F.Warn{}, "NGAP: Handover Failure; Handover Preparation Failure sent to the source"}])
+      Ho.back(False{}, key, ue, ctx, nh, owed, None{}, [Ho.preparation_failure(key, ue, cause)], [N.Note{F.Warn{}, "NGAP: Handover Failure; Handover Preparation Failure sent to the source"}])
     case _:
       (S.Keep{}, N.Ngap.unknown_ue(assoc))
 
@@ -267,7 +284,7 @@ def Ho.complete(+st: S.State, +assoc: U32, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ct
     case True{}:
       +rows = S.Sessions.of_ue(key, S.State.sessions(st))
       +told = Gsm.Gsm.releases_held(key, assoc, s, r, Some{Sw.Sw.psis(ts)}, S.Owed.add_all(Sw.Sw.released(ts, rows), owed), ctx)
-      N.Out.also(N.Out.join(Sw.Sw.sessions(ts, rows, S.State.pfcp_seq(st)), (S.Put{key, S.Ue.moved(ue, assoc, r, s, S.Registered{Gsm.Gsm.Told.ctx(told), nh, Some{S.Side{S.Ue.assoc(ue), Some{S.Ue.ran_id(ue)}}}})}, [])), N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), Ho.radio(G.CauseRadioNetwork.successful_handover())} <> List.append(&2, N.Act, Gsm.Gsm.Told.acts(told), [N.TimerCancel{key}, N.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}]))
+      N.Out.also(N.Out.join(Sw.Sw.sessions(ts, rows, S.State.pfcp_seq(st)), (S.Put{key, S.Ue.moved(ue, assoc, r, s, S.Registered{Gsm.Gsm.Told.ctx(told), nh, Some{S.Side{S.Ue.assoc(ue), Some{S.Ue.ran_id(ue)}}}})}, [])), N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), Ho.radio(G.CauseRadioNetwork.successful_handover())} <> List.append(&2, N.Act, Gsm.Gsm.Told.acts(told), List.append(&2, N.Act, Ho.settle(key, ue, N.Out.room(Gsm.Gsm.Told.ctx(told)), False{}), [N.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}])))
 
 def Ho.notify_phase(+st: S.State, +assoc: U32, +key: U32, +ue: S.Ue, +ran: B.Bytes(), p: S.Phase) -> N.GOut():
   match p:
@@ -284,7 +301,7 @@ def Ho.notify_phase(+st: S.State, +assoc: U32, +key: U32, +ue: S.Ue, +ran: B.Byt
 def Ho.cancel_phase(+key: U32, +ue: S.Ue, p: S.Phase) -> N.GOut():
   match p:
     case S.Handover{ctx, nh, source, +leg, owed}:
-      Ho.back(key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, [N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), key, Ho.cancel_ack(key, S.Ue.ran_id(ue))}], List.append(&2, N.Act, Ho.drop(key, leg, Ho.radio(G.CauseRadioNetwork.handover_cancelled())), [N.TimerCancel{key}, N.Note{F.Info{}, "NGAP: Handover Cancel; the target released"}]))
+      Ho.back(True{}, key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, [N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), key, Ho.cancel_ack(key, S.Ue.ran_id(ue))}], List.append(&2, N.Act, Ho.drop(key, leg, Ho.radio(G.CauseRadioNetwork.handover_cancelled())), [N.Note{F.Info{}, "NGAP: Handover Cancel; the target released"}]))
     case _:
       (S.Keep{}, [N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), key, Ho.cancel_ack(key, S.Ue.ran_id(ue))}, N.Note{F.Warn{}, "NGAP: Handover Cancel with no handover pending"}])
 
@@ -311,7 +328,7 @@ def Ho.expiry(+key: U32, +ue: S.Ue, leg: S.Leg) -> List<&2, N.Act>:
       Ho.drop(key, S.Acked{t, r, s, ts}, Ho.failed())
 
 def Ho.expired(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +leg: S.Leg, owed: List<&2, U32>) -> N.GOut():
-  Ho.back(key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, Ho.expiry(key, ue, leg), [N.Note{F.Warn{}, "NGAP: N2 handover guard expired; the UE stays with its owner"}])
+  Ho.back(True{}, key, ue, ctx, nh, owed, Some{S.Leg.side(leg)}, Ho.expiry(key, ue, leg), [N.Note{F.Warn{}, "NGAP: N2 handover guard expired; the UE stays with its owner"}])
 
 # An association going down, or its NG Setup
 # ------------------------------------------
@@ -332,7 +349,7 @@ def Ho.lost(+k: U32, +u: S.Ue, leg: S.Leg) -> List<&2, N.Act>:
 def Ho.down_leg(+k: U32, +u: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +leg: S.Leg, owed: List<&2, U32>, target: Bool, source: Bool) -> N.GOut():
   match target source:
     case True{} _:
-      Ho.back(k, u, ctx, nh, owed, None{}, Ho.lost(k, u, leg), [N.TimerCancel{k}, N.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}])
+      Ho.back(False{}, k, u, ctx, nh, owed, None{}, Ho.lost(k, u, leg), [N.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}])
     case False{} True{}:
       (S.Keep{}, Ho.drop(k, leg, Ho.radio(G.CauseRadioNetwork.unspecified())))
     case False{} False{}:

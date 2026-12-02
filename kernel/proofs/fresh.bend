@@ -1663,25 +1663,55 @@ def Fs.releases_paid(+b: Maybe<&2, Sec.Nas.Ctx>, +key: U32, +assoc: U32, +stream
 
 # A handover ended at the source: the releases the UE was owed under the
 # context the key held, between actions carrying no protected NAS message,
-# the context they leave written.
-def Fs.back_nas(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +side: Maybe<&2, S.Side>, +before: List<&2, N.Act>, +after: List<&2, N.Act>, +ev: {Fs.view(Fs.ctx(st, key)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}, +hb: {Fs.amute(before) == True{} : Bool}, +ha: {Fs.amute(after) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep0: {S.Ue.phase(ue) == p0 : S.Phase}, +eo0: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs0: {S.Phase.secured(p0) == True{} : Bool}) -> {Fs.nas(st, N.Out.tx(Ho.Ho.back(key, ue, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(key, ue, ctx, nh, owed, side, before, after))) == True{} : Bool}:
+# the context they leave written, or the UE released.
+def Fs.back_kept(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +side: Maybe<&2, S.Side>, +before: List<&2, N.Act>, +post: List<&2, N.Act>, +ev: {Fs.view(Fs.ctx(st, key)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}, +hb: {Fs.amute(before) == True{} : Bool}, +ha: {Fs.amute(post) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep0: {S.Ue.phase(ue) == p0 : S.Phase}, +eo0: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs0: {S.Phase.secured(p0) == True{} : Bool}) -> {Fs.nas(st, S.Rephase{key, S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(key, ue, owed, ctx)), nh, side}, None{}}, List.append(&2, N.Act, before, List.append(&2, N.Act, Gsm.Gsm.Told.acts(Ho.Ho.paid(key, ue, owed, ctx)), post))) == True{} : Bool}:
   +sp0 = Equal.sym(S.Phase, S.Ue.phase(ue), p0, ep0)
   +eo : {S.Phase.owed(S.Ue.phase(ue)) == owed : List<&2, U32>} = (%sp0 : {S.Phase.owed(_) == owed : List<&2, U32>}; eo0)
   +hs : {S.Phase.secured(S.Ue.phase(ue)) == True{} : Bool} = (%sp0 : {S.Phase.secured(_) == True{} : Bool}; hs0)
   +paid = Ho.Ho.paid(key, ue, owed, ctx)
   +ta = Gsm.Gsm.Told.acts(paid)
-  +rest = List.append(&2, N.Act, ta, after)
+  +rest = List.append(&2, N.Act, ta, post)
   +acts = List.append(&2, N.Act, before, rest)
-  +en : {N.Acts.nas(key, acts) == N.Acts.nas(key, ta) : List<&2, B.Bytes()>} = Equal.trans(List<&2, B.Bytes()>, N.Acts.nas(key, acts), N.Acts.nas(key, rest), N.Acts.nas(key, ta), Fs.nas_mute_l(key, before, rest, hb), Fs.nas_mute_r(key, ta, after, ha))
+  +en : {N.Acts.nas(key, acts) == N.Acts.nas(key, ta) : List<&2, B.Bytes()>} = Equal.trans(List<&2, B.Bytes()>, N.Acts.nas(key, acts), N.Acts.nas(key, rest), N.Acts.nas(key, ta), Fs.nas_mute_l(key, before, rest, hb), Fs.nas_mute_r(key, ta, post, ha))
   +h0 = Fs.releases_write(st, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), None{}, owed, ctx, ev)
   +hw : {N.Fresh.holds(Fs.ctx(st, key), Some{Gsm.Gsm.Told.ctx(paid)}, N.Acts.nas(key, acts)) == True{} : Bool} = (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, acts), N.Acts.nas(key, ta), en) : {N.Fresh.holds(Fs.ctx(st, key), Some{Gsm.Gsm.Told.ctx(paid)}, _) == True{} : Bool}; h0)
-  +ht = Fs.to_key_app(key, before, rest, Fs.amute_to_key(key, before, hb), Fs.to_key_app(key, ta, after, Fs.releases_to(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), None{}, owed, ctx), Fs.amute_to_key(key, after, ha)))
+  +ht = Fs.to_key_app(key, before, rest, Fs.amute_to_key(key, before, hb), Fs.to_key_app(key, ta, post, Fs.releases_to(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), None{}, owed, ctx), Fs.amute_to_key(key, post, ha)))
   +q : S.Phase = S.Registered{Gsm.Gsm.Told.ctx(paid), nh, side}
   +hk : {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), N.Acts.nas(key, ta)) == True{} : Bool} = PWr.Wr.drained(ue, S.Ue.with_phase(ue, q), q, N.Acts.nas(key, ta), PWr.Wr.phase_of(ue, q, None{}), PWr.Wr.supi_of(ue, q, None{}), {==}, hs, (%Equal.sym(List<&2, U32>, S.Phase.owed(S.Ue.phase(ue)), owed, eo) : {PWr.Wr.paid(_, q, S.Phase.nas(S.Ue.phase(ue)), N.Acts.nas(key, ta)) == True{} : Bool}; Fs.releases_paid(S.Phase.nas(S.Ue.phase(ue)), key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), None{}, owed, ctx, owed, q, PWr.Wr.within_self(owed), {==}, (%eg : {Fs.view(S.Ue.nas(_)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}; ev))))
   Fs.rephase_told(st, key, ue, q, Gsm.Gsm.Told.ctx(paid), acts, eg, (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, acts), N.Acts.nas(key, ta), en) : {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), _) == True{} : Bool}; hk), {==}, hw, ht)
 
-def Fs.back_ok(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +side: Maybe<&2, S.Side>, +before: List<&2, N.Act>, +after: List<&2, N.Act>, +ev: {Fs.view(Fs.ctx(st, key)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}, +hb: {Fs.amute(before) == True{} : Bool}, +ha: {Fs.amute(after) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep0: {S.Ue.phase(ue) == p0 : S.Phase}, +eo0: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs0: {S.Phase.secured(p0) == True{} : Bool}) -> {Fs.ok(st, N.Out.tx(Ho.Ho.back(key, ue, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(key, ue, ctx, nh, owed, side, before, after))) == True{} : Bool}:
-  Fs.ok_of(st, N.Out.tx(Ho.Ho.back(key, ue, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(key, ue, ctx, nh, owed, side, before, after)), Fs.back_nas(st, key, ue, ctx, nh, owed, side, before, after, ev, hb, ha, eg, p0, ep0, eo0, hs0))
+def Fs.back_gone(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +owed: List<&2, U32>, +before: List<&2, N.Act>, +post: List<&2, N.Act>, +ev: {Fs.view(Fs.ctx(st, key)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}, +hb: {Fs.amute(before) == True{} : Bool}, +ha: {Fs.amute(post) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}) -> {Fs.nas(st, S.Rephase{key, S.Releasing{S.Guard{0}}, None{}}, List.append(&2, N.Act, before, List.append(&2, N.Act, Gsm.Gsm.Told.acts(Ho.Ho.paid(key, ue, owed, ctx)), post))) == True{} : Bool}:
+  +ta = Gsm.Gsm.Told.acts(Ho.Ho.paid(key, ue, owed, ctx))
+  +rest = List.append(&2, N.Act, ta, post)
+  +acts = List.append(&2, N.Act, before, rest)
+  +en : {N.Acts.nas(key, acts) == N.Acts.nas(key, ta) : List<&2, B.Bytes()>} = Equal.trans(List<&2, B.Bytes()>, N.Acts.nas(key, acts), N.Acts.nas(key, rest), N.Acts.nas(key, ta), Fs.nas_mute_l(key, before, rest, hb), Fs.nas_mute_r(key, ta, post, ha))
+  +hw : {N.Fresh.holds(Fs.ctx(st, key), None{}, N.Acts.nas(key, acts)) == True{} : Bool} = (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, acts), N.Acts.nas(key, ta), en) : {N.Fresh.holds(Fs.ctx(st, key), None{}, _) == True{} : Bool}; Fs.releases_gone(st, key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), None{}, owed, ctx, ev))
+  +ht = Fs.to_key_app(key, before, rest, Fs.amute_to_key(key, before, hb), Fs.to_key_app(key, ta, post, Fs.releases_to(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), None{}, owed, ctx), Fs.amute_to_key(key, post, ha)))
+  Fs.turn(st, key, ue, S.Releasing{S.Guard{0}}, acts, eg, hw, PWr.Wr.released(ue, N.Acts.nas(key, acts)), ht)
+
+def Fs.back_if(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +side: Maybe<&2, S.Side>, +before: List<&2, N.Act>, +post: List<&2, N.Act>, +ev: {Fs.view(Fs.ctx(st, key)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}, +hb: {Fs.amute(before) == True{} : Bool}, +ha: {Fs.amute(post) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep0: {S.Ue.phase(ue) == p0 : S.Phase}, +eo0: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs0: {S.Phase.secured(p0) == True{} : Bool}, +stay: Bool) -> {Fs.nas(st, S.Rephase{key, N.Out.left(S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(key, ue, owed, ctx)), nh, side}, stay), None{}}, List.append(&2, N.Act, before, List.append(&2, N.Act, Gsm.Gsm.Told.acts(Ho.Ho.paid(key, ue, owed, ctx)), post))) == True{} : Bool}:
+  match stay:
+    case True{}:
+      Fs.back_kept(st, key, ue, ctx, nh, owed, side, before, post, ev, hb, ha, eg, p0, ep0, eo0, hs0)
+    case False{}:
+      Fs.back_gone(st, key, ue, ctx, owed, before, post, ev, hb, ha, eg)
+
+def Fs.settle_mute(+key: U32, +ue: S.Ue, room: Bool, own: Bool) -> {Fs.amute(Ho.Ho.settle(key, ue, room, own)) == True{} : Bool}:
+  match room own:
+    case True{} _:
+      {==}
+    case False{} True{}:
+      {==}
+    case False{} False{}:
+      {==}
+
+def Fs.back_nas(+own: Bool, +st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +side: Maybe<&2, S.Side>, +before: List<&2, N.Act>, +after: List<&2, N.Act>, +ev: {Fs.view(Fs.ctx(st, key)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}, +hb: {Fs.amute(before) == True{} : Bool}, +ha: {Fs.amute(after) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep0: {S.Ue.phase(ue) == p0 : S.Phase}, +eo0: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs0: {S.Phase.secured(p0) == True{} : Bool}) -> {Fs.nas(st, N.Out.tx(Ho.Ho.back(own, key, ue, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(own, key, ue, ctx, nh, owed, side, before, after))) == True{} : Bool}:
+  +room = N.Out.room(Gsm.Gsm.Told.ctx(Ho.Ho.paid(key, ue, owed, ctx)))
+  +st2 = Ho.Ho.settle(key, ue, room, own)
+  Fs.back_if(st, key, ue, ctx, nh, owed, side, before, List.append(&2, N.Act, st2, after), ev, hb, Fs.amute_app(st2, after, Fs.settle_mute(key, ue, room, own), ha), eg, p0, ep0, eo0, hs0, Bool.or(Bool.not(own), room))
+
+def Fs.back_ok(+own: Bool, +st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +side: Maybe<&2, S.Side>, +before: List<&2, N.Act>, +after: List<&2, N.Act>, +ev: {Fs.view(Fs.ctx(st, key)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}, +hb: {Fs.amute(before) == True{} : Bool}, +ha: {Fs.amute(after) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep0: {S.Ue.phase(ue) == p0 : S.Phase}, +eo0: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs0: {S.Phase.secured(p0) == True{} : Bool}) -> {Fs.ok(st, N.Out.tx(Ho.Ho.back(own, key, ue, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(own, key, ue, ctx, nh, owed, side, before, after))) == True{} : Bool}:
+  Fs.ok_of(st, N.Out.tx(Ho.Ho.back(own, key, ue, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(own, key, ue, ctx, nh, owed, side, before, after)), Fs.back_nas(own, st, key, ue, ctx, nh, owed, side, before, after, ev, hb, ha, eg, p0, ep0, eo0, hs0))
 
 # The items of a PDU Session Resource Setup Response
 # --------------------------------------------------
@@ -1840,14 +1870,16 @@ def Fs.ho_complete_nas(+st: S.State, +assoc: U32, +key: U32, +ue: S.Ue, +ctx: Se
   +ph : S.Phase = S.Registered{Gsm.Gsm.Told.ctx(told), nh, Some{S.Side{S.Ue.assoc(ue), Some{S.Ue.ran_id(ue)}}}}
   +v = S.Ue.moved(ue, assoc, r, s, ph)
   +ta = Gsm.Gsm.Told.acts(told)
-  +tail : List<&2, N.Act> = [N.TimerCancel{key}, N.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}]
+  +room = N.Out.room(Gsm.Gsm.Told.ctx(told))
+  +tail = List.append(&2, N.Act, Ho.Ho.settle(key, ue, room, False{}), [N.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}])
+  +hm = Fs.amute_app(Ho.Ho.settle(key, ue, room, False{}), [N.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}], Fs.settle_mute(key, ue, room, False{}), {==})
   +x : N.Act = N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), Ho.Ho.radio(G.CauseRadioNetwork.successful_handover())}
   +more : List<&2, N.Act> = x <> List.append(&2, N.Act, ta, tail)
-  +ht = P.Bool.and_intro(True{}, Fs.to_key(key, List.append(&2, N.Act, ta, tail)), {==}, Fs.to_key_app(key, ta, tail, Fs.releases_to(key, assoc, s, r, held, psis, ctx), {==}))
+  +ht = P.Bool.and_intro(True{}, Fs.to_key(key, List.append(&2, N.Act, ta, tail)), {==}, Fs.to_key_app(key, ta, tail, Fs.releases_to(key, assoc, s, r, held, psis, ctx), Fs.amute_to_key(key, tail, hm)))
   +h0 = Fs.releases_write(st, key, assoc, s, r, held, psis, ctx, ev)
-  +h1 : {N.Fresh.holds(Fs.ctx(st, key), Some{Gsm.Gsm.Told.ctx(told)}, N.Acts.nas(key, more)) == True{} : Bool} = (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, List.append(&2, N.Act, ta, tail)), N.Acts.nas(key, ta), Fs.nas_mute_r(key, ta, tail, {==})) : {N.Fresh.holds(Fs.ctx(st, key), Some{Gsm.Gsm.Told.ctx(told)}, _) == True{} : Bool}; h0)
+  +h1 : {N.Fresh.holds(Fs.ctx(st, key), Some{Gsm.Gsm.Told.ctx(told)}, N.Acts.nas(key, more)) == True{} : Bool} = (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, List.append(&2, N.Act, ta, tail)), N.Acts.nas(key, ta), Fs.nas_mute_r(key, ta, tail, hm)) : {N.Fresh.holds(Fs.ctx(st, key), Some{Gsm.Gsm.Told.ctx(told)}, _) == True{} : Bool}; h0)
   +hw : {N.Fresh.holds(Fs.ctx(st, key), S.Phase.nas(S.Ue.phase(v)), N.Acts.nas(key, more)) == True{} : Bool} = (%Equal.sym(S.Phase, S.Ue.phase(v), ph, ep) : {N.Fresh.holds(Fs.ctx(st, key), S.Phase.nas(_), N.Acts.nas(key, more)) == True{} : Bool}; h1)
-  +en : {N.Acts.nas(key, more) == N.Acts.nas(key, ta) : List<&2, B.Bytes()>} = Fs.nas_mute_r(key, ta, tail, {==})
+  +en : {N.Acts.nas(key, more) == N.Acts.nas(key, ta) : List<&2, B.Bytes()>} = Fs.nas_mute_r(key, ta, tail, hm)
   +hp : {PWr.Wr.paid(S.Phase.owed(S.Ue.phase(ue)), ph, S.Phase.nas(S.Ue.phase(ue)), N.Acts.nas(key, ta)) == True{} : Bool} = (%Equal.sym(List<&2, U32>, S.Phase.owed(S.Ue.phase(ue)), owed, eo) : {PWr.Wr.paid(_, ph, S.Phase.nas(S.Ue.phase(ue)), N.Acts.nas(key, ta)) == True{} : Bool}; Fs.releases_paid(S.Phase.nas(S.Ue.phase(ue)), key, assoc, s, r, held, psis, ctx, owed, ph, PWr.Wr.within_all(Sw.Sw.released(ts, rows), owed, owed, PWr.Wr.within_self(owed)), {==}, (%eg : {Fs.view(S.Ue.nas(_)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}; ev)))
   +hk : {PWr.Wr.row(Fs.at(st, key), v, N.Acts.nas(key, more)) == True{} : Bool} = (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, more), N.Acts.nas(key, ta), en) : {PWr.Wr.row(Fs.at(st, key), v, _) == True{} : Bool}; (%Equal.sym(Maybe<&2, S.Ue>, Fs.at(st, key), Some{ue}, eg) : {PWr.Wr.row(_, v, N.Acts.nas(key, ta)) == True{} : Bool}; PWr.Wr.drained(ue, v, ph, N.Acts.nas(key, ta), ep, es, {==}, hs, hp)))
   Fs.put_also(st, Sw.Sw.sessions(ts, rows, S.State.pfcp_seq(st)), key, v, more, Fs.sw_sessions_mute(ts, rows, S.State.pfcp_seq(st)), ht, hw, hk)
@@ -1919,7 +1951,7 @@ def Fs.got_rest(+b: Bool, +t: Tb.Table(S.Ue), +k: U32, +u: S.Ue, +more: Tb.Table
       Unit{}
 
 # A row's handover ended at its source, where no two contexts share a key.
-def Fs.back_row(+st: S.State, +k: U32, +u: S.Ue, +more: Tb.Table(S.Ue), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +side: Maybe<&2, S.Side>, +before: List<&2, N.Act>, +after: List<&2, N.Act>, +b: Bool, +eb: {S.Ues.unique(S.State.ues(st)) == b : Bool}, +w: Fs.GotIf(b, S.State.ues(st), (k, u) <> more), +ep: {S.Phase.nas(S.Ue.phase(u)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}, +p0: S.Phase, +ep0: {S.Ue.phase(u) == p0 : S.Phase}, +eo0: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs0: {S.Phase.secured(p0) == True{} : Bool}, +hb: {Fs.amute(before) == True{} : Bool}, +ha: {Fs.amute(after) == True{} : Bool}) -> {Fs.ok(st, N.Out.tx(Ho.Ho.back(k, u, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(k, u, ctx, nh, owed, side, before, after))) == True{} : Bool}:
+def Fs.back_row(+own: Bool, +st: S.State, +k: U32, +u: S.Ue, +more: Tb.Table(S.Ue), +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +side: Maybe<&2, S.Side>, +before: List<&2, N.Act>, +after: List<&2, N.Act>, +b: Bool, +eb: {S.Ues.unique(S.State.ues(st)) == b : Bool}, +w: Fs.GotIf(b, S.State.ues(st), (k, u) <> more), +ep: {S.Phase.nas(S.Ue.phase(u)) == Some{ctx} : Maybe<&2, Sec.Nas.Ctx>}, +p0: S.Phase, +ep0: {S.Ue.phase(u) == p0 : S.Phase}, +eo0: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs0: {S.Phase.secured(p0) == True{} : Bool}, +hb: {Fs.amute(before) == True{} : Bool}, +ha: {Fs.amute(after) == True{} : Bool}) -> {Fs.ok(st, N.Out.tx(Ho.Ho.back(own, k, u, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(own, k, u, ctx, nh, owed, side, before, after))) == True{} : Bool}:
   match b:
     case True{}:
       match w:
@@ -1927,10 +1959,10 @@ def Fs.back_row(+st: S.State, +k: U32, +u: S.Ue, +more: Tb.Table(S.Ue), +ctx: Se
           +sg = Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.State.ues(st)), Some{u}, eg)
           +sp = Equal.sym(Maybe<&2, Sec.Nas.Ctx>, S.Phase.nas(S.Ue.phase(u)), Some{ctx}, ep)
           +ev : {Fs.view(Fs.ctx(st, k)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>} = (%sg : {Fs.view(S.Ue.nas(_)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}; (%sp : {Fs.view(_) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}; {==}))
-          Fs.back_ok(st, k, u, ctx, nh, owed, side, before, after, ev, hb, ha, eg, p0, ep0, eo0, hs0)
+          Fs.back_ok(own, st, k, u, ctx, nh, owed, side, before, after, ev, hb, ha, eg, p0, ep0, eo0, hs0)
     case False{}:
       +sb = Equal.sym(Bool, S.Ues.unique(S.State.ues(st)), False{}, eb)
-      P.Bool.or_r(Fs.nas(st, N.Out.tx(Ho.Ho.back(k, u, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(k, u, ctx, nh, owed, side, before, after))), Bool.not(S.Ues.unique(S.State.ues(st))), (%sb : {Bool.not(_) == True{} : Bool}; {==}))
+      P.Bool.or_r(Fs.nas(st, N.Out.tx(Ho.Ho.back(own, k, u, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(own, k, u, ctx, nh, owed, side, before, after))), Bool.not(S.Ues.unique(S.State.ues(st))), (%sb : {Bool.not(_) == True{} : Bool}; {==}))
 
 # A row rewritten with the context it holds, its key sent nothing.
 def Fs.row_ok(+st: S.State, +k: U32, +u: S.Ue, +more: Tb.Table(S.Ue), +q: S.Phase, +c: Sec.Nas.Ctx, +acts: List<&2, N.Act>, +b: Bool, +eb: {S.Ues.unique(S.State.ues(st)) == b : Bool}, +w: Fs.GotIf(b, S.State.ues(st), (k, u) <> more), +ep: {S.Phase.nas(S.Ue.phase(u)) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}, +eq: {S.Phase.nas(q) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}, +ha: {Fs.amute(acts) == True{} : Bool}, +hk: {PWr.Wr.row(Some{u}, S.Ue.with_phase(u, q), []) == True{} : Bool}) -> {Fs.ok(st, S.Rephase{k, q, None{}}, acts) == True{} : Bool}:
@@ -2184,8 +2216,10 @@ def Fs.leg_only(+k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +leg: S.Leg, +o
   match t so:
     case True{} _:
       +paid = Ho.Ho.paid(k, u, owed, ctx)
-      +after : List<&2, N.Act> = [N.TimerCancel{k}, N.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}]
-      P.Bool.and_intro(U32.is_eq(k, k), Fs.to_key(k, List.append(&2, N.Act, Ho.Ho.lost(k, u, leg), List.append(&2, N.Act, Gsm.Gsm.Told.acts(paid), after))), P.U32.is_eq_refl(k), Fs.to_key_app(k, Ho.Ho.lost(k, u, leg), List.append(&2, N.Act, Gsm.Gsm.Told.acts(paid), after), Fs.amute_to_key(k, Ho.Ho.lost(k, u, leg), Fs.lost_mute(k, u, leg)), Fs.to_key_app(k, Gsm.Gsm.Told.acts(paid), after, Fs.releases_to(k, S.Ue.assoc(u), S.Ue.stream(u), S.Ue.ran_id(u), None{}, owed, ctx), {==})))
+      +room = N.Out.room(Gsm.Gsm.Told.ctx(paid))
+      +n : List<&2, N.Act> = [N.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}]
+      +after = List.append(&2, N.Act, Ho.Ho.settle(k, u, room, False{}), n)
+      P.Bool.and_intro(U32.is_eq(k, k), Fs.to_key(k, List.append(&2, N.Act, Ho.Ho.lost(k, u, leg), List.append(&2, N.Act, Gsm.Gsm.Told.acts(paid), after))), P.U32.is_eq_refl(k), Fs.to_key_app(k, Ho.Ho.lost(k, u, leg), List.append(&2, N.Act, Gsm.Gsm.Told.acts(paid), after), Fs.amute_to_key(k, Ho.Ho.lost(k, u, leg), Fs.lost_mute(k, u, leg)), Fs.to_key_app(k, Gsm.Gsm.Told.acts(paid), after, Fs.releases_to(k, S.Ue.assoc(u), S.Ue.stream(u), S.Ue.ran_id(u), None{}, owed, ctx), Fs.amute_to_key(k, after, Fs.amute_app(Ho.Ho.settle(k, u, room, False{}), n, Fs.settle_mute(k, u, room, False{}), {==})))))
     case False{} True{}:
       Fs.amute_to_key(k, Ho.Ho.drop(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.unspecified())), Fs.drop_mute(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.unspecified())))
     case False{} False{}:

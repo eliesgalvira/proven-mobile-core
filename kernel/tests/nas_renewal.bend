@@ -310,6 +310,24 @@ def judged(+st_k: S.State, +o_k2: N.Step()) -> IO(Unit):
     C.Check.report("nas_sec.renewal_quiet takes the Security Mode Command again and refuses any other message", Bool.and(N.Fresh.commanded(u), Bool.and(N.Fresh.command_only(u, N.Acts.nas(1, K.Kernel.actions(o_k2))), Bool.not(N.Fresh.command_only(u, [other])))))
     C.Check.report("amf.handover.owed_once refuses a pending Security Mode owing a release twice", Bool.and(S.Phase.owed_once(owing(u, [1])), Bool.not(S.Phase.owed_once(owing(u, [1, 1])))))
 
+def rekeyed_last_in(+st: S.State, m: Maybe<&2, S.Ue>) -> S.State:
+  match m:
+    case Some{S.Ue{a, r, s, sp, t, rg, n, S.Renewing{g, Sec.Ctx{k, d, u}, nh, step}, ld}}:
+      S.Tx.apply(S.Rephase{1, S.Renewing{g, Sec.Ctx{k, Sec.Count{65535, 255}, u}, nh, step}, None{}}, st)
+    case _:
+      st
+
+# UE 1's new context at its last COUNT while its Security Mode is pending.
+def rekeyed_last(+st: S.State) -> S.State:
+  rekeyed_last_in(st, A.ue1(st))
+
+# Security Mode Complete under a context that has no room left for the UE's
+# release: the UE, registered again, could be told nothing.
+def complete_last(+ran: B.Bytes(), +uli: Maybe<&2, G.UserLocationInformation>, +st_k: S.State) -> IO(Unit):
+  do IO<Unit>:
+    +o : N.Step() = step(rekeyed_last(st_k), A.data(1, A.uplink(ran, uli, ue_at(keys_of(st_k), Sec.Nas.Count.zero(), [126, 0, 94]))))
+    C.Check.report("Security Mode Complete with the new downlink COUNT at 0xFFFFFF: the UE released", released_bare(o))
+
 def main() -> IO(Unit):
   do IO<Unit>:
     +msgs : List<&2, V.Vec> = V.Vec.items(V.Vec.field(Capture.data(), "messages"))
@@ -358,6 +376,7 @@ def main() -> IO(Unit):
     C.Check.report("an Authentication Response without RES* in the renewal: the UE released, no Authentication Reject", released_quiet(o_nores))
     in_place(ran, uli, st0, sm, auth_resp)
     judged(st_k, o_k2)
+    complete_last(ran, uli, st_k)
     failures(ran, uli, st_r, req)
     collisions(ran, uli, st_r, st_k)
     expiries(st_r, st_k)

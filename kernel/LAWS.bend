@@ -531,7 +531,8 @@ law nas_sec.renewal_rekeys:
 # (smf.establish.failure_releases). Security Mode Complete under the new
 # context registers the UE again under the context that verified it, the
 # retired one dropped, T3560 stopped, and sends the releases owed to the
-# UE's gNB, each sealed in turn under that context (Ho.Ho.paid, pinned by
+# UE's gNB, each sealed in turn under that context; where they leave it no
+# room, the UE is released (Ho.Ho.back, pinned by
 # smf.handover.release_obligation's unfoldings).
 law nas_sec.renewal_completes:
   for +st: St.State
@@ -578,7 +579,7 @@ law nas_sec.renewal_completes:
   for +eo: {Gm.Gmm.owner(st, assoc, k, ran) == Some{St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cn, nh, St.Rekey{old, owed}}, ld}} : Maybe<&2, St.Ue>}
   for +eu: {N.Nas.unprotect(cn, nas) == Done{N.Unprotected{prot, plain, count, N.Ctx{keys, d, ul}}} : Result<&2, &2, B.Err, N.Nas.Unprotected>}
   for +em: {Mm.Mm.read(plain) == Done{Mm.Mm{Mm.SecurityModeComplete{}, fields, opts}} : Result<&2, &2, B.Err, Mm.Mm>}
-  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, (St.Rephase{k, St.Registered{Gs.Gsm.Told.ctx(Ho.Ho.paid(k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cn, nh, St.Rekey{old, owed}}, ld}, owed, N.Ctx{keys, d, ul})), nh, None{}}, None{}}, Ng.TimerCancel{k} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Ho.Ho.paid(k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cn, nh, St.Rekey{old, owed}}, ld}, owed, N.Ctx{keys, d, ul})), [Ng.Note{F.Info{}, "5GMM: NAS keys renewed"}]))) : Ng.Step()}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ho.Ho.back(True{}, k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cn, nh, St.Rekey{old, owed}}, ld}, N.Ctx{keys, d, ul}, nh, owed, None{}, [], [Ng.Note{F.Info{}, "5GMM: NAS keys renewed"}])) : Ng.Step()}
 
 # TS 24.501 §4.4.3.1, TS 33.501 §6.4.3: a 5G NAS security context keeps one
 # downlink NAS COUNT, which the AMF increases by one after each new or
@@ -635,6 +636,27 @@ law nas_sec.renewal_quiet:
   for +ec: {Ng.Fresh.commanded(Tb.Table.get(St.Ue, k, St.State.ues(st))) == True{} : Bool}
   {Ng.Fresh.commanded(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy))))) == True{} : Bool}
   & {Ng.Fresh.command_only(Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy)))), Ng.Acts.nas(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy)))) == True{} : Bool}
+
+# A context whose downlink COUNT has no room seals nothing more, so the UE is
+# released by the step that leaves it so; where that step came from another
+# association (Handover Notify, Handover Failure, the target's NG Setup or its
+# association going down), the UE stays registered with its guard running
+# (Ho.Ho.settle) and is released when the guard fires, which is all that step
+# does (Ng.Step.turns). A registered UE whose context has room waits for
+# nothing: its key's guard firing does nothing.
+law nas_sec.spent_released:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +k: U32
+  for +u: St.Ue
+  for +ctx: N.Nas.Ctx
+  for +nh: St.Nh
+  for +side: Maybe<&2, St.Side>
+  for +i: U32
+  for +eg: {Tb.Table.get(St.Ue, k, St.State.ues(st)) == Some{u} : Maybe<&2, St.Ue>}
+  for +eph: {St.Ue.phase(u) == St.Registered{ctx, nh, side} : St.Phase}
+  ({N.Nas.Count.room(N.Nas.Ctx.dl(ctx)) == False{} : Bool} -> Ng.Step.turns(st, Ke.Kernel.step(st, F.TimerFired{k}, entropy), k, St.Ue.with_phase(u, St.Releasing{St.Guard{0}}), St.State.subs(st), [Ng.Release{St.Ue.assoc(u), St.Ue.stream(u), k, St.Ue.ran_id(u), Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}], i))
+  & ({N.Nas.Count.room(N.Nas.Ctx.dl(ctx)) == True{} : Bool} -> {Ke.Kernel.step(st, F.TimerFired{k}, entropy) == (st, []) : Ng.Step()})
 
 # NAS 5GMM codec (ticket 10)
 # --------------------------
@@ -2710,8 +2732,9 @@ law amf.handover.guarded:
 # (Gs.Gsm.releases_held): in a PDU Session Resource Release Command where the
 # target admitted the session, and so holds resources for it, in DL NAS
 # Transport where it did not (§4.3.4.2); the context holding the NAS context
-# they leave; the guard stopped; a log line; and the guards of the session
-# rows gone stopped (N.Step.of).
+# they leave; the guard stopped, or, where that context has no room, running,
+# to release the UE there (nas_sec.spent_released); a log line; and the guards
+# of the session rows gone stopped (N.Step.of).
 law amf.handover.notify_releases:
   for +st: St.State
   for +entropy: B.Bytes()
@@ -2746,7 +2769,8 @@ law amf.handover.notify_releases:
   for +ef: {St.Ues.ran_free(k, assoc, ran, St.State.ues(st)) == True{} : Bool}
   for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
   {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)))) == Some{St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})} : Maybe<&2, St.Ue>}
-  & {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Ng.Out.join(Sw.Sw.sessions(ts, St.Sessions.of_ue(k, St.State.sessions(st)), St.State.pfcp_seq(st)), (St.Put{k, St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})}, [])), Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), Ho.Ho.radio(G.CauseRadioNetwork.successful_handover())} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), [Ng.TimerCancel{k}, Ng.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}]))) : Ng.Step()}
+  & ({N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)))) == True{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Ng.Out.join(Sw.Sw.sessions(ts, St.Sessions.of_ue(k, St.State.sessions(st)), St.State.pfcp_seq(st)), (St.Put{k, St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})}, [])), Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), Ho.Ho.radio(G.CauseRadioNetwork.successful_handover())} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), [Ng.TimerCancel{k}, Ng.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}]))) : Ng.Step()})
+  & ({N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)))) == False{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Ng.Out.join(Sw.Sw.sessions(ts, St.Sessions.of_ue(k, St.State.sessions(st)), St.State.pfcp_seq(st)), (St.Put{k, St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})}, [])), Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), Ho.Ho.radio(G.CauseRadioNetwork.successful_handover())} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), [Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}, Ng.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}]))) : Ng.Step()})
 
 # TS 24.501 §6.3.3.2: the network tells the UE of a PDU session it releases.
 # A release that cannot go at once, as the UE is in N2 handover or its
@@ -2780,7 +2804,14 @@ law smf.releases.kept:
 # owing the releases owed:
 # - Handover Cancel from its owner, Handover Failure from the target asked,
 #   and the guard firing are exactly Ho.Ho.back: Registered at the source,
-#   each release owed sent to it in turn between the procedure's own actions;
+#   each release owed sent to it in turn between the procedure's own actions,
+#   its guard stopped;
+# - where the releases leave the context no room, so that nothing more can be
+#   told to the UE, a handover its owner or its guard ended releases the UE
+#   there, and one another association ended leaves it registered with its
+#   guard running, which then releases it (nas_sec.spent_released), as a
+#   message from one association leaves no other's UE without its NAS context
+#   (amf.takeover.authenticated);
 # - the target's association going down, or its NG Setup, drains every UE
 #   of that association; it leaves this one Registered at the source with
 #   the context those releases leave, and the step's actions carry those
@@ -2797,12 +2828,12 @@ law smf.releases.kept:
 #   the step that ends the handover seals one release per identity listed,
 #   the list owed or, at Handover Notify, St.Owed.add_all over it, which
 #   lists none twice where the list owed did (amf.handover.owed_once), and
-#   leaves the context Registered, owing nothing; a law speaks of one step,
+#   leaves the context owing nothing; a law speaks of one step,
 #   so "never later" is stated by what that step leaves;
 # - the kernel definitions these conjuncts name do what they say, unfolded,
 #   so that changing one changes the law: St.Owed.has, St.Owed.add,
-#   St.Owed.add_all, Gs.Gsm.holds, Ho.Ho.paid, Ho.Ho.back, Ho.Ho.lost and the
-#   parts of what was told.
+#   St.Owed.add_all, Gs.Gsm.holds, Ho.Ho.paid, Ho.Ho.back, Ho.Ho.settle,
+#   Ng.Out.left, Ho.Ho.lost and the parts of what was told.
 law smf.handover.release_obligation:
   for +st: St.State
   for +entropy: B.Bytes()
@@ -2838,6 +2869,8 @@ law smf.handover.release_obligation:
   for +dl: N.Nas.Count
   for +ul: Maybe<&2, N.Nas.Count>
   for +side: Maybe<&2, St.Side>
+  for +own: Bool
+  for +p: St.Phase
   for +before: List<&2, Ng.Act>
   for +after: List<&2, Ng.Act>
   for +xs: List<&2, U32>
@@ -2847,16 +2880,16 @@ law smf.handover.release_obligation:
   for +eg: {Tb.Table.get(St.Ue, k, St.State.ues(st)) == Some{u} : Maybe<&2, St.Ue>}
   for +eph: {St.Ue.phase(u) == St.Handover{ctx, nh, source, leg, owed} : St.Phase}
   ({St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool} -> {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 10, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)} -> {GV.HandoverCancel.view(ies) == Done{GV.HandoverCancel.View{amf, ran, cause}} : Result<&2, &2, B.Err, GV.HandoverCancel.View>} -> {Ng.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>} -> {Ng.Owner.of(Tb.Table.get(St.Ue, k, St.State.ues(st)), assoc, ran) == Some{u} : Maybe<&2, St.Ue>}
-    -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ho.Ho.back(k, u, ctx, nh, owed, Some{St.Leg.side(leg)}, [Ng.UeSend{St.Ue.assoc(u), St.Ue.stream(u), k, Ho.Ho.cancel_ack(k, St.Ue.ran_id(u))}], List.append(&2, Ng.Act, Ho.Ho.drop(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.handover_cancelled())), [Ng.TimerCancel{k}, Ng.Note{F.Info{}, "NGAP: Handover Cancel; the target released"}]))) : Ng.Step()})
+    -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ho.Ho.back(True{}, k, u, ctx, nh, owed, Some{St.Leg.side(leg)}, [Ng.UeSend{St.Ue.assoc(u), St.Ue.stream(u), k, Ho.Ho.cancel_ack(k, St.Ue.ran_id(u))}], List.append(&2, Ng.Act, Ho.Ho.drop(k, leg, Ho.Ho.radio(G.CauseRadioNetwork.handover_cancelled())), [Ng.Note{F.Info{}, "NGAP: Handover Cancel; the target released"}]))) : Ng.Step()})
   & ({leg == St.Asked{assoc} : St.Leg} -> {U32.is_eq(St.Ue.assoc(u), assoc) == False{} : Bool} -> {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool} -> {Fr.Pdu.read(bytes) == Done{Fr.Pdu{2, 13, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)} -> {GV.HandoverFailure.view(ies) == Done{GV.HandoverFailure.View{amf, cause, diag}} : Result<&2, &2, B.Err, GV.HandoverFailure.View>} -> {Ng.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}
-    -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ho.Ho.back(k, u, ctx, nh, owed, None{}, [Ho.Ho.preparation_failure(k, u, cause)], [Ng.TimerCancel{k}, Ng.Note{F.Warn{}, "NGAP: Handover Failure; Handover Preparation Failure sent to the source"}])) : Ng.Step()})
-  & {Ke.Kernel.step(st, F.TimerFired{k}, entropy) == Ng.Step.of(st, Ho.Ho.back(k, u, ctx, nh, owed, Some{St.Leg.side(leg)}, Ho.Ho.expiry(k, u, leg), [Ng.Note{F.Warn{}, "NGAP: N2 handover guard expired; the UE stays with its owner"}])) : Ng.Step()}
+    -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ho.Ho.back(False{}, k, u, ctx, nh, owed, None{}, [Ho.Ho.preparation_failure(k, u, cause)], [Ng.Note{F.Warn{}, "NGAP: Handover Failure; Handover Preparation Failure sent to the source"}])) : Ng.Step()})
+  & {Ke.Kernel.step(st, F.TimerFired{k}, entropy) == Ng.Step.of(st, Ho.Ho.back(True{}, k, u, ctx, nh, owed, Some{St.Leg.side(leg)}, Ho.Ho.expiry(k, u, leg), [Ng.Note{F.Warn{}, "NGAP: N2 handover guard expired; the UE stays with its owner"}])) : Ng.Step()}
   & ({St.Leg.target(leg) == assoc : U32} -> {U32.is_eq(St.Ue.assoc(u), assoc) == False{} : Bool} ->
     {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapAssocDown{assoc}, entropy)))) == Some{St.Ue.with_phase(u, St.Registered{Gs.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, None{}})} : Maybe<&2, St.Ue>}
-    & Sigma<&2, &2, List<&2, Ng.Act>, pre => Sigma<&2, &2, List<&2, Ng.Act>, post => Sigma<&2, &2, {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapAssocDown{assoc}, entropy)) == List.append(&2, Ng.Act, pre, List.append(&2, Ng.Act, Ng.Out.acts(Ho.Ho.back(k, u, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), [Ng.TimerCancel{k}, Ng.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}])), post)) : List<&2, Ng.Act>}, _ => Sigma<&2, &2, {Ng.Acts.nas(k, pre) == [] : List<&2, B.Bytes()>}, _ => {Ng.Acts.nas(k, post) == [] : List<&2, B.Bytes()>}>>>>
+    & Sigma<&2, &2, List<&2, Ng.Act>, pre => Sigma<&2, &2, List<&2, Ng.Act>, post => Sigma<&2, &2, {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapAssocDown{assoc}, entropy)) == List.append(&2, Ng.Act, pre, List.append(&2, Ng.Act, Ng.Out.acts(Ho.Ho.back(False{}, k, u, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), [Ng.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}])), post)) : List<&2, Ng.Act>}, _ => Sigma<&2, &2, {Ng.Acts.nas(k, pre) == [] : List<&2, B.Bytes()>}, _ => {Ng.Acts.nas(k, post) == [] : List<&2, B.Bytes()>}>>>>
     & ({Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 21, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)} -> {GV.NGSetupRequest.view(ies) == Done{v} : Result<&2, &2, B.Err, GV.NGSetupRequest.View>}
       -> {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)))) == Some{St.Ue.with_phase(u, St.Registered{Gs.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, None{}})} : Maybe<&2, St.Ue>}
-      & Sigma<&2, &2, List<&2, Ng.Act>, pre => Sigma<&2, &2, List<&2, Ng.Act>, post => Sigma<&2, &2, {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == List.append(&2, Ng.Act, pre, List.append(&2, Ng.Act, Ng.Out.acts(Ho.Ho.back(k, u, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), [Ng.TimerCancel{k}, Ng.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}])), post)) : List<&2, Ng.Act>}, _ => Sigma<&2, &2, {Ng.Acts.nas(k, pre) == [] : List<&2, B.Bytes()>}, _ => {Ng.Acts.nas(k, post) == [] : List<&2, B.Bytes()>}>>>>))
+      & Sigma<&2, &2, List<&2, Ng.Act>, pre => Sigma<&2, &2, List<&2, Ng.Act>, post => Sigma<&2, &2, {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == List.append(&2, Ng.Act, pre, List.append(&2, Ng.Act, Ng.Out.acts(Ho.Ho.back(False{}, k, u, ctx, nh, owed, None{}, Ho.Ho.lost(k, u, leg), [Ng.Note{F.Warn{}, "NGAP: the target's UE contexts were re-initialised; N2 handover ended"}])), post)) : List<&2, Ng.Act>}, _ => Sigma<&2, &2, {Ng.Acts.nas(k, pre) == [] : List<&2, B.Bytes()>}, _ => {Ng.Acts.nas(k, post) == [] : List<&2, B.Bytes()>}>>>>))
   & {Gs.Gsm.releases_held(rkey, rassoc, rstream, rran, held, [], ctx) == (ctx, []) : Sigma<&2, &2, N.Nas.Ctx, _ => List<&2, Ng.Act>>}
   & ({N.Nas.Count.room(dl) == True{} : Bool} -> {Gs.Gsm.releases_held(rkey, rassoc, rstream, rran, held, q <> more, N.Ctx{keys, dl, ul}) == (Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(rkey, rassoc, rstream, rran, held, more, N.Ctx{keys, N.Nas.Count.next(dl), ul})), Gs.Gsm.release_in(rassoc, rstream, rkey, rran, q, Gs.Gsm.holds(q, held), N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), dl, Gs.Gsm.dl_transport(q, Gs.Gsm.release_command(q)))) <> Gs.Gsm.Told.acts(Gs.Gsm.releases_held(rkey, rassoc, rstream, rran, held, more, N.Ctx{keys, N.Nas.Count.next(dl), ul}))) : Sigma<&2, &2, N.Nas.Ctx, _ => List<&2, Ng.Act>>})
   & ({N.Nas.Count.room(dl) == False{} : Bool} -> {Gs.Gsm.releases_held(rkey, rassoc, rstream, rran, held, q <> more, N.Ctx{keys, dl, ul}) == Gs.Gsm.releases_held(rkey, rassoc, rstream, rran, held, more, N.Ctx{keys, dl, ul}) : Sigma<&2, &2, N.Nas.Ctx, _ => List<&2, Ng.Act>>})
@@ -2876,7 +2909,12 @@ law smf.handover.release_obligation:
   & {Gs.Gsm.Told.ctx((ctx, before)) == ctx : N.Nas.Ctx}
   & {Gs.Gsm.Told.acts((ctx, before)) == before : List<&2, Ng.Act>}
   & {Ho.Ho.paid(k, u, owed, ctx) == Gs.Gsm.releases_held(k, St.Ue.assoc(u), St.Ue.stream(u), St.Ue.ran_id(u), None{}, owed, ctx) : Sigma<&2, &2, N.Nas.Ctx, _ => List<&2, Ng.Act>>}
-  & {Ho.Ho.back(k, u, ctx, nh, owed, side, before, after) == (St.Rephase{k, St.Registered{Gs.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, side}, None{}}, List.append(&2, Ng.Act, before, List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Ho.Ho.paid(k, u, owed, ctx)), after))) : Ng.GOut()}
+  & {Ho.Ho.back(own, k, u, ctx, nh, owed, side, before, after) == (St.Rephase{k, Ng.Out.left(St.Registered{Gs.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, side}, Bool.or(Bool.not(own), N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)))))), None{}}, List.append(&2, Ng.Act, before, List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Ho.Ho.paid(k, u, owed, ctx)), List.append(&2, Ng.Act, Ho.Ho.settle(k, u, N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)))), own), after)))) : Ng.GOut()}
+  & {Ng.Out.left(p, True{}) == p : St.Phase}
+  & {Ng.Out.left(p, False{}) == St.Releasing{St.Guard{0}} : St.Phase}
+  & {Ho.Ho.settle(k, u, True{}, own) == [Ng.TimerCancel{k}] : List<&2, Ng.Act>}
+  & {Ho.Ho.settle(k, u, False{}, True{}) == [Ng.Release{St.Ue.assoc(u), St.Ue.stream(u), k, St.Ue.ran_id(u), Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}] : List<&2, Ng.Act>}
+  & {Ho.Ho.settle(k, u, False{}, False{}) == [Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}] : List<&2, Ng.Act>}
   & {Ho.Ho.lost(k, u, St.Asked{assoc}) == [Ho.Ho.preparation_failure(k, u, Ho.Ho.radio(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system()))] : List<&2, Ng.Act>}
   & {Ho.Ho.lost(k, u, St.Acked{assoc, ran, stream, ts}) == [] : List<&2, Ng.Act>}
 

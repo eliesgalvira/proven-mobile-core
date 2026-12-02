@@ -273,20 +273,56 @@ def dl_count_in(m: Maybe<&2, Sec.Nas.Ctx>) -> U32:
 def dl_count(+st: S.State) -> U32:
   dl_count_in(S.Ue.nas(A.ue1(st)))
 
-# A handover that ends at the end of the COUNT space (ticket 46): the drains
-# seal nothing at a COUNT without room and leave the UE registered, to be
-# released on its own next step (loop/decisions.md).
-def last_counts(+msgs: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
+# A UE Context Release Command to association a for UE 1, and the UE's guard
+# started last.
+def release_to(+a: U32, acts: List<&2, N.Act>) -> Bool:
+  match acts:
+    case Nil{}:
+      False{}
+    case N.Release{assoc, stream, key, ran, cause} <> more:
+      Bool.or(Bool.and(U32.is_eq(assoc, a), U32.is_eq(key, 1)), release_to(a, more))
+    case x <> more:
+      release_to(a, more)
+
+def guard_on(acts: List<&2, N.Act>, +b: Bool) -> Bool:
+  match acts:
+    case Nil{}:
+      b
+    case N.TimerStart{tag, key, ms} <> more:
+      guard_on(more, Bool.or(b, U32.is_eq(key, 1)))
+    case N.TimerCancel{key} <> more:
+      guard_on(more, Bool.and(b, Bool.not(U32.is_eq(key, 1))))
+    case x <> more:
+      guard_on(more, b)
+
+# UE 1 released at gNB a in the step, its guard running.
+def let_go(+a: U32, +o: N.Step()) -> Bool:
+  Bool.and(A.phase_is(K.Kernel.state(o), "releasing"), Bool.and(release_to(a, K.Kernel.actions(o)), guard_on(K.Kernel.actions(o), False{})))
+
+# UE 1 left registered at gNB a with a COUNT without room, as the step came
+# from an association that did not own it; its guard runs, and releases it.
+def put_off(+a: U32, +st: S.State, +o: N.Step()) -> Bool:
+  Bool.and(silent(o), Bool.and(A.fresh(st, 1, o), Bool.and(A.phase_is(K.Kernel.state(o), "registered"), Bool.and(guard_on(K.Kernel.actions(o), False{}), let_go(a, H.step(K.Kernel.state(o), F.TimerFired{1}))))))
+
+# A handover that ends at the end of the COUNT space (ticket 46): the releases
+# owed seal nothing at a COUNT without room, and the UE, which can be told
+# nothing more, is released: at once where its owner or its guard ended the
+# handover, once its guard fires where another association did
+# (amf.takeover.authenticated).
+def last_counts(+msgs: List<&2, V.Vec>, +hands: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
   do IO<Unit>:
     +st_e : S.State = at_count(st_b, Sec.Count{65535, 254})
     +o_e : N.Step() = H.step(st_e, H.on(2, H.hex(msgs, 63n)))
-    C.Check.report("Handover Cancel at downlink COUNT 0xFFFFFE: B's release sealed there, the last COUNT with room, the UE registered at 0xFFFFFF, fresh", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_e)), o_e), Bool.and(U32.is_eq(A.sqn(only(n2_releases(2, 2, K.Kernel.actions(o_e)))), 254), Bool.and(A.phase_is(K.Kernel.state(o_e), "registered"), Bool.and(U32.is_eq(dl_count(K.Kernel.state(o_e)), 16777215), A.fresh(st_e, 1, o_e))))))
+    C.Check.report("Handover Cancel at downlink COUNT 0xFFFFFE: B's release sealed there, the last COUNT with room, then the UE released at gNB 2, fresh", Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o_e)), o_e), Bool.and(U32.is_eq(A.sqn(only(n2_releases(2, 2, K.Kernel.actions(o_e)))), 254), Bool.and(let_go(2, o_e), A.fresh(st_e, 1, o_e)))))
     +st_x : S.State = at_count(st_b, Sec.Count{65535, 255})
     +o_x : N.Step() = H.step(st_x, H.on(2, H.hex(msgs, 63n)))
-    C.Check.report("Handover Cancel at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered, fresh", Bool.and(silent(o_x), Bool.and(A.phase_is(K.Kernel.state(o_x), "registered"), A.fresh(st_x, 1, o_x))))
+    C.Check.report("Handover Cancel at downlink COUNT 0xFFFFFF: acknowledged, nothing sealed, the UE released at gNB 2, fresh", Bool.and(B.bytes_eq(H.sent_on(2, K.Kernel.frames(o_x)), H.hex(msgs, 66n)), Bool.and(silent(o_x), Bool.and(let_go(2, o_x), A.fresh(st_x, 1, o_x)))))
+    +o_t : N.Step() = H.step(st_x, F.TimerFired{1})
+    C.Check.report("the preparation guard fires at downlink COUNT 0xFFFFFF: nothing sealed, the UE released at gNB 2, fresh", Bool.and(silent(o_t), Bool.and(let_go(2, o_t), A.fresh(st_x, 1, o_t))))
     +st_n : S.State = at_count(H.after(st_b, H.on(1, ours(H.hex(msgs, 75n)))), Sec.Count{65535, 255})
-    +o_n : N.Step() = H.step(st_n, H.on(1, ours(H.hex(msgs, 77n))))
-    C.Check.report("Handover Notify at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 1, fresh", Bool.and(silent(o_n), Bool.and(A.phase_is(K.Kernel.state(o_n), "registered"), A.fresh(st_n, 1, o_n))))
+    C.Check.report("Handover Notify at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 1, released there by its guard", put_off(1, st_n, H.step(st_n, H.on(1, ours(H.hex(msgs, 77n))))))
+    C.Check.report("Handover Failure at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 2, released there by its guard", put_off(2, st_x, H.step(st_x, H.on(1, ours(H.hand("HandoverFailure", hands))))))
+    C.Check.report("the target's association goes down at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 2, released there by its guard", put_off(2, st_x, H.step(st_x, F.NgapAssocDown{1})))
 
 def main() -> IO(Unit):
   do IO<Unit>:
@@ -308,4 +344,4 @@ def main() -> IO(Unit):
     admitted(msgs, st_b)
     refusal(msgs, st)
     unreadable(msgs, st1)
-    last_counts(msgs, st_b)
+    last_counts(msgs, V.Vec.items(V.Vec.field(Hand.data(), "messages")), st_b)
