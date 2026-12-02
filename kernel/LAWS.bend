@@ -449,7 +449,8 @@ law nas_sec.count_exhaustion:
 # new keys at downlink COUNT 1 with no uplink COUNT, the context that
 # verified the answer retired, nothing owed; the actions are the Security
 # Mode Command sealed under the new keys at COUNT 0, integrity protected
-# only, and T3560. Keys equal to those in force release the UE instead
+# only, asking for neither the IMEISV nor RINMR (the UE is registered), and
+# T3560. Keys equal to those in force release the UE instead
 # (Gm.Gmm.rekey_if). The kernel definitions named are pinned by their
 # unfoldings.
 law nas_sec.renewal_rekeys:
@@ -515,9 +516,9 @@ law nas_sec.renewal_rekeys:
   for +eok: {Au.Ausf.verify(av, res) == True{} : Bool}
   for +ecf: {St.State.config(st) == Some{cf} : Maybe<&2, St.Cfg>}
   for +es: {N.Nas.Keys.same(N.Keys{ki, ke, ea, ia, kx}, N.Keys{K.kdf.k_nas_int(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ea.id(ea)), ea, ia, 1}) == False{} : Bool}
-  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Gm.Gmm.place(st, k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{St.Guard{0}, N.Ctx{N.Keys{K.kdf.k_nas_int(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ea.id(ea)), ea, ia, 1}, N.Nas.Count.next(N.Nas.Count.zero()), None{}}, nh, St.Rekey{N.Ctx{N.Keys{ki, ke, ea, ia, kx}, d, ul}, []}}, Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg)))}), [Ng.DlNas{a, sm, k, r, N.Nas.seal(N.Keys{K.kdf.k_nas_int(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ea.id(ea)), ea, ia, 1}, N.IntegrityNew{}, N.Nas.downlink(), N.Nas.Count.zero(), Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg))))}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}])) : Ng.Step()}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Gm.Gmm.place(st, k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{St.Guard{0}, N.Ctx{N.Keys{K.kdf.k_nas_int(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ea.id(ea)), ea, ia, 1}, N.Nas.Count.next(N.Nas.Count.zero()), None{}}, nh, St.Rekey{N.Ctx{N.Keys{ki, ke, ea, ia, kx}, d, ul}, []}}, Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg)), [])}), [Ng.DlNas{a, sm, k, r, N.Nas.seal(N.Keys{K.kdf.k_nas_int(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ea.id(ea)), ea, ia, 1}, N.IntegrityNew{}, N.Nas.downlink(), N.Nas.Count.zero(), Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg)), []))}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}])) : Ng.Step()}
   & {Gm.Gmm.rekey_if(st, key, u, old, nh, ea, ia, new, True{}) == Gm.Gmm.release(st, key, u, Ng.Ngap.nas_cause(G.CauseNas.unspecified())) : Ng.GOut()}
-  & {Gm.Gmm.security_mode_command(y, z, caps) == Mm.Mm.write(Mm.Mm{Mm.SecurityModeCommand{}, [I.FByte{y}, I.FByte{z}, I.FLv{I.LenBody{U32.from_nat(List.length(&2, U32, caps)), caps}}], [I.Ie{225, I.T1{}, 0, []}, I.Ie{54, I.Tlv{}, 1, [2]}]}) : B.Bytes()}
+  & {Gm.Gmm.security_mode_command(y, z, caps, []) == Mm.Mm.write(Mm.Mm{Mm.SecurityModeCommand{}, [I.FByte{y}, I.FByte{z}, I.FLv{I.LenBody{U32.from_nat(List.length(&2, U32, caps)), caps}}], []}) : B.Bytes()}
   & {Gm.Gmm.alg(ea, ia) == U32.or(U32.shln(N.Nas.Ea.id(ea), 4n), N.Nas.Ia.id(ia)) : U32}
 
 # TS 33.501 §6.7.2: the AMF ciphers downlink under the new keys only once

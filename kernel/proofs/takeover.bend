@@ -1267,7 +1267,7 @@ def W.verified(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +why: Stri
 
 def W.secure(+st: S.State, +key: U32, +ue: S.Ue, +supi: B.Digits(), +k_amf: B.Bytes(), +nea: Sec.Nas.Ea, +nia: Sec.Nas.Ia, +caps: B.Bytes(), +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.secure(st, key, ue, supi, k_amf, nea, nia, caps)):
   +ctx : Sec.Nas.Ctx = Sec.Ctx{Sec.Keys{Kd.kdf.k_nas_int(k_amf, Sec.Nas.Ia.id(nia)), Kd.kdf.k_nas_enc(k_amf, Sec.Nas.Ea.id(nea)), nea, nia, 1}, Sec.Nas.Count.zero(), None{}}
-  +smc = Gmm.Gmm.security_mode_command(U32.or(U32.shln(Sec.Nas.Ea.id(nea), 4n), Sec.Nas.Ia.id(nia)), S.Ue.ngksi(ue), caps)
+  +smc = Gmm.Gmm.security_mode_command(U32.or(U32.shln(Sec.Nas.Ea.id(nea), 4n), Sec.Nas.Ia.id(nia)), S.Ue.ngksi(ue), caps, Gmm.Gmm.registration_asks())
   +p : Sec.Nas.Protected = Sec.Nas.protect(ctx, Sec.IntegrityNew{}, smc)
   +ue2 = S.Ue.with_dl(S.Ue.with_supi(ue, supi), S.SecurityMode{S.Guard{0}, Sec.Nas.Protected.ctx(p), k_amf}, smc)
   Tk.ok_also(k, u, S.State.ues(st), Gmm.Gmm.place(st, key, ue2), [Gmm.Gmm.dl(key, S.Ue.with_supi(ue, supi), Sec.Nas.Protected.msg(p)), N.TimerStart{Some{key}, key, N.Ue.guard_ms()}], Tk.place(k, u, st, key, ue2, eu, Tk.k1(k, key, ue, u, h2), Tk.h_secure(ue, supi, S.Guard{0}, Sec.Nas.Protected.ctx(p), k_amf, smc, u, Tk.k2(k, key, ue, u, h2))))
@@ -1593,7 +1593,7 @@ def W.rekey_if(+st: S.State, +key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, +nh: S.Nh,
     case True{}:
       W.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()), k, u, eu, h2)
     case False{}:
-      +smc = Gmm.Gmm.security_mode_command(Gmm.Gmm.alg(ea, ia), S.Ue.ngksi(ue), N.Ue.caps(ue))
+      +smc = Gmm.Gmm.security_mode_command(Gmm.Gmm.alg(ea, ia), S.Ue.ngksi(ue), N.Ue.caps(ue), [])
       W.rekey_told(st, key, ue, old, nh, smc, N.Out.seal(new, Sec.IntegrityNew{}, smc, m => Gmm.Gmm.dl(key, ue, m)), k, u, eu, h2)
 
 def W.rekey(+st: S.State, +key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, +nh: S.Nh, +k_amf: B.Bytes(), +k: U32, +u: S.Ue, +eu: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +h2: {S.Row.conflicts(key, ue, k, u) == False{} : Bool}) -> Tk.Ok(k, u, S.State.ues(st), Gmm.Gmm.rekey(st, key, ue, old, nh, k_amf)):

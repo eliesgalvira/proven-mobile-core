@@ -114,6 +114,14 @@ def released_bare(+o: N.Step()) -> Bool:
 def released_quiet(+o: N.Step()) -> Bool:
   Bool.and(released_bare(o), Bool.not(has_pdu(K.Kernel.frames(o), 4)))
 
+# A 5GMM message with no optional IE.
+def bare(r: Result<&2, &2, B.Err, Mm.Mm>) -> Bool:
+  match r:
+    case Done{Mm.Mm{mt, fields, Nil{}}}:
+      True{}
+    case _:
+      False{}
+
 def quiet(+o: N.Step()) -> Bool:
   Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o))), 0n)
 
@@ -294,6 +302,7 @@ def main() -> IO(Unit):
     +st_k : S.State = K.Kernel.state(o_k)
     +fresh : Sec.Nas.Keys = keys_of(st_k)
     C.Check.report("the Authentication Response: Security Mode Command integrity protected under new keys at COUNT 0, ngKSI 1, the algorithms kept", Bool.and(A.phase_is(st_k, "renewing"), Bool.and(B.bytes_eq(List.take(&2, U32, smc, 2n), [126, 3]), Bool.and(Sec.Nas.sealed(fresh, Sec.Nas.Count.zero(), smc), Bool.and(Bool.not(Sec.Nas.Keys.same(fresh, keys())), Bool.and(U32.is_eq(A.nas_type(plain(smc)), 93), B.bytes_eq(List.take(&2, U32, List.drop(&2, U32, plain(smc), 3n), 2n), [2, 1])))))))
+    C.Check.report("the renewal's Security Mode Command asks for neither the IMEISV nor RINMR: the UE is registered", bare(Mm.Mm.read(plain(smc))))
     C.Check.report("nas_sec.downlink_fresh: the Security Mode Command under new keys from 0 is the renewal's case, the old context retired as it was; without it the step would break the law", Bool.and(A.okay(st_r, 1, o_k), Bool.not(A.fresh(st_r, 1, o_k))))
     +o_k2 : N.Step() = step(st_k, F.TimerFired{1})
     C.Check.report("T3560 in Security Mode of the renewal: the Security Mode Command again under the new keys at COUNT 1", Bool.and(B.bytes_eq(plain(dl(o_k2)), plain(smc)), Sec.Nas.sealed(fresh, Sec.Count{0, 1}, dl(o_k2))))

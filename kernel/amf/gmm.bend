@@ -50,9 +50,15 @@ def Gmm.authentication_reject() -> B.Bytes():
   Gmm.nas(Mm.AuthenticationReject{}, [], [])
 
 # Security Mode Command: the selected algorithms, ngKSI, the UE's capabilities
-# replayed, an IMEISV request and RINMR (the Registration Request again, whole).
-def Gmm.security_mode_command(alg: U32, ngksi: U32, +caps: B.Bytes()) -> B.Bytes():
-  Gmm.nas(Mm.SecurityModeCommand{}, [I.FByte{alg}, I.FByte{ngksi}, I.FLv{I.LenBody{U32.from_nat(List.length(&2, U32, caps)), caps}}], [I.Ie{225, I.T1{}, 0, []}, I.Ie{54, I.Tlv{}, 1, [2]}])
+# replayed, and the optional IEs given.
+def Gmm.security_mode_command(alg: U32, ngksi: U32, +caps: B.Bytes(), opts: List<&2, I.Ie>) -> B.Bytes():
+  Gmm.nas(Mm.SecurityModeCommand{}, [I.FByte{alg}, I.FByte{ngksi}, I.FLv{I.LenBody{U32.from_nat(List.length(&2, U32, caps)), caps}}], opts)
+
+# A registration's Security Mode Command asks for the IMEISV and for RINMR
+# (the Registration Request again, whole); a renewal's, for a registered UE,
+# asks for neither.
+def Gmm.registration_asks() -> List<&2, I.Ie>:
+  [I.Ie{225, I.T1{}, 0, []}, I.Ie{54, I.Tlv{}, 1, [2]}]
 
 # 5G-GUTI (TS 24.501 §9.11.3.4): the AMF set identifier above the pointer.
 def Gmm.guti(+cfg: S.Cfg, tmsi: U32) -> B.Bytes():
@@ -322,7 +328,7 @@ def Gmm.secure_told(+st: S.State, +key: U32, +ue1: S.Ue, k_amf: B.Bytes(), smc: 
 # takes its place in the index.
 def Gmm.secure(+st: S.State, +key: U32, +ue: S.Ue, supi: B.Digits(), +k_amf: B.Bytes(), +ea: Sec.Nas.Ea, +ia: Sec.Nas.Ia, caps: B.Bytes()) -> N.GOut():
   +ctx = Gmm.nas_ctx(k_amf, ea, ia)
-  +smc = Gmm.security_mode_command(Gmm.alg(ea, ia), S.Ue.ngksi(ue), caps)
+  +smc = Gmm.security_mode_command(Gmm.alg(ea, ia), S.Ue.ngksi(ue), caps, Gmm.registration_asks())
   +ue1 = S.Ue.with_supi(ue, supi)
   Gmm.secure_told(st, key, ue1, k_amf, smc, N.Out.seal(ctx, Sec.IntegrityNew{}, smc, m => Gmm.dl(key, ue1, m)))
 
@@ -511,7 +517,7 @@ def Gmm.rekey_if(+st: S.State, +key: U32, +ue: S.Ue, old: Sec.Nas.Ctx, nh: S.Nh,
     case True{}:
       Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
     case False{}:
-      +smc = Gmm.security_mode_command(Gmm.alg(ea, ia), S.Ue.ngksi(ue), N.Ue.caps(ue))
+      +smc = Gmm.security_mode_command(Gmm.alg(ea, ia), S.Ue.ngksi(ue), N.Ue.caps(ue), [])
       Gmm.rekey_told(st, key, ue, old, nh, smc, N.Out.seal(new, Sec.IntegrityNew{}, smc, m => Gmm.dl(key, ue, m)))
 
 # The new context keeps the algorithms in force.
@@ -662,11 +668,10 @@ def Gmm.secured(st: S.State, key: U32, ue: S.Ue, entropy: B.Bytes(), nas: B.Byte
 
 # A message under the context in force before a renewal, while its Security
 # Mode is pending: Security Mode Reject (TS 24.501 §5.4.2.5) and
-# Deregistration Request (§5.5.2.2.6) end the renewal and release the UE,
-# whose COUNT is due, with no Deregistration Accept, as the UE may already
-# hold the new context; the UE released counts itself deregistered. Nothing
-# else is acted on, and the retired context is not read again once the UE
-# completes or is released.
+# Deregistration Request (§5.5.2.2.6) end the renewal and release the UE with
+# no Deregistration Accept (loop/decisions.md); the UE released counts itself
+# deregistered. Nothing else is acted on, and the retired context is not read
+# again once the UE completes or is released.
 def Gmm.retired_kind(st: S.State, +key: U32, +ue: S.Ue, mt: Mm.Mm.Type) -> N.GOut():
   match mt:
     case Mm.SecurityModeReject{}:
