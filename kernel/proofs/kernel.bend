@@ -49,7 +49,7 @@ def Tx.kept(+tx: S.Tx, +st: S.State, +e: {S.Tx.keeps_sessions(tx) == True{} : Bo
       eh
     case S.Put{key, ue}:
       Empty.absurd({Tb.Table.get(S.Session, k, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, P.Refute.bool(e))
-    case S.Rephase{key, phase}:
+    case S.Rephase{key, phase, +sent}:
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           eh
@@ -231,7 +231,7 @@ def L.amf.release.complete_forgets(st, entropy, assoc, stream, len, bytes, crit,
   PW.Rt.owned(V.UEContextReleaseComplete.View, x => {Tb.Table.get(S.Ue, k, S.State.ues(K.Kernel.state(x))) == None{} : Maybe<&2, S.Ue>} & {S.Sessions.of_ue(k, S.State.sessions(K.Kernel.state(x))) == [] : Tb.Table(S.Session)}, st, entropy, assoc, stream, len, bytes, 1, 41, crit, value, ies, c, i => V.UEContextReleaseComplete.view(i), r => Gmm.Gmm.release_complete_of_view(st, assoc, r), m => Gmm.Gmm.release_complete_key(st, assoc, ran, m), o => Gmm.Gmm.release_complete_ue(st, assoc, k, o, S.Ue.released(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc, ran)), V.UEContextReleaseComplete.View{amf, ran, uli, rel, diag}, amf, k, ran, Some{ue}, ep, ei, {==}, eup, {==}, ev, {==}, eid, {==}, eo, Tx.forget(k, Up.N4.deletions(S.Sessions.of_ue(k, S.State.sessions(st)), S.State.pfcp_seq(st)), List.append(&2, N.Act, N.Guard.cancel(k, S.Ue.guard(ue)), List.append(&2, N.Act, Ho.Ho.leg_drop(k, S.Ue.phase(ue), N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())), [N.Note{F.Info{}, "NGAP: UE context released"}])), st))
 
 # A phase change in place leaves every conflict as it was.
-def Ue.conflicts_rephase(hit: Bool, u: S.Ue, v: S.Ue, p: S.Phase) -> {S.Ue.conflicts(u, S.Ue.rephase_if(v, p, hit)) == S.Ue.conflicts(u, v) : Bool}:
+def Ue.conflicts_rephase(hit: Bool, u: S.Ue, v: S.Ue, p: S.Phase, +sent: Maybe<&2, S.Sent>) -> {S.Ue.conflicts(u, S.Ue.rephase_if(v, p, sent, hit)) == S.Ue.conflicts(u, v) : Bool}:
   match hit:
     case False{}:
       {==}
@@ -240,7 +240,7 @@ def Ue.conflicts_rephase(hit: Bool, u: S.Ue, v: S.Ue, p: S.Phase) -> {S.Ue.confl
         case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
           {==}
 
-def Ue.conflicts_rephase_l(hit: Bool, u: S.Ue, v: S.Ue, p: S.Phase) -> {S.Ue.conflicts(S.Ue.rephase_if(u, p, hit), v) == S.Ue.conflicts(u, v) : Bool}:
+def Ue.conflicts_rephase_l(hit: Bool, u: S.Ue, v: S.Ue, p: S.Phase, +sent: Maybe<&2, S.Sent>) -> {S.Ue.conflicts(S.Ue.rephase_if(u, p, sent, hit), v) == S.Ue.conflicts(u, v) : Bool}:
   match hit:
     case False{}:
       {==}
@@ -249,48 +249,48 @@ def Ue.conflicts_rephase_l(hit: Bool, u: S.Ue, v: S.Ue, p: S.Phase) -> {S.Ue.con
         case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
           {==}
 
-def Row.conflicts_rephase(key: U32, u: S.Ue, k: U32, v: S.Ue, p: S.Phase, hit: Bool) -> {S.Row.conflicts(key, u, k, S.Ue.rephase_if(v, p, hit)) == S.Row.conflicts(key, u, k, v) : Bool}:
-  e = Equal.sym(Bool, S.Ue.conflicts(u, S.Ue.rephase_if(v, p, hit)), S.Ue.conflicts(u, v), Ue.conflicts_rephase(hit, u, v, p))
+def Row.conflicts_rephase(key: U32, u: S.Ue, k: U32, v: S.Ue, p: S.Phase, +sent: Maybe<&2, S.Sent>, hit: Bool) -> {S.Row.conflicts(key, u, k, S.Ue.rephase_if(v, p, sent, hit)) == S.Row.conflicts(key, u, k, v) : Bool}:
+  e = Equal.sym(Bool, S.Ue.conflicts(u, S.Ue.rephase_if(v, p, sent, hit)), S.Ue.conflicts(u, v), Ue.conflicts_rephase(hit, u, v, p, sent))
   %e : {Bool.or(U32.is_eq(k, key), _) == Bool.or(U32.is_eq(k, key), S.Ue.conflicts(u, v)) : Bool}
   {==}
 
-def Row.conflicts_rephase_l(key: U32, u: S.Ue, k: U32, v: S.Ue, p: S.Phase, hit: Bool) -> {S.Row.conflicts(key, S.Ue.rephase_if(u, p, hit), k, v) == S.Row.conflicts(key, u, k, v) : Bool}:
-  e = Equal.sym(Bool, S.Ue.conflicts(S.Ue.rephase_if(u, p, hit), v), S.Ue.conflicts(u, v), Ue.conflicts_rephase_l(hit, u, v, p))
+def Row.conflicts_rephase_l(key: U32, u: S.Ue, k: U32, v: S.Ue, p: S.Phase, +sent: Maybe<&2, S.Sent>, hit: Bool) -> {S.Row.conflicts(key, S.Ue.rephase_if(u, p, sent, hit), k, v) == S.Row.conflicts(key, u, k, v) : Bool}:
+  e = Equal.sym(Bool, S.Ue.conflicts(S.Ue.rephase_if(u, p, sent, hit), v), S.Ue.conflicts(u, v), Ue.conflicts_rephase_l(hit, u, v, p, sent))
   %e : {Bool.or(U32.is_eq(k, key), _) == Bool.or(U32.is_eq(k, key), S.Ue.conflicts(u, v)) : Bool}
   {==}
 
-def Clear.rephase(+key2: U32, +u: S.Ue, +key: U32, +p: S.Phase, ues: Tb.Table(S.Ue)) -> {S.Ues.clear(key2, u, S.Ues.rephase(key, p, ues)) == S.Ues.clear(key2, u, ues) : Bool}:
+def Clear.rephase(+key2: U32, +u: S.Ue, +key: U32, +p: S.Phase, +sent: Maybe<&2, S.Sent>, ues: Tb.Table(S.Ue)) -> {S.Ues.clear(key2, u, S.Ues.rephase(key, p, sent, ues)) == S.Ues.clear(key2, u, ues) : Bool}:
   match ues:
     case Nil{}:
       {==}
     case (+k, +v) <> +more:
-      e1 = Equal.sym(Bool, S.Row.conflicts(key2, u, k, S.Ue.rephase_if(v, p, U32.is_eq(k, key))), S.Row.conflicts(key2, u, k, v), Row.conflicts_rephase(key2, u, k, v, p, U32.is_eq(k, key)))
-      %e1 : {Bool.and(Bool.not(_), S.Ues.clear(key2, u, S.Ues.rephase(key, p, more))) == Bool.and(Bool.not(S.Row.conflicts(key2, u, k, v)), S.Ues.clear(key2, u, more)) : Bool}
-      e2 = Equal.sym(Bool, S.Ues.clear(key2, u, S.Ues.rephase(key, p, more)), S.Ues.clear(key2, u, more), Clear.rephase(key2, u, key, p, more))
+      e1 = Equal.sym(Bool, S.Row.conflicts(key2, u, k, S.Ue.rephase_if(v, p, sent, U32.is_eq(k, key))), S.Row.conflicts(key2, u, k, v), Row.conflicts_rephase(key2, u, k, v, p, sent, U32.is_eq(k, key)))
+      %e1 : {Bool.and(Bool.not(_), S.Ues.clear(key2, u, S.Ues.rephase(key, p, sent, more))) == Bool.and(Bool.not(S.Row.conflicts(key2, u, k, v)), S.Ues.clear(key2, u, more)) : Bool}
+      e2 = Equal.sym(Bool, S.Ues.clear(key2, u, S.Ues.rephase(key, p, sent, more)), S.Ues.clear(key2, u, more), Clear.rephase(key2, u, key, p, sent, more))
       %e2 : {Bool.and(Bool.not(S.Row.conflicts(key2, u, k, v)), _) == Bool.and(Bool.not(S.Row.conflicts(key2, u, k, v)), S.Ues.clear(key2, u, more)) : Bool}
       {==}
 
-def Clear.subject_rephase(+key: U32, +u: S.Ue, +p: S.Phase, +hit: Bool, ues: Tb.Table(S.Ue)) -> {S.Ues.clear(key, S.Ue.rephase_if(u, p, hit), ues) == S.Ues.clear(key, u, ues) : Bool}:
+def Clear.subject_rephase(+key: U32, +u: S.Ue, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +hit: Bool, ues: Tb.Table(S.Ue)) -> {S.Ues.clear(key, S.Ue.rephase_if(u, p, sent, hit), ues) == S.Ues.clear(key, u, ues) : Bool}:
   match ues:
     case Nil{}:
       {==}
     case (+k, +v) <> +more:
-      e1 = Equal.sym(Bool, S.Row.conflicts(key, S.Ue.rephase_if(u, p, hit), k, v), S.Row.conflicts(key, u, k, v), Row.conflicts_rephase_l(key, u, k, v, p, hit))
-      %e1 : {Bool.and(Bool.not(_), S.Ues.clear(key, S.Ue.rephase_if(u, p, hit), more)) == Bool.and(Bool.not(S.Row.conflicts(key, u, k, v)), S.Ues.clear(key, u, more)) : Bool}
-      e2 = Equal.sym(Bool, S.Ues.clear(key, S.Ue.rephase_if(u, p, hit), more), S.Ues.clear(key, u, more), Clear.subject_rephase(key, u, p, hit, more))
+      e1 = Equal.sym(Bool, S.Row.conflicts(key, S.Ue.rephase_if(u, p, sent, hit), k, v), S.Row.conflicts(key, u, k, v), Row.conflicts_rephase_l(key, u, k, v, p, sent, hit))
+      %e1 : {Bool.and(Bool.not(_), S.Ues.clear(key, S.Ue.rephase_if(u, p, sent, hit), more)) == Bool.and(Bool.not(S.Row.conflicts(key, u, k, v)), S.Ues.clear(key, u, more)) : Bool}
+      e2 = Equal.sym(Bool, S.Ues.clear(key, S.Ue.rephase_if(u, p, sent, hit), more), S.Ues.clear(key, u, more), Clear.subject_rephase(key, u, p, sent, hit, more))
       %e2 : {Bool.and(Bool.not(S.Row.conflicts(key, u, k, v)), _) == Bool.and(Bool.not(S.Row.conflicts(key, u, k, v)), S.Ues.clear(key, u, more)) : Bool}
       {==}
 
-def Unique.rephase(+key: U32, +p: S.Phase, ues: Tb.Table(S.Ue)) -> {S.Ues.unique(S.Ues.rephase(key, p, ues)) == S.Ues.unique(ues) : Bool}:
+def Unique.rephase(+key: U32, +p: S.Phase, +sent: Maybe<&2, S.Sent>, ues: Tb.Table(S.Ue)) -> {S.Ues.unique(S.Ues.rephase(key, p, sent, ues)) == S.Ues.unique(ues) : Bool}:
   match ues:
     case Nil{}:
       {==}
     case (+k, +u) <> +more:
-      e1 = Equal.sym(Bool, S.Ues.clear(k, S.Ue.rephase_if(u, p, U32.is_eq(k, key)), S.Ues.rephase(key, p, more)), S.Ues.clear(k, u, S.Ues.rephase(key, p, more)), Clear.subject_rephase(k, u, p, U32.is_eq(k, key), S.Ues.rephase(key, p, more)))
-      %e1 : {Bool.and(_, S.Ues.unique(S.Ues.rephase(key, p, more))) == Bool.and(S.Ues.clear(k, u, more), S.Ues.unique(more)) : Bool}
-      e2 = Equal.sym(Bool, S.Ues.clear(k, u, S.Ues.rephase(key, p, more)), S.Ues.clear(k, u, more), Clear.rephase(k, u, key, p, more))
-      %e2 : {Bool.and(_, S.Ues.unique(S.Ues.rephase(key, p, more))) == Bool.and(S.Ues.clear(k, u, more), S.Ues.unique(more)) : Bool}
-      e3 = Equal.sym(Bool, S.Ues.unique(S.Ues.rephase(key, p, more)), S.Ues.unique(more), Unique.rephase(key, p, more))
+      e1 = Equal.sym(Bool, S.Ues.clear(k, S.Ue.rephase_if(u, p, sent, U32.is_eq(k, key)), S.Ues.rephase(key, p, sent, more)), S.Ues.clear(k, u, S.Ues.rephase(key, p, sent, more)), Clear.subject_rephase(k, u, p, sent, U32.is_eq(k, key), S.Ues.rephase(key, p, sent, more)))
+      %e1 : {Bool.and(_, S.Ues.unique(S.Ues.rephase(key, p, sent, more))) == Bool.and(S.Ues.clear(k, u, more), S.Ues.unique(more)) : Bool}
+      e2 = Equal.sym(Bool, S.Ues.clear(k, u, S.Ues.rephase(key, p, sent, more)), S.Ues.clear(k, u, more), Clear.rephase(k, u, key, p, sent, more))
+      %e2 : {Bool.and(_, S.Ues.unique(S.Ues.rephase(key, p, sent, more))) == Bool.and(S.Ues.clear(k, u, more), S.Ues.unique(more)) : Bool}
+      e3 = Equal.sym(Bool, S.Ues.unique(S.Ues.rephase(key, p, sent, more)), S.Ues.unique(more), Unique.rephase(key, p, sent, more))
       %e3 : {Bool.and(S.Ues.clear(k, u, more), _) == Bool.and(S.Ues.clear(k, u, more), S.Ues.unique(more)) : Bool}
       {==}
 
@@ -327,7 +327,7 @@ def Cfgv.tx(tx: S.Tx, +st: S.State) -> {S.State.config(S.Tx.apply(tx, st)) == S.
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           {==}
-    case S.Rephase{key, phase}:
+    case S.Rephase{key, phase, +sent}:
       match st:
         case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           {==}

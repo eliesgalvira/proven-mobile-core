@@ -366,18 +366,19 @@ law nas_sec.count_24_bits:
 # verified UL NAS Transport, its 5GSM message left unread, starts a primary
 # authentication under the context in force (a COUNT that crosses on the
 # downlink waits for it, as no other step has fresh entropy for a RAND). The
-# step is stated by what it does: the context is put again, renewing, under
-# a guard at no retry, its downlink COUNT one past the Authentication
-# Request sealed at the COUNT it held, ciphered under its keys, with the
-# vector from the subscriber's next SQN and the RAND the step's entropy
-# gives, and the next ngKSI; that request in DL NAS Transport and T3560 are
-# the actions, and the subscriber's SQN moves on. Where the COUNT held has no
-# room nothing is sealed and the UE is released; where the request leaves
-# none, it goes and then the UE is released (UE Context Release Command
-# under its guard); the vector is drawn either way. The kernel definitions
-# named are pinned by their unfoldings; nas_sec.renewal_rekeys and nas_sec.renewal_completes
-# state the renewal's next steps, nas_sec.downlink_fresh the COUNTs each
-# context uses.
+# step is stated by all it does (Ng.Step.turns): only the UE's own row
+# changes, in place, to renewing, under a guard at no retry, its downlink
+# COUNT one past the Authentication Request sealed at the COUNT it held,
+# ciphered under its keys, with the vector from the subscriber's next SQN and
+# the RAND the step's entropy gives, and the next ngKSI; that request in DL
+# NAS Transport and T3560 are the actions, and the subscriber's SQN moves on.
+# Where the COUNT held has no room nothing is sealed and the UE is released;
+# where the request leaves none, it goes and then the UE is released (UE
+# Context Release Command under its guard), as it is, at once, when its
+# subscriber is gone; the vector is drawn otherwise. The kernel definitions
+# named are pinned by their unfoldings; nas_sec.renewal_rekeys and
+# nas_sec.renewal_completes state the renewal's next steps,
+# nas_sec.downlink_fresh the COUNTs each context uses.
 law nas_sec.count_exhaustion:
   for +st: St.State
   for +entropy: B.Bytes()
@@ -415,13 +416,16 @@ law nas_sec.count_exhaustion:
   for +released: Maybe<&2, St.Side>
   for +cf: St.Cfg
   for +sub: Au.Subscriber
+  for +sub2: Au.Subscriber
+  for +av: Au.Av
+  for +i: U32
   for +o: U32
   for +q: U32
   for +key: U32
   for +u: St.Ue
   for +msg: B.Bytes()
   for +x: U32
-  for +av: Au.Av
+  for +w: Au.Av
   for +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 46, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}
   for +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}
   for +ev: {GV.UplinkNASTransport.view(ies) == Done{GV.UplinkNASTransport.View{amf, ran, nas, uli}} : Result<&2, &2, B.Err, GV.UplinkNASTransport.View>}
@@ -432,29 +436,29 @@ law nas_sec.count_exhaustion:
   for +em: {Mm.Mm.read(plain) == Done{Mm.Mm{Mm.UlNasTransport{}, fields, opts}} : Result<&2, &2, B.Err, Mm.Mm>}
   for +dd: {N.Nas.Ctx.due(N.Ctx{keys, d, ul}) == True{} : Bool}
   for +ecf: {St.State.config(st) == Some{cf} : Maybe<&2, St.Cfg>}
-  for +esb: {Au.Subscribers.find(s, St.State.subs(st)) == Some{sub} : Maybe<&2, Au.Subscriber>}
-  ({N.Nas.Count.room(d) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(d)) == True{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.join(Ng.Out.also(Gm.Gmm.place(st, k, St.Ue{a, r, sm, Some{s}, tm, rg, U32.xor(n, 1), St.Renewing{St.Guard{0}, N.Ctx{keys, N.Nas.Count.next(d), ul}, nh, St.Challenge{Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n)), False{}}}, Gm.Gmm.auth_request(U32.xor(n, 1), Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n)))}), [Ng.DlNas{a, sm, k, r, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), d, Gm.Gmm.auth_request(U32.xor(n, 1), Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n))))}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}]), (St.Subs{Au.Subscribers.update(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), St.State.subs(st))}, []))) : Ng.Step()})
-  & ({N.Nas.Count.room(d) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(d)) == False{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.join(Ng.Out.prepend(Ng.DlNas{a, sm, k, r, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), d, Gm.Gmm.auth_request(U32.xor(n, 1), Au.Av.make(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n))))}, Ng.Out.prepend(Ng.Release{a, sm, k, r, Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.Out.also(Gm.Gmm.place(st, k, St.Ue{a, r, sm, Some{s}, tm, rg, U32.xor(n, 1), St.Releasing{St.Guard{0}}, ld}), [Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}]))), (St.Subs{Au.Subscribers.update(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), St.State.subs(st))}, []))) : Ng.Step()})
-  & ({N.Nas.Count.room(d) == False{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.join(Ng.Out.prepend(Ng.Release{a, sm, k, r, Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.Out.also(Gm.Gmm.place(st, k, St.Ue{a, r, sm, Some{s}, tm, rg, U32.xor(n, 1), St.Releasing{St.Guard{0}}, ld}), [Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}])), (St.Subs{Au.Subscribers.update(Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))), St.State.subs(st))}, []))) : Ng.Step()})
+  ({Au.Subscribers.find(s, St.State.subs(st)) == Some{sub} : Maybe<&2, Au.Subscriber>} -> {Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub))) == sub2 : Au.Subscriber} -> {Au.Av.make(sub2, Au.Ausf.snn(St.Cfg.plmn(cf)), List.take(&2, U32, entropy, 16n)) == av : Au.Av} ->
+    ({N.Nas.Count.room(d) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(d)) == True{} : Bool} -> Ng.Step.turns(st, Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), k, St.Ue{a, r, sm, Some{s}, tm, rg, U32.xor(n, 1), St.Renewing{St.Guard{0}, N.Ctx{keys, N.Nas.Count.next(d), ul}, nh, St.Challenge{av, False{}}}, Gm.Gmm.auth_request(U32.xor(n, 1), av)}, Au.Subscribers.update(sub2, St.State.subs(st)), [Ng.DlNas{a, sm, k, r, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), d, Gm.Gmm.auth_request(U32.xor(n, 1), av))}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}], i))
+    & ({N.Nas.Count.room(d) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(d)) == False{} : Bool} -> Ng.Step.turns(st, Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Releasing{St.Guard{0}}, ld}, Au.Subscribers.update(sub2, St.State.subs(st)), [Ng.DlNas{a, sm, k, r, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), d, Gm.Gmm.auth_request(U32.xor(n, 1), av))}, Ng.Release{a, sm, k, r, Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}], i))
+    & ({N.Nas.Count.room(d) == False{} : Bool} -> Ng.Step.turns(st, Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Releasing{St.Guard{0}}, ld}, Au.Subscribers.update(sub2, St.State.subs(st)), [Ng.Release{a, sm, k, r, Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}], i)))
+  & ({Au.Subscribers.find(s, St.State.subs(st)) == None{} : Maybe<&2, Au.Subscriber>} -> Ng.Step.turns(st, Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Releasing{St.Guard{0}}, ld}, St.State.subs(st), [Ng.Release{a, sm, k, r, Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}], i))
   & {N.Nas.Count.due(N.Count{o, q}) == Bool.not(U32.is_lt(o, 65535)) : Bool}
   & {N.Nas.Ctx.due(N.Ctx{keys, d, ul}) == Bool.or(N.Nas.Count.due(d), N.Nas.Count.due_ul(ul)) : Bool}
   & {N.Nas.Count.due_ul(Some{d}) == N.Nas.Count.due(d) : Bool}
   & {N.Nas.Count.due_ul(None{}) == False{} : Bool}
   & ({N.Nas.Count.room(d) == False{} : Bool} -> {Ng.Out.seal(N.Ctx{keys, d, ul}, prot, msg, m => Gm.Gmm.dl(key, u, m)) == (N.Ctx{keys, d, ul}, []) : Ng.Told()})
-  & {Gm.Gmm.place(st, key, u) == Ng.Out.join(Up.N4.deletions(Gm.Gmm.sessions(St.Ues.evicted(key, u, St.State.ues(st)), St.State.sessions(st)), St.State.pfcp_seq(st)), (St.Put{key, u}, Gm.Gmm.evict(St.Ues.evicted(key, u, St.State.ues(st))))) : Ng.GOut()}
-  & {Gm.Gmm.auth_request(x, av) == Mm.Mm.write(Mm.Mm{Mm.AuthenticationRequest{}, [I.FByte{x}, I.FLv{I.LenBody{2, [0, 0]}}], [I.Ie{33, I.Tv{16n}, 0, Au.Av.rand(av)}, I.Ie{32, I.Tlv{}, 16, Au.Av.autn(av)}]}) : B.Bytes()}
+  & {Gm.Gmm.auth_request(x, w) == Mm.Mm.write(Mm.Mm{Mm.AuthenticationRequest{}, [I.FByte{x}, I.FLv{I.LenBody{2, [0, 0]}}], [I.Ie{33, I.Tv{16n}, 0, Au.Av.rand(w)}, I.Ie{32, I.Tlv{}, 16, Au.Av.autn(w)}]}) : B.Bytes()}
 
 # TS 33.501 §6.9.4, §6.7.2: the renewal's challenge answered with the RES*
 # its vector expects, under the context in force, takes keys from the new
-# K_AMF into use under the algorithms in force, unless they equal the keys
-# in force: the context is put again, under a guard at no retry, holding the
-# new keys at downlink COUNT 1 with no uplink COUNT, the context that
-# verified the answer retired, nothing owed; the actions are the Security
-# Mode Command sealed under the new keys at COUNT 0, integrity protected
-# only, asking for neither the IMEISV nor RINMR (the UE is registered), and
-# T3560. Keys equal to those in force release the UE instead
-# (Gm.Gmm.rekey_if). The kernel definitions named are pinned by their
-# unfoldings.
+# K_AMF (km) into use under the algorithms in force, unless they equal the
+# keys in force: the UE's own row changes in place and nothing else
+# (Ng.Step.turns), holding, under a guard at no retry, the new keys at
+# downlink COUNT 1 with no uplink COUNT, the context that verified the answer
+# retired, nothing owed; the actions are the Security Mode Command sealed
+# under the new keys at COUNT 0, integrity protected only, asking for neither
+# the IMEISV nor RINMR (the UE is registered), and T3560. Keys equal to those
+# in force, whose COUNTs would start again, release the UE instead. The
+# kernel definitions named are pinned by their unfoldings.
 law nas_sec.renewal_rekeys:
   for +st: St.State
   for +entropy: B.Bytes()
@@ -499,10 +503,8 @@ law nas_sec.renewal_rekeys:
   for +ea: N.Nas.Ea
   for +ia: N.Nas.Ia
   for +kx: U32
-  for +key: U32
-  for +u: St.Ue
-  for +old: N.Nas.Ctx
-  for +new: N.Nas.Ctx
+  for +km: B.Bytes()
+  for +i: U32
   for +y: U32
   for +z: U32
   for +caps: B.Bytes()
@@ -517,9 +519,9 @@ law nas_sec.renewal_rekeys:
   for +er: {I.Opts.find(I.Iei.authentication_response_parameter(), opts) == Some{res} : Maybe<&2, B.Bytes()>}
   for +eok: {Au.Ausf.verify(av, res) == True{} : Bool}
   for +ecf: {St.State.config(st) == Some{cf} : Maybe<&2, St.Cfg>}
-  for +es: {N.Nas.Keys.same(N.Keys{ki, ke, ea, ia, kx}, N.Keys{K.kdf.k_nas_int(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ea.id(ea)), ea, ia, 1}) == False{} : Bool}
-  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Gm.Gmm.place(st, k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{St.Guard{0}, N.Ctx{N.Keys{K.kdf.k_nas_int(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ea.id(ea)), ea, ia, 1}, N.Nas.Count.next(N.Nas.Count.zero()), None{}}, nh, St.Rekey{N.Ctx{N.Keys{ki, ke, ea, ia, kx}, d, ul}, []}}, Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg)), [])}), [Ng.DlNas{a, sm, k, r, N.Nas.seal(N.Keys{K.kdf.k_nas_int(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s), N.Nas.Ea.id(ea)), ea, ia, 1}, N.IntegrityNew{}, N.Nas.downlink(), N.Nas.Count.zero(), Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg)), []))}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}])) : Ng.Step()}
-  & {Gm.Gmm.rekey_if(st, key, u, old, nh, ea, ia, new, True{}) == Gm.Gmm.release(st, key, u, Ng.Ngap.nas_cause(G.CauseNas.unspecified())) : Ng.GOut()}
+  for +ekm: {Au.Ausf.k_amf(av, Au.Ausf.snn(St.Cfg.plmn(cf)), s) == km : B.Bytes()}
+  ({N.Nas.Keys.same(N.Keys{ki, ke, ea, ia, kx}, N.Keys{K.kdf.k_nas_int(km, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(km, N.Nas.Ea.id(ea)), ea, ia, 1}) == False{} : Bool} -> Ng.Step.turns(st, Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{St.Guard{0}, N.Ctx{N.Keys{K.kdf.k_nas_int(km, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(km, N.Nas.Ea.id(ea)), ea, ia, 1}, N.Nas.Count.next(N.Nas.Count.zero()), None{}}, nh, St.Rekey{N.Ctx{N.Keys{ki, ke, ea, ia, kx}, d, ul}, []}}, Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg)), [])}, St.State.subs(st), [Ng.DlNas{a, sm, k, r, N.Nas.seal(N.Keys{K.kdf.k_nas_int(km, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(km, N.Nas.Ea.id(ea)), ea, ia, 1}, N.IntegrityNew{}, N.Nas.downlink(), N.Nas.Count.zero(), Gm.Gmm.security_mode_command(Gm.Gmm.alg(ea, ia), n, Ng.Ue.caps_of(Mm.Mm.read(rg)), []))}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}], i))
+  & ({N.Nas.Keys.same(N.Keys{ki, ke, ea, ia, kx}, N.Keys{K.kdf.k_nas_int(km, N.Nas.Ia.id(ia)), K.kdf.k_nas_enc(km, N.Nas.Ea.id(ea)), ea, ia, 1}) == True{} : Bool} -> Ng.Step.turns(st, Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Releasing{St.Guard{0}}, ld}, St.State.subs(st), [Ng.Release{a, sm, k, r, Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}], i))
   & {Gm.Gmm.security_mode_command(y, z, caps, []) == Mm.Mm.write(Mm.Mm{Mm.SecurityModeCommand{}, [I.FByte{y}, I.FByte{z}, I.FLv{I.LenBody{U32.from_nat(List.length(&2, U32, caps)), caps}}], []}) : B.Bytes()}
   & {Gm.Gmm.alg(ea, ia) == U32.or(U32.shln(N.Nas.Ea.id(ea), 4n), N.Nas.Ia.id(ia)) : U32}
 
@@ -576,7 +578,7 @@ law nas_sec.renewal_completes:
   for +eo: {Gm.Gmm.owner(st, assoc, k, ran) == Some{St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cn, nh, St.Rekey{old, owed}}, ld}} : Maybe<&2, St.Ue>}
   for +eu: {N.Nas.unprotect(cn, nas) == Done{N.Unprotected{prot, plain, count, N.Ctx{keys, d, ul}}} : Result<&2, &2, B.Err, N.Nas.Unprotected>}
   for +em: {Mm.Mm.read(plain) == Done{Mm.Mm{Mm.SecurityModeComplete{}, fields, opts}} : Result<&2, &2, B.Err, Mm.Mm>}
-  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, (St.Rephase{k, St.Registered{Gs.Gsm.Told.ctx(Ho.Ho.paid(k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cn, nh, St.Rekey{old, owed}}, ld}, owed, N.Ctx{keys, d, ul})), nh, None{}}}, Ng.TimerCancel{k} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Ho.Ho.paid(k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cn, nh, St.Rekey{old, owed}}, ld}, owed, N.Ctx{keys, d, ul})), [Ng.Note{F.Info{}, "5GMM: NAS keys renewed"}]))) : Ng.Step()}
+  {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, (St.Rephase{k, St.Registered{Gs.Gsm.Told.ctx(Ho.Ho.paid(k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cn, nh, St.Rekey{old, owed}}, ld}, owed, N.Ctx{keys, d, ul})), nh, None{}}, None{}}, Ng.TimerCancel{k} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Ho.Ho.paid(k, St.Ue{a, r, sm, Some{s}, tm, rg, n, St.Renewing{g, cn, nh, St.Rekey{old, owed}}, ld}, owed, N.Ctx{keys, d, ul})), [Ng.Note{F.Info{}, "5GMM: NAS keys renewed"}]))) : Ng.Step()}
 
 # TS 24.501 §4.4.3.1, TS 33.501 §6.4.3: a 5G NAS security context keeps one
 # downlink NAS COUNT, which the AMF increases by one after each new or
@@ -1868,10 +1870,8 @@ law amf.ue_key.unknown:
 # validation (the session identity, request type, DNN, slice, no association,
 # type, or no free address in the pool, TEID or SEID, #26) leaves the sessions and the PFCP
 # sequence as they were; the UE is told why and nothing else happens. Under a
-# context with a COUNT due (N.Nas.Ctx.due) the request is not read: the step
-# is the renewal's (nas_sec.count_exhaustion), which leaves the sessions and
-# the PFCP sequence as they were in every state where indexes are unique and
-# every session is owned (amf.indexes.unique, smf.sessions.owned).
+# context with a COUNT due (N.Nas.Ctx.due) the request is not read and the
+# actions are the renewal's (nas_sec.count_exhaustion).
 law smf.establish.reject_leaves_state:
   for +st: St.State
   for +entropy: B.Bytes()
@@ -1919,11 +1919,9 @@ law smf.establish.reject_leaves_state:
   for +ef: {St.State.config(st) == Some{cfg} : Maybe<&2, St.Cfg>}
   for +ex: {Gs.Gsm.validate(cfg, psi, opts, sopts, Up.N4.up(st), St.State.sessions(st), entropy) == Gs.Refuse{cause} : Gs.Check}
   for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
-  ({N.Nas.Ctx.due(ctx2) == False{} : Bool} -> {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)}
-  & ({St.State.pfcp_seq(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.pfcp_seq(st) : U32}
-  & ({N.Nas.Count.room(N.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(N.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == [Ng.DlNas{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), N.Nas.Protected.msg(N.Nas.protect(ctx2, N.Ciphered{}, Gs.Gsm.dl_transport(psi, Gs.Gsm.reject(psi, pti, cause))))}] : List<&2, Ng.Act>})))
-  & (({N.Nas.Ctx.due(ctx2) == True{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Gm.Gmm.renew(st, k, ue, entropy, ctx2, nh, St.State.config(st), St.Ue.supi(ue))) : Ng.Step()})
-  & ({N.Nas.Ctx.due(ctx2) == True{} : Bool} -> {St.Ues.unique(St.State.ues(st)) == True{} : Bool} -> {St.Sessions.owned(St.State.sessions(st), St.State.ues(st)) == True{} : Bool} -> {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)} & {St.State.pfcp_seq(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.pfcp_seq(st) : U32}))
+  {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)}
+  & {St.State.pfcp_seq(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.pfcp_seq(st) : U32}
+  & ({N.Nas.Ctx.due(ctx2) == False{} : Bool} -> {N.Nas.Count.room(N.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(N.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == [Ng.DlNas{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), N.Nas.Protected.msg(N.Nas.protect(ctx2, N.Ciphered{}, Gs.Gsm.dl_transport(psi, Gs.Gsm.reject(psi, pti, cause))))}] : List<&2, Ng.Act>})
 
 # GHSA-855g-699w-9w28: whichever later step fails, the session belongs to no
 # UE any more. While it is being created the UPF does not know it
@@ -2095,9 +2093,9 @@ law smf.releases.sent:
   {Gs.Gsm.releases(key, assoc, stream, ran, [], ctx) == (ctx, []) : Sigma<&2, &2, N.Nas.Ctx, _ => List<&2, Ng.Act>>}
   & ({N.Nas.Count.room(dl) == True{} : Bool} -> {Gs.Gsm.releases(key, assoc, stream, ran, p <> more, N.Ctx{keys, dl, ul}) == (Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, assoc, stream, ran, more, N.Ctx{keys, N.Nas.Count.next(dl), ul})), Ng.DlNas{assoc, stream, key, ran, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), dl, Gs.Gsm.dl_transport(p, Gs.Gsm.release_command(p)))} <> Gs.Gsm.Told.acts(Gs.Gsm.releases(key, assoc, stream, ran, more, N.Ctx{keys, N.Nas.Count.next(dl), ul}))) : Sigma<&2, &2, N.Nas.Ctx, _ => List<&2, Ng.Act>>})
   & ({N.Nas.Count.room(dl) == False{} : Bool} -> {Gs.Gsm.releases(key, assoc, stream, ran, p <> more, N.Ctx{keys, dl, ul}) == Gs.Gsm.releases(key, assoc, stream, ran, more, N.Ctx{keys, dl, ul}) : Sigma<&2, &2, N.Nas.Ctx, _ => List<&2, Ng.Act>>})
-  & ({N.Nas.Count.room(dl) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(dl)) == True{} : Bool} -> {Gs.Gsm.n2_release(key, ue, N.Ctx{keys, dl, ul}, p) == (St.Rephase{key, St.Phase.with_ctx(St.Ue.phase(ue), N.Ctx{keys, N.Nas.Count.next(dl), ul})}, [Ng.PduRelease{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), p, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), dl, Gs.Gsm.dl_transport(p, Gs.Gsm.release_command(p)))}]) : Ng.GOut()})
-  & ({N.Nas.Count.room(dl) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(dl)) == False{} : Bool} -> {Gs.Gsm.n2_release(key, ue, N.Ctx{keys, dl, ul}, p) == (St.Rephase{key, St.Releasing{St.Guard{0}}}, [Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{key}, key, Ng.Ue.guard_ms()}, Ng.PduRelease{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), p, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), dl, Gs.Gsm.dl_transport(p, Gs.Gsm.release_command(p)))}]) : Ng.GOut()})
-  & ({N.Nas.Count.room(dl) == False{} : Bool} -> {Gs.Gsm.n2_release(key, ue, N.Ctx{keys, dl, ul}, p) == (St.Rephase{key, St.Releasing{St.Guard{0}}}, [Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{key}, key, Ng.Ue.guard_ms()}]) : Ng.GOut()})
+  & ({N.Nas.Count.room(dl) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(dl)) == True{} : Bool} -> {Gs.Gsm.n2_release(key, ue, N.Ctx{keys, dl, ul}, p) == (St.Rephase{key, St.Phase.with_ctx(St.Ue.phase(ue), N.Ctx{keys, N.Nas.Count.next(dl), ul}), None{}}, [Ng.PduRelease{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), p, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), dl, Gs.Gsm.dl_transport(p, Gs.Gsm.release_command(p)))}]) : Ng.GOut()})
+  & ({N.Nas.Count.room(dl) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(dl)) == False{} : Bool} -> {Gs.Gsm.n2_release(key, ue, N.Ctx{keys, dl, ul}, p) == (St.Rephase{key, St.Releasing{St.Guard{0}}, None{}}, [Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{key}, key, Ng.Ue.guard_ms()}, Ng.PduRelease{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), p, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), dl, Gs.Gsm.dl_transport(p, Gs.Gsm.release_command(p)))}]) : Ng.GOut()})
+  & ({N.Nas.Count.room(dl) == False{} : Bool} -> {Gs.Gsm.n2_release(key, ue, N.Ctx{keys, dl, ul}, p) == (St.Rephase{key, St.Releasing{St.Guard{0}}, None{}}, [Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{key}, key, Ng.Ue.guard_ms()}]) : Ng.GOut()})
   & {Ng.Act.render(Ng.PduRelease{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), p, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), dl, Gs.Gsm.dl_transport(p, Gs.Gsm.release_command(p)))}) == Ng.Act.render(Ng.UeSend{St.Ue.assoc(ue), St.Ue.stream(ue), key, Ng.Ngap.pdu_release(key, St.Ue.ran_id(ue), p, N.Nas.seal(keys, N.Ciphered{}, N.Nas.downlink(), dl, Gs.Gsm.dl_transport(p, Gs.Gsm.release_command(p))), Ng.Ngap.misc(G.CauseMisc.unspecified()))}) : F.Action}
 
 # TS 38.413 §8.2.2.2: the gNB's PDU Session Resource Release Response answers
@@ -2239,9 +2237,9 @@ law smf.sessions.known:
   & {St.Sessions.known(St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, ev, entropy)))) == True{} : Bool}
 
 # GHSA-x8ww-5xvf-qxg6: a PDU Session Modification Request gets Modification
-# Reject #31; the sessions are as they were. Under a context with a COUNT due
-# the request is not read: the step is the renewal's, which keeps the
-# sessions as smf.establish.reject_leaves_state says. A later milestone that
+# Reject #31; the sessions and the PFCP sequence are as they were. Under a
+# context with a COUNT due the request is not read and the actions are the
+# renewal's (nas_sec.count_exhaustion). A later milestone that
 # offers modification must replace this law with one stating that
 # contradictory directives are rejected.
 law smf.modification.rejected:
@@ -2287,10 +2285,9 @@ law smf.modification.rejected:
   for +en: {U32.is_eq(I.Fields.byte1(fields), 1) == True{} : Bool}
   for +es: {Sm.Sm.read(I.Fields.lve2(fields)) == Done{Sm.Sm{psi, pti, Sm.ModificationRequest{}, sfields, sopts}} : Result<&2, &2, B.Err, Sm.Sm>}
   for +eup: {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool}
-  ({N.Nas.Ctx.due(ctx2) == False{} : Bool} -> {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)}
-  & ({N.Nas.Count.room(N.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(N.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == [Ng.DlNas{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), N.Nas.Protected.msg(N.Nas.protect(ctx2, N.Ciphered{}, Gs.Gsm.dl_transport(psi, Gs.Gsm.modification_reject(psi, pti))))}] : List<&2, Ng.Act>}))
-  & (({N.Nas.Ctx.due(ctx2) == True{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Gm.Gmm.renew(st, k, ue, entropy, ctx2, nh, St.State.config(st), St.Ue.supi(ue))) : Ng.Step()})
-  & ({N.Nas.Ctx.due(ctx2) == True{} : Bool} -> {St.Ues.unique(St.State.ues(st)) == True{} : Bool} -> {St.Sessions.owned(St.State.sessions(st), St.State.ues(st)) == True{} : Bool} -> {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)}))
+  {St.State.sessions(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.sessions(st) : Tb.Table(St.Session)}
+  & {St.State.pfcp_seq(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.pfcp_seq(st) : U32}
+  & ({N.Nas.Ctx.due(ctx2) == False{} : Bool} -> {N.Nas.Count.room(N.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(N.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == [Ng.DlNas{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), N.Nas.Protected.msg(N.Nas.protect(ctx2, N.Ciphered{}, Gs.Gsm.dl_transport(psi, Gs.Gsm.modification_reject(psi, pti))))}] : List<&2, Ng.Act>})
 
 # GHSA-g97g-v8mh-wg24: the Accept every session holds while the UPF creates it,
 # its QoS rules read as the UE reads them, carries at most sixteen packet
@@ -2489,8 +2486,8 @@ law amf.path_switch.stored_capabilities:
   for +ei2: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value2), 1n)}) == Done{(ies2, c2)} : Ap.Rd(List<&2, Fr.Ie>)}
   for +ev2: {GV.PathSwitchRequest.view(ies2) == Done{GV.PathSwitchRequest.View{ran, amf, uli, caps2, items, failed, rrc}} : Result<&2, &2, B.Err, GV.PathSwitchRequest.View>}
   {Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len1, bytes1}, entropy)) == Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len2, bytes2}, entropy)) : St.State}
-  & ({N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)))) == True{} : Bool} -> {Gs.Gsm.switch_end(key, ue, ctx, nh, released, p <> more, Some{cfg}) == (St.Rephase{key, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)), nh, None{}}}, Ng.SwitchAck{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ue.caps(ue), nh, p <> more, released, St.Cfg.sst(cfg)} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)), [Ng.TimerCancel{key}, Ng.Note{F.Info{}, "NGAP: Path Switch done"}])) : Ng.GOut()})
-  & ({N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)))) == False{} : Bool} -> {Gs.Gsm.switch_end(key, ue, ctx, nh, released, p <> more, Some{cfg}) == (St.Rephase{key, St.Releasing{St.Guard{0}}}, Ng.SwitchAck{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ue.caps(ue), nh, p <> more, released, St.Cfg.sst(cfg)} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)), [Ng.TimerCancel{key}, Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{key}, key, Ng.Ue.guard_ms()}, Ng.Note{F.Info{}, "NGAP: Path Switch done"}])) : Ng.GOut()})
+  & ({N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)))) == True{} : Bool} -> {Gs.Gsm.switch_end(key, ue, ctx, nh, released, p <> more, Some{cfg}) == (St.Rephase{key, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)), nh, None{}}, None{}}, Ng.SwitchAck{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ue.caps(ue), nh, p <> more, released, St.Cfg.sst(cfg)} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)), [Ng.TimerCancel{key}, Ng.Note{F.Info{}, "NGAP: Path Switch done"}])) : Ng.GOut()})
+  & ({N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)))) == False{} : Bool} -> {Gs.Gsm.switch_end(key, ue, ctx, nh, released, p <> more, Some{cfg}) == (St.Rephase{key, St.Releasing{St.Guard{0}}, None{}}, Ng.SwitchAck{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ue.caps(ue), nh, p <> more, released, St.Cfg.sst(cfg)} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases(key, St.Ue.assoc(ue), St.Ue.stream(ue), St.Ue.ran_id(ue), released, ctx)), [Ng.TimerCancel{key}, Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), key, St.Ue.ran_id(ue), Ng.Ngap.nas_cause(G.CauseNas.unspecified())}, Ng.TimerStart{Some{key}, key, Ng.Ue.guard_ms()}, Ng.Note{F.Info{}, "NGAP: Path Switch done"}])) : Ng.GOut()})
 
 # TS 38.413 §8.4.4.3: the switch's guard firing before the UPF settled every
 # session gives the switch up: Path Switch Request Failure to the target that
@@ -2520,7 +2517,7 @@ law amf.path_switch.guard_fails:
   for +request: B.Bytes()
   for +et: {Tb.Table.get(St.Ue, k, St.State.ues(st)) == Some{u} : Maybe<&2, St.Ue>}
   for +ep: {St.Ue.phase(u) == St.Switching{g, ctx, nh, released} : St.Phase}
-  {Ke.Kernel.step(st, F.TimerFired{k}, entropy) == Ng.Step.of(st, (St.Rephase{k, St.Releasing{St.Guard{0}}}, [Ng.SwitchFail{St.Ue.assoc(u), St.Ue.stream(u), Some{k}, Ng.Ngap.big(k), St.Ue.ran_id(u), List.append(&2, U32, released, Gs.Gsm.held_psis(k, St.State.sessions(st))), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, Ng.Release{St.Ue.assoc(u), St.Ue.stream(u), k, St.Ue.ran_id(u), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}, Ng.Note{F.Warn{}, "NGAP: Path Switch failed; UE released"}])) : Ng.Step()}
+  {Ke.Kernel.step(st, F.TimerFired{k}, entropy) == Ng.Step.of(st, (St.Rephase{k, St.Releasing{St.Guard{0}}, None{}}, [Ng.SwitchFail{St.Ue.assoc(u), St.Ue.stream(u), Some{k}, Ng.Ngap.big(k), St.Ue.ran_id(u), List.append(&2, U32, released, Gs.Gsm.held_psis(k, St.State.sessions(st))), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, Ng.Release{St.Ue.assoc(u), St.Ue.stream(u), k, St.Ue.ran_id(u), Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}, Ng.Note{F.Warn{}, "NGAP: Path Switch failed; UE released"}])) : Ng.Step()}
   & {Gs.Gsm.held_psis(key, []) == [] : List<&2, U32>}
   & {Gs.Gsm.held_psis(key, (j, t) <> more) == Gs.Gsm.psi_if(St.Session.psi(t), Gs.Gsm.held_psis(key, more), Bool.and(St.Maybe.same_u32(St.Session.tag(t), Some{key}), Gs.Gsm.held(St.Session.phase(t)))) : List<&2, U32>}
   & {Gs.Gsm.psi_if(psi, ps, True{}) == psi <> ps : List<&2, U32>}
@@ -2879,7 +2876,7 @@ law smf.handover.release_obligation:
   & {Gs.Gsm.Told.ctx((ctx, before)) == ctx : N.Nas.Ctx}
   & {Gs.Gsm.Told.acts((ctx, before)) == before : List<&2, Ng.Act>}
   & {Ho.Ho.paid(k, u, owed, ctx) == Gs.Gsm.releases_held(k, St.Ue.assoc(u), St.Ue.stream(u), St.Ue.ran_id(u), None{}, owed, ctx) : Sigma<&2, &2, N.Nas.Ctx, _ => List<&2, Ng.Act>>}
-  & {Ho.Ho.back(k, u, ctx, nh, owed, side, before, after) == (St.Rephase{k, St.Registered{Gs.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, side}}, List.append(&2, Ng.Act, before, List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Ho.Ho.paid(k, u, owed, ctx)), after))) : Ng.GOut()}
+  & {Ho.Ho.back(k, u, ctx, nh, owed, side, before, after) == (St.Rephase{k, St.Registered{Gs.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, side}, None{}}, List.append(&2, Ng.Act, before, List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Ho.Ho.paid(k, u, owed, ctx)), after))) : Ng.GOut()}
   & {Ho.Ho.lost(k, u, St.Asked{assoc}) == [Ho.Ho.preparation_failure(k, u, Ho.Ho.radio(G.CauseRadioNetwork.ho_failure_in_target_5GC_ngran_node_or_target_system()))] : List<&2, Ng.Act>}
   & {Ho.Ho.lost(k, u, St.Acked{assoc, ran, stream, ts}) == [] : List<&2, Ng.Act>}
 

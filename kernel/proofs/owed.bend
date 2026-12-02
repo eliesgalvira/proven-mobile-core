@@ -128,7 +128,7 @@ def Ob.mono(tx: S.Tx) -> Bool:
   match tx:
     case S.Put{key, ue}:
       False{}
-    case S.Rephase{key, p}:
+    case S.Rephase{key, p, +sent}:
       False{}
     case S.Del{key}:
       False{}
@@ -244,8 +244,8 @@ def Ob.keep(+k: U32, +psi: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(t
       Ob.keep(k, psi, b, PT.Tk.ues(a, ues), P.Bool.and_true_r(Ob.mono(a), Ob.mono(b), hm), Ob.keep(k, psi, a, ues, P.Bool.and_true_l(Ob.mono(a), Ob.mono(b), hm), h))
     case S.Put{key, ue}:
       Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Put{key, ue}, ues)), psi) == True{} : Bool}, P.Refute.bool(hm))
-    case S.Rephase{key, p}:
-      Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Rephase{key, p}, ues)), psi) == True{} : Bool}, P.Refute.bool(hm))
+    case S.Rephase{key, p, +sent}:
+      Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Rephase{key, p, sent}, ues)), psi) == True{} : Bool}, P.Refute.bool(hm))
     case S.Del{key}:
       Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Del{key}, ues)), psi) == True{} : Bool}, P.Refute.bool(hm))
     case S.Keep{}:
@@ -273,8 +273,8 @@ def Ob.pend(+k: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(tx) == True{
       Ob.pend(k, b, PT.Tk.ues(a, ues), P.Bool.and_true_r(Ob.mono(a), Ob.mono(b), hm), Ob.pend(k, a, ues, P.Bool.and_true_l(Ob.mono(a), Ob.mono(b), hm), h))
     case S.Put{key, ue}:
       Empty.absurd({Ob.due((Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Put{key, ue}, ues)))) == True{} : Bool}, P.Refute.bool(hm))
-    case S.Rephase{key, p}:
-      Empty.absurd({Ob.due((Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Rephase{key, p}, ues)))) == True{} : Bool}, P.Refute.bool(hm))
+    case S.Rephase{key, p, +sent}:
+      Empty.absurd({Ob.due((Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Rephase{key, p, sent}, ues)))) == True{} : Bool}, P.Refute.bool(hm))
     case S.Del{key}:
       Empty.absurd({Ob.due((Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Del{key}, ues)))) == True{} : Bool}, P.Refute.bool(hm))
     case S.Keep{}:
@@ -319,8 +319,8 @@ def Ob.read(+k: U32, +psi: U32, +tx: S.Tx, +ues: Tb.Table(S.Ue), +hm: {Ob.mono(t
       Ob.read_or({S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(b, PT.Tk.ues(a, ues))), psi) == True{} : Bool}, Ob.has(k, psi, a), Ob.has(k, psi, b), hh, +ea => Ob.keep(k, psi, b, PT.Tk.ues(a, ues), mb, Ob.read(k, psi, a, ues, ma, ea, h)), +eb => Ob.read(k, psi, b, PT.Tk.ues(a, ues), mb, eb, Ob.pend(k, a, ues, ma, h)))
     case S.Put{key, ue}:
       Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Put{key, ue}, ues)), psi) == True{} : Bool}, P.Refute.bool(hm))
-    case S.Rephase{key, p}:
-      Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Rephase{key, p}, ues)), psi) == True{} : Bool}, P.Refute.bool(hm))
+    case S.Rephase{key, p, +sent}:
+      Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Rephase{key, p, sent}, ues)), psi) == True{} : Bool}, P.Refute.bool(hm))
     case S.Del{key}:
       Empty.absurd({S.Ue.owes(Tb.Table.get(S.Ue, k, PT.Tk.ues(S.Del{key}, ues)), psi) == True{} : Bool}, P.Refute.bool(hm))
     case S.Keep{}:
@@ -354,7 +354,7 @@ def Ob.sx(+tx: S.Tx, +e: {PW.Sx.only(tx) == True{} : Bool}) -> {Ob.mono(tx) == T
       P.Bool.and_intro(Ob.mono(a), Ob.mono(b), Ob.sx(a, P.Bool.and_true_l(PW.Sx.only(a), PW.Sx.only(b), e)), Ob.sx(b, P.Bool.and_true_r(PW.Sx.only(a), PW.Sx.only(b), e)))
     case S.Put{key, ue}:
       e
-    case S.Rephase{key, p}:
+    case S.Rephase{key, p, +sent}:
       e
     case S.Del{key}:
       e

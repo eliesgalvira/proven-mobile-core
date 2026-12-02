@@ -163,7 +163,7 @@ def Ho.prepare(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +t: U32, +cfg: 
       Ho.fail(key, ue, Ho.radio(G.CauseRadioNetwork.unknown_PDU_session_ID()))
     case i <> more:
       +next = S.Nh.next(nh)
-      (S.Rephase{key, S.Handover{ctx, next, S.Ue.assoc(ue), S.Asked{t}, []}}, [N.UeSend{t, Ho.stream(), key, Ho.request(key, cfg, cause, N.Ue.caps(ue), next, i <> more, container)}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Info{}, "NGAP: Handover Required; Handover Request sent to the target"}])
+      (S.Rephase{key, S.Handover{ctx, next, S.Ue.assoc(ue), S.Asked{t}, []}, None{}}, [N.UeSend{t, Ho.stream(), key, Ho.request(key, cfg, cause, N.Ue.caps(ue), next, i <> more, container)}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Info{}, "NGAP: Handover Required; Handover Request sent to the target"}])
 
 def Ho.required_cfg(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +t: U32, cause: G.Cause, items: G.PDUSessionResourceListHORqd(), container: B.Bytes(), m: Maybe<&2, S.Cfg>) -> N.GOut():
   match m:
@@ -230,14 +230,14 @@ def Ho.paid(+key: U32, +ue: S.Ue, owed: List<&2, U32>, ctx: Sec.Nas.Ctx) -> N.To
 
 def Ho.back(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, owed: List<&2, U32>, side: Maybe<&2, S.Side>, before: List<&2, N.Act>, after: List<&2, N.Act>) -> N.GOut():
   +paid = Ho.paid(key, ue, owed, ctx)
-  (S.Rephase{key, S.Registered{Gsm.Gsm.Told.ctx(paid), nh, side}}, List.append(&2, N.Act, before, List.append(&2, N.Act, Gsm.Gsm.Told.acts(paid), after)))
+  (S.Rephase{key, S.Registered{Gsm.Gsm.Told.ctx(paid), nh, side}, None{}}, List.append(&2, N.Act, before, List.append(&2, N.Act, Gsm.Gsm.Told.acts(paid), after)))
 
 # Handover Request Acknowledge: Handover Command to the source, under the completion guard.
 def Ho.ack_phase(+assoc: U32, +stream: U32, +key: U32, +ue: S.Ue, +ran: B.Bytes(), admitted: G.PDUSessionResourceAdmittedList(), container: B.Bytes(), p: S.Phase) -> N.GOut():
   match p:
     case S.Handover{ctx, nh, source, S.Asked{t}, owed}:
       +ts = Sw.Sw.admitted(admitted)
-      (S.Rephase{key, S.Handover{ctx, nh, S.Ue.assoc(ue), S.Acked{assoc, ran, stream, ts}, owed}}, [N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), key, Ho.command(key, S.Ue.ran_id(ue), ts, container)}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Info{}, "NGAP: Handover Request Acknowledge; Handover Command sent to the source"}])
+      (S.Rephase{key, S.Handover{ctx, nh, S.Ue.assoc(ue), S.Acked{assoc, ran, stream, ts}, owed}, None{}}, [N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), key, Ho.command(key, S.Ue.ran_id(ue), ts, container)}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Info{}, "NGAP: Handover Request Acknowledge; Handover Command sent to the source"}])
     case _:
       (S.Keep{}, N.Ngap.unknown_ue(assoc))
 
@@ -341,7 +341,7 @@ def Ho.down_leg(+k: U32, +u: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +leg: S.Leg, owed
 def Ho.down_side(+k: U32, ctx: Sec.Nas.Ctx, nh: S.Nh, released: Bool) -> N.GOut():
   match released:
     case True{}:
-      (S.Rephase{k, S.Registered{ctx, nh, None{}}}, [])
+      (S.Rephase{k, S.Registered{ctx, nh, None{}}, None{}}, [])
     case False{}:
       (S.Keep{}, [])
 

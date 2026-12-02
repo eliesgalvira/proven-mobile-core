@@ -9,6 +9,7 @@ import ../nas/security.bend as Sec
 import ../nas/ie.bend as I
 import ../nas/mm.bend as Mm
 import ../state.bend as S
+import ../ausf.bend as Au
 import ../table.bend as Tb
 
 # The AMF's NGAP side: PDUs in, PDUs out. Non-UE-associated signalling uses
@@ -844,6 +845,15 @@ def Step.of(+st: S.State, o: GOut()) -> Step():
       +st2 = S.Tx.apply(tx, st)
       (st2, List.append(&2, Act, acts, Gone.when(S.Tx.keeps_sessions(tx), S.State.sessions(st), S.State.sessions(st2))))
 
+# All that a step from st does: the context under k is now u and the
+# subscribers are subs; the context under any other key j and the rest of the
+# state are as they were; its actions are acts.
+def Step.turns(+st: S.State, +o: Step(), +k: U32, +u: S.Ue, +subs: List<&2, Au.Subscriber>, +acts: List<&2, Act>, +j: U32) -> Type:
+  {Tb.Table.get(S.Ue, k, S.State.ues(Step.state(o))) == Some{u} : Maybe<&2, S.Ue>}
+  & ({U32.is_eq(k, j) == False{} : Bool} -> {Tb.Table.get(S.Ue, j, S.State.ues(Step.state(o))) == Tb.Table.get(S.Ue, j, S.State.ues(st)) : Maybe<&2, S.Ue>})
+  & {S.State.rowless(Step.state(o)) == S.State.rowless(S.State.with_subs(st, subs)) : S.State}
+  & {Step.acts(o) == acts : List<&2, Act>}
+
 # The UE under an AMF-UE-NGAP-ID, if the association owns it under that RAN-UE-NGAP-ID.
 def Owner.check(ue: S.Ue, ok: Bool) -> Maybe<&2, S.Ue>:
   match ok:
@@ -889,7 +899,7 @@ def Ue.found(m: Maybe<&2, Keyed()>, none: GOut(), go: U32 -> S.Ue -> GOut()) -> 
 # A verified NAS message not acted on still moves the uplink COUNT on, so it
 # cannot be replayed; the context's phase keeps its shape.
 def Out.verified(key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, why: String) -> GOut():
-  (S.Rephase{key, S.Phase.with_ctx(S.Ue.phase(ue), ctx)}, [Note{F.Warn{}, why}])
+  (S.Rephase{key, S.Phase.with_ctx(S.Ue.phase(ue), ctx), None{}}, [Note{F.Warn{}, why}])
 
 # What a procedure tells a UE under a NAS context: the context the messages
 # leave, which the next message to the UE is sealed under, and the actions.
@@ -917,8 +927,11 @@ def Out.seal(+ctx: Sec.Nas.Ctx, prot: Sec.Nas.Protection, plain: B.Bytes(), mk: 
 # A context with no room left can seal no message again without leaving
 # the 24-bit COUNT or using one twice under its keys, so the UE is
 # released: UE Context Release Command, its guard started.
+def Out.release(+key: U32, +ue: S.Ue, cause: G.Cause) -> List<&2, Act>:
+  [Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), cause}, TimerStart{Some{key}, key, Ue.guard_ms()}]
+
 def Out.spent(+key: U32, +ue: S.Ue) -> List<&2, Act>:
-  [Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), Ngap.nas_cause(G.CauseNas.unspecified())}, TimerStart{Some{key}, key, Ue.guard_ms()}]
+  Out.release(key, ue, Ngap.nas_cause(G.CauseNas.unspecified()))
 
 # The phase q a step leaves holding a context it sealed under, or the UE
 # released when that context has no room left (room).
@@ -960,7 +973,7 @@ def Out.rephased(+key: U32, +ue: S.Ue, p: S.Phase, r: Told()) -> GOut():
   match r:
     case (+c, acts):
       +room = Out.room(c)
-      (S.Rephase{key, Out.left(S.Phase.with_ctx(p, c), room)}, List.append(&2, Act, Out.left_acts(key, ue, room), acts))
+      (S.Rephase{key, Out.left(S.Phase.with_ctx(p, c), room), None{}}, List.append(&2, Act, Out.left_acts(key, ue, room), acts))
 
 def Out.written(+key: U32, +ue: S.Ue, r: Told()) -> GOut():
   Out.rephased(key, ue, S.Ue.phase(ue), r)

@@ -590,10 +590,33 @@ def Ue.last_dl(u: Ue) -> B.Bytes():
 def Ue.guard(u: Ue) -> Maybe<&2, Guard>:
   Phase.guard(Ue.phase(u))
 
-def Ue.with_phase(u: Ue, p: Phase) -> Ue:
+# What a renewal sends its UE, changed with the phase: the ngKSI it names and
+# the message T3560 repeats.
+type Sent is Data:
+  Sent{ngksi: U32, dl: B.Bytes()}
+
+def Sent.ngksi(m: Maybe<&2, Sent>, before: U32) -> U32:
+  match m:
+    case None{}:
+      before
+    case Some{Sent{ngksi, dl}}:
+      ngksi
+
+def Sent.dl(m: Maybe<&2, Sent>, before: B.Bytes()) -> B.Bytes():
+  match m:
+    case None{}:
+      before
+    case Some{Sent{ngksi, dl}}:
+      dl
+
+# The context in another phase, its identity as it was.
+def Ue.turned(u: Ue, p: Phase, +sent: Maybe<&2, Sent>) -> Ue:
   match u:
     case Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
-      Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, p, last_dl}
+      Ue{assoc, ran_id, stream, supi, tmsi, reg, Sent.ngksi(sent, ngksi), p, Sent.dl(sent, last_dl)}
+
+def Ue.with_phase(u: Ue, p: Phase) -> Ue:
+  Ue.turned(u, p, None{})
 
 def Ue.with_dl(u: Ue, p: Phase, dl: B.Bytes()) -> Ue:
   match u:
@@ -609,11 +632,6 @@ def Ue.with_tmsi(u: Ue, t: U32) -> Ue:
   match u:
     case Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
       Ue{assoc, ran_id, stream, supi, Some{t}, reg, ngksi, phase, last_dl}
-
-def Ue.with_ngksi(u: Ue, k: U32) -> Ue:
-  match u:
-    case Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
-      Ue{assoc, ran_id, stream, supi, tmsi, reg, k, phase, last_dl}
 
 def Ue.with_reg(u: Ue, r: B.Bytes()) -> Ue:
   match u:
@@ -981,6 +999,17 @@ def State.with_assocs(st: State, as: Tb.Table(B.Bytes())) -> State:
     case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
       State{config, subs, as, ues, sessions, pfcp_seq, next_ue, n4}
 
+def State.with_subs(st: State, subs2: List<&2, Au.Subscriber>) -> State:
+  match st:
+    case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      State{config, subs2, assocs, ues, sessions, pfcp_seq, next_ue, n4}
+
+# The state but for its UE contexts.
+def State.rowless(st: State) -> State:
+  match st:
+    case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      State{config, subs, assocs, [], sessions, pfcp_seq, next_ue, n4}
+
 # NG Setup answered: the association is set up when it succeeded, and not
 # otherwise.
 def State.ready(+st: State, +a: U32, id: B.Bytes(), ok: Bool) -> State:
@@ -1154,19 +1183,19 @@ def Ues.del(key: U32, ues: Tb.Table(Ue)) -> Tb.Table(Ue):
   Ues.sift(Except{key}, ues)
 
 # A phase change in place: the row under the key, its identity untouched.
-def Ue.rephase_if(u: Ue, p: Phase, hit: Bool) -> Ue:
+def Ue.rephase_if(u: Ue, p: Phase, +sent: Maybe<&2, Sent>, hit: Bool) -> Ue:
   match hit:
     case True{}:
-      Ue.with_phase(u, p)
+      Ue.turned(u, p, sent)
     case False{}:
       u
 
-def Ues.rephase(+key: U32, +p: Phase, ues: Tb.Table(Ue)) -> Tb.Table(Ue):
+def Ues.rephase(+key: U32, +p: Phase, +sent: Maybe<&2, Sent>, ues: Tb.Table(Ue)) -> Tb.Table(Ue):
   match ues:
     case Nil{}:
       []
     case (+k, u) <> more:
-      (k, Ue.rephase_if(u, p, U32.is_eq(k, key))) <> Ues.rephase(key, p, more)
+      (k, Ue.rephase_if(u, p, sent, U32.is_eq(k, key))) <> Ues.rephase(key, p, sent, more)
 
 def Ue.owe_if(+u: Ue, +psi: U32, hit: Bool) -> Ue:
   match hit:
@@ -1421,7 +1450,7 @@ def State.fresh(+st: State) -> Maybe<&2, U32>:
 # ------------
 # A procedure answers with what to change, applied by one interpreter: a
 # context put (evicting the contexts it conflicts with, and their sessions) or
-# rephased in place, a release owed to it,
+# rephased in place, with what a renewal sent it, a release owed to it,
 # a context and its sessions forgotten, a session put (evicting likewise),
 # changed in place or forgotten, the subscribers replaced, the N4 link moved,
 # an AMF-UE-NGAP-ID given and PFCP sequence numbers consumed.
@@ -1429,7 +1458,7 @@ def State.fresh(+st: State) -> Maybe<&2, U32>:
 type Tx is Data:
   Keep{}
   Put{key: U32, ue: Ue}
-  Rephase{key: U32, phase: Phase}
+  Rephase{key: U32, phase: Phase, sent: Maybe<&2, Sent>}
   Owe{key: U32, psi: U32}
   Del{key: U32}
   PutSession{key: U32, s: Session}
@@ -1450,10 +1479,10 @@ def Tx.apply(tx: Tx, st: State) -> State:
         case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
           +left = Ues.put(key, ue, ues)
           State{config, subs, assocs, left, Sessions.sift(SOwned{left}, sessions), pfcp_seq, next_ue, n4}
-    case Rephase{key, phase}:
+    case Rephase{key, phase, sent}:
       match st:
         case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
-          State{config, subs, assocs, Ues.rephase(key, phase, ues), sessions, pfcp_seq, next_ue, n4}
+          State{config, subs, assocs, Ues.rephase(key, phase, sent, ues), sessions, pfcp_seq, next_ue, n4}
     case Owe{key, psi}:
       match st:
         case State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:

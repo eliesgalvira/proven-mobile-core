@@ -44,7 +44,7 @@ def ue_at(+k: Sec.Nas.Keys, +c: Sec.Nas.Count, plain: B.Bytes()) -> B.Bytes():
 def with_ctx(+st: S.State, mk: Sec.Nas.Ctx -> S.Nh -> S.Phase, dl: Sec.Nas.Count, ul: Maybe<&2, Sec.Nas.Count>, c: Maybe<&2, Sec.Nas.Ctx>, n: Maybe<&2, S.Nh>) -> S.State:
   match c n:
     case Some{Sec.Ctx{k, d, u}} Some{nh}:
-      S.Tx.apply(S.Rephase{1, mk(Sec.Ctx{k, dl, ul}, nh)}, st)
+      S.Tx.apply(S.Rephase{1, mk(Sec.Ctx{k, dl, ul}, nh), None{}}, st)
     case _ _:
       st
 
@@ -200,7 +200,7 @@ def owes1(+st: S.State) -> Bool:
 def last_try_in(+st: S.State, m: Maybe<&2, S.Ue>) -> S.State:
   match m:
     case Some{u}:
-      S.Tx.apply(S.Rephase{1, S.Phase.with_guard(S.Ue.phase(u), S.Guard{4})}, st)
+      S.Tx.apply(S.Rephase{1, S.Phase.with_guard(S.Ue.phase(u), S.Guard{4}), None{}}, st)
     case None{}:
       st
 
@@ -274,6 +274,42 @@ def held(+msgs: List<&2, V.Vec>, +ran: B.Bytes(), +uli: Maybe<&2, G.UserLocation
     +o_e : N.Step() = step(st_kc, Pc.pfcp_event(Pc.with_seq(A.hex_of(A.entry(36n, msgs), "hex"), seq_of(Pc.session1(S.State.sessions(st_kc))))))
     C.Check.report("the UPF accepts the session's establishment while Security Mode is pending: no Accept sealed, the session deleted at the UPF", Bool.and(Nat.is_eq(nas_count(o_e), 0n), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), Pc.pfcp_sends(K.Kernel.frames(o_e))), 1n), A.phase_is(K.Kernel.state(o_e), "renewing"))))
 
+# The same context under a second key: no reachable state holds one, and no
+# law over a renewal may need that.
+def twice(st: S.State) -> S.State:
+  match st:
+    case S.State{config, subs, assocs, (+k, +u) <> more, sessions, pfcp_seq, next_ue, n4}:
+      S.State{config, subs, assocs, (k, u) <> (9, u) <> more, sessions, pfcp_seq, next_ue, n4}
+    case other:
+      other
+
+def untouched(+o: N.Step()) -> Bool:
+  Bool.and(Nat.is_eq(A.ue_count(K.Kernel.state(o)), 2n), Bool.and(Nat.is_eq(Pc.session_count(K.Kernel.state(o)), 1n), quiet(o)))
+
+def in_place(+ran: B.Bytes(), +uli: Maybe<&2, G.UserLocationInformation>, +st0: S.State, +sm: B.Bytes(), +auth_resp: B.Bytes()) -> IO(Unit):
+  do IO<Unit>:
+    +o_d : N.Step() = step(twice(registered_at(st0, Sec.Count{65535, 0}, Some{Sec.Count{0, 9}})), A.data(1, A.uplink(ran, uli, ue_at(keys(), Sec.Count{0, 10}, sm))))
+    C.Check.report("the renewal's challenge changes its own row in place: no other row, session or PFCP message, even where another row holds the same SUPI", Bool.and(A.phase_is(K.Kernel.state(o_d), "renewing"), untouched(o_d)))
+    +o_k : N.Step() = step(K.Kernel.state(o_d), A.data(1, A.uplink(ran, uli, ue_at(keys(), Sec.Count{0, 11}, auth_resp))))
+    C.Check.report("so does its Security Mode Command", Bool.and(U32.is_eq(A.nas_type(plain(dl(o_k))), 93), untouched(o_k)))
+    +o_f : N.Step() = step(twice(registered_at(st0, Sec.Count{65535, 255}, Some{Sec.Count{0, 9}})), A.data(1, A.uplink(ran, uli, ue_at(keys(), Sec.Count{0, 10}, sm))))
+    C.Check.report("so does the release at a downlink COUNT with no room", Bool.and(released_bare(o_f), untouched(o_f)))
+
+def owing(m: Maybe<&2, S.Ue>, owed: List<&2, U32>) -> S.Phase:
+  match m:
+    case Some{S.Ue{a, r, s, sp, t, rg, n, S.Renewing{g, c, nh, S.Rekey{old, o}}, d}}:
+      S.Renewing{g, c, nh, S.Rekey{old, owed}}
+    case _:
+      S.Created{}
+
+# What the laws over a pending Security Mode ask of a step.
+def judged(+st_k: S.State, +o_k2: N.Step()) -> IO(Unit):
+  do IO<Unit>:
+    +u : Maybe<&2, S.Ue> = A.ue1(K.Kernel.state(o_k2))
+    +other : B.Bytes() = Sec.Nas.seal(keys_of(st_k), Sec.IntegrityNew{}, Sec.Nas.downlink(), Sec.Count{0, 2}, [126, 0, 104])
+    C.Check.report("nas_sec.renewal_quiet takes the Security Mode Command again and refuses any other message", Bool.and(N.Fresh.commanded(u), Bool.and(N.Fresh.command_only(u, N.Acts.nas(1, K.Kernel.actions(o_k2))), Bool.not(N.Fresh.command_only(u, [other])))))
+    C.Check.report("amf.handover.owed_once refuses a pending Security Mode owing a release twice", Bool.and(S.Phase.owed_once(owing(u, [1])), Bool.not(S.Phase.owed_once(owing(u, [1, 1])))))
+
 def main() -> IO(Unit):
   do IO<Unit>:
     +msgs : List<&2, V.Vec> = V.Vec.items(V.Vec.field(Capture.data(), "messages"))
@@ -320,6 +356,8 @@ def main() -> IO(Unit):
     C.Check.report("a wrong RES* in the renewal: the UE released, no Authentication Reject", released_quiet(o_f))
     +o_nores : N.Step() = step(st_r, A.data(1, A.uplink(ran, uli, ue_at(keys(), Sec.Count{0, 11}, [126, 0, 87]))))
     C.Check.report("an Authentication Response without RES* in the renewal: the UE released, no Authentication Reject", released_quiet(o_nores))
+    in_place(ran, uli, st0, sm, auth_resp)
+    judged(st_k, o_k2)
     failures(ran, uli, st_r, req)
     collisions(ran, uli, st_r, st_k)
     expiries(st_r, st_k)

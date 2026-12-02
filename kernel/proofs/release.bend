@@ -83,7 +83,7 @@ def Rb.self(+t: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U
   +q : S.Phase = S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, None{}}
   %Equal.sym(S.Phase, S.Ue.phase(u), S.Handover{ctx, nh, source, leg, owed}, eph) : {Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Ho.Ho.down_row(t, k, u, _)), y)) == Some{S.Ue.with_phase(u, q)} : Maybe<&2, S.Ue>}
   %Equal.sym(Bool, Ho.Ho.aimed(u, t), True{}, ea) : {Tb.Table.get(S.Ue, k, PT.Tk.ues(N.Out.tx(Ho.Ho.down_leg(k, u, ctx, nh, leg, owed, _, U32.is_eq(S.Ue.assoc(u), t))), y)) == Some{S.Ue.with_phase(u, q)} : Maybe<&2, S.Ue>}
-  PT.Rephase.self(k, q, u, y, ey)
+  PT.Rephase.self(k, q, None{}, u, y, ey)
 
 def Rb.row(+st: S.State, +t: U32, +k: U32, +u: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +source: U32, +leg: S.Leg, +owed: List<&2, U32>, +e: {S.Ues.unique(S.State.ues(st)) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, k, S.State.ues(st)) == Some{u} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(u) == S.Handover{ctx, nh, source, leg, owed} : S.Phase}, +et: {S.Leg.target(leg) == t : U32}, +es: {Tb.Table.present(B.Digits(), S.Ue.supi(u)) == True{} : Bool}, +eo: {U32.is_eq(S.Ue.assoc(u), t) == False{} : Bool}) -> {Tb.Table.get(S.Ue, k, S.State.ues(N.Step.state(R.Route.reset(st, t)))) == Some{S.Ue.with_phase(u, S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, None{}})} : Maybe<&2, S.Ue>}:
   +q : S.Phase = S.Registered{Gsm.Gsm.Told.ctx(Ho.Ho.paid(k, u, owed, ctx)), nh, None{}}

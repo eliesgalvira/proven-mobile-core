@@ -365,19 +365,34 @@ def Gmm.response(st: S.State, key: U32, ue: S.Ue, +av: Au.Av, supi: B.Digits(), 
     case Some{r}:
       Gmm.verified(st, key, ue, av, supi, Au.Ausf.verify(av, r))
 
-# A renewal's challenge, sealed under c's keys; T3560 guards it.
-def Gmm.renewed(+st: S.State, +key: U32, +ue: S.Ue, nas: B.Bytes(), av: Au.Av, resynced: Bool, nh: S.Nh, r: N.Told()) -> N.GOut():
+# A renewal changes its UE's row in place, so no other row, session or PFCP
+# sequence number changes with it. One that fails releases the UE.
+def Gmm.abandon(+key: U32, +ue: S.Ue, cause: G.Cause) -> N.GOut():
+  (S.Rephase{key, S.Releasing{S.Guard{0}}, None{}}, N.Out.release(key, ue, cause))
+
+# The renewal's step q, with what it was told and T3560 started again; or, if
+# the context that message was sealed under has no room left (N.Out.spent),
+# the UE released after it.
+def Gmm.told(+key: U32, +ue: S.Ue, q: S.Phase, +sent: S.Sent, +acts: List<&2, N.Act>, room: Bool) -> N.GOut():
+  match room:
+    case True{}:
+      (S.Rephase{key, q, Some{sent}}, List.append(&2, N.Act, acts, [N.TimerStart{Some{key}, key, N.Ue.guard_ms()}]))
+    case False{}:
+      (S.Rephase{key, S.Releasing{S.Guard{0}}, None{}}, List.append(&2, N.Act, acts, N.Out.spent(key, ue)))
+
+# A renewal's challenge, sealed under c's keys.
+def Gmm.renewed(+key: U32, +ue: S.Ue, ngksi: U32, nas: B.Bytes(), av: Au.Av, resynced: Bool, nh: S.Nh, r: N.Told()) -> N.GOut():
   match r:
     case (+c, acts):
-      Gmm.placed(st, key, ue, S.Ue.with_dl(ue, S.Renewing{S.Guard{0}, c, nh, S.Challenge{av, resynced}}, nas), acts, N.Out.room(c))
+      Gmm.told(key, ue, S.Renewing{S.Guard{0}, c, nh, S.Challenge{av, resynced}}, S.Sent{ngksi, nas}, acts, N.Out.room(c))
 
-# A renewal's Authentication Request from a fresh vector under the UE's
-# ngKSI, ciphered under the context in force.
-def Gmm.rechallenge(+st: S.State, +key: U32, +ue: S.Ue, +sub: Au.Subscriber, snn: B.Bytes(), entropy: B.Bytes(), ctx: Sec.Nas.Ctx, nh: S.Nh, resynced: Bool) -> N.GOut():
+# A renewal's Authentication Request from a fresh vector, for the new
+# context's ngKSI, ciphered under the context in force.
+def Gmm.rechallenge(+st: S.State, +key: U32, +ue: S.Ue, +ngksi: U32, +sub: Au.Subscriber, snn: B.Bytes(), entropy: B.Bytes(), ctx: Sec.Nas.Ctx, nh: S.Nh, resynced: Bool) -> N.GOut():
   +sub2 = Au.Subscriber.with_sqn(sub, Au.Sqn.next(Au.Subscriber.sqn(sub)))
   +av = Au.Av.make(sub2, snn, List.take(&2, U32, entropy, 16n))
-  +nas = Gmm.auth_request(S.Ue.ngksi(ue), av)
-  N.Out.join(Gmm.renewed(st, key, ue, nas, av, resynced, nh, N.Out.seal(ctx, Sec.Ciphered{}, nas, m => Gmm.dl(key, ue, m))), (S.Subs{Au.Subscribers.update(sub2, S.State.subs(st))}, []))
+  +nas = Gmm.auth_request(ngksi, av)
+  N.Out.join(Gmm.renewed(key, ue, ngksi, nas, av, resynced, nh, N.Out.seal(ctx, Sec.Ciphered{}, nas, m => Gmm.dl(key, ue, m))), (S.Subs{Au.Subscribers.update(sub2, S.State.subs(st))}, []))
 
 # How an authentication goes on: a registration's, or a renewal's under the
 # context in force with its {NH, NCC}.
@@ -391,7 +406,7 @@ def Gmm.auth_again(+st: S.State, +key: U32, +ue: S.Ue, +sub: Au.Subscriber, snn:
     case Registering{}:
       Gmm.challenge(st, key, ue, sub, snn, entropy, True{})
     case Renewal{ctx, nh}:
-      Gmm.rechallenge(st, key, ue, sub, snn, entropy, ctx, nh, True{})
+      Gmm.rechallenge(st, key, ue, S.Ue.ngksi(ue), sub, snn, entropy, ctx, nh, True{})
 
 # An authentication given up: a registration's with Authentication Reject; a
 # renewal's by releasing the UE, as Authentication Reject would make it count
@@ -402,7 +417,7 @@ def Gmm.auth_fail(st: S.State, +key: U32, +ue: S.Ue, how: Auth) -> N.GOut():
     case Registering{}:
       Gmm.auth_reject(st, key, ue)
     case Renewal{ctx, nh}:
-      Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
+      Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
 
 def Gmm.resynced(st: S.State, key: U32, ue: S.Ue, sub: Au.Subscriber, cfg: S.Cfg, entropy: B.Bytes(), how: Auth, m: Maybe<&2, B.Bytes()>) -> N.GOut():
   match m:
@@ -479,16 +494,16 @@ def Gmm.plain(st: S.State, key: U32, +ue: S.Ue, entropy: B.Bytes(), r: Result<&2
 def Gmm.renew_sub(+st: S.State, +key: U32, +ue: S.Ue, snn: B.Bytes(), entropy: B.Bytes(), ctx: Sec.Nas.Ctx, nh: S.Nh, m: Maybe<&2, Au.Subscriber>) -> N.GOut():
   match m:
     case None{}:
-      Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
+      Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
     case Some{sub}:
-      Gmm.rechallenge(st, key, S.Ue.with_ngksi(ue, U32.xor(S.Ue.ngksi(ue), 1)), sub, snn, entropy, ctx, nh, False{})
+      Gmm.rechallenge(st, key, ue, U32.xor(S.Ue.ngksi(ue), 1), sub, snn, entropy, ctx, nh, False{})
 
 def Gmm.renew(+st: S.State, +key: U32, +ue: S.Ue, entropy: B.Bytes(), ctx: Sec.Nas.Ctx, nh: S.Nh, cfg: Maybe<&2, S.Cfg>, supi: Maybe<&2, B.Digits()>) -> N.GOut():
   match cfg supi:
     case Some{c} Some{s}:
       Gmm.renew_sub(st, key, ue, Au.Ausf.snn(S.Cfg.plmn(c)), entropy, ctx, nh, Au.Subscribers.find(s, S.State.subs(st)))
     case _ _:
-      Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
+      Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
 
 # A registered UE's UL NAS Transport is read unless a COUNT is due: the
 # renewal starts instead, and the 5GSM message it carried is left to the
@@ -505,40 +520,40 @@ def Gmm.ul(+st: S.State, +key: U32, +ue: S.Ue, entropy: B.Bytes(), +ctx: Sec.Nas
 
 # Security Mode Command under the new context, integrity protected only, its
 # guard started again; the context in force until now is kept, retired.
-def Gmm.rekey_told(+st: S.State, +key: U32, +ue: S.Ue, old: Sec.Nas.Ctx, nh: S.Nh, smc: B.Bytes(), r: N.Told()) -> N.GOut():
+def Gmm.rekey_told(+key: U32, +ue: S.Ue, old: Sec.Nas.Ctx, nh: S.Nh, smc: B.Bytes(), r: N.Told()) -> N.GOut():
   match r:
     case (+c, acts):
-      Gmm.placed(st, key, ue, S.Ue.with_dl(ue, S.Renewing{S.Guard{0}, c, nh, S.Rekey{old, []}}, smc), acts, N.Out.room(c))
+      Gmm.told(key, ue, S.Renewing{S.Guard{0}, c, nh, S.Rekey{old, []}}, S.Sent{S.Ue.ngksi(ue), smc}, acts, N.Out.room(c))
 
 # New keys equal to the ones in force would start their COUNT again: the UE
 # is released instead.
-def Gmm.rekey_if(+st: S.State, +key: U32, +ue: S.Ue, old: Sec.Nas.Ctx, nh: S.Nh, +ea: Sec.Nas.Ea, +ia: Sec.Nas.Ia, new: Sec.Nas.Ctx, same: Bool) -> N.GOut():
+def Gmm.rekey_if(+key: U32, +ue: S.Ue, old: Sec.Nas.Ctx, nh: S.Nh, +ea: Sec.Nas.Ea, +ia: Sec.Nas.Ia, new: Sec.Nas.Ctx, same: Bool) -> N.GOut():
   match same:
     case True{}:
-      Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
+      Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
     case False{}:
       +smc = Gmm.security_mode_command(Gmm.alg(ea, ia), S.Ue.ngksi(ue), N.Ue.caps(ue), [])
-      Gmm.rekey_told(st, key, ue, old, nh, smc, N.Out.seal(new, Sec.IntegrityNew{}, smc, m => Gmm.dl(key, ue, m)))
+      Gmm.rekey_told(key, ue, old, nh, smc, N.Out.seal(new, Sec.IntegrityNew{}, smc, m => Gmm.dl(key, ue, m)))
 
 # The new context keeps the algorithms in force.
-def Gmm.rekey(+st: S.State, +key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, nh: S.Nh, +k_amf: B.Bytes()) -> N.GOut():
+def Gmm.rekey(+key: U32, +ue: S.Ue, +old: Sec.Nas.Ctx, nh: S.Nh, +k_amf: B.Bytes()) -> N.GOut():
   +keys = Sec.Nas.Ctx.keys(old)
   +ea = Sec.Nas.Keys.ea(keys)
   +ia = Sec.Nas.Keys.ia(keys)
   +new = Gmm.nas_ctx(k_amf, ea, ia)
-  Gmm.rekey_if(st, key, ue, old, nh, ea, ia, new, Sec.Nas.Keys.same(keys, Sec.Nas.Ctx.keys(new)))
+  Gmm.rekey_if(key, ue, old, nh, ea, ia, new, Sec.Nas.Keys.same(keys, Sec.Nas.Ctx.keys(new)))
 
-def Gmm.renew_keys(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +av: Au.Av, cfg: Maybe<&2, S.Cfg>, supi: Maybe<&2, B.Digits()>) -> N.GOut():
+def Gmm.renew_keys(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, +av: Au.Av, cfg: Maybe<&2, S.Cfg>, supi: Maybe<&2, B.Digits()>) -> N.GOut():
   match cfg supi:
     case Some{c} Some{s}:
-      Gmm.rekey(st, key, ue, ctx, nh, Au.Ausf.k_amf(av, Au.Ausf.snn(S.Cfg.plmn(c)), s))
+      Gmm.rekey(key, ue, ctx, nh, Au.Ausf.k_amf(av, Au.Ausf.snn(S.Cfg.plmn(c)), s))
     case _ _:
-      Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
+      Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
 
 def Gmm.renew_verified(+st: S.State, key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, av: Au.Av, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
-      Gmm.renew_keys(st, key, ue, ctx, nh, av, S.State.config(st), S.Ue.supi(ue))
+      Gmm.renew_keys(key, ue, ctx, nh, av, S.State.config(st), S.Ue.supi(ue))
     case False{}:
       Gmm.auth_fail(st, key, ue, Renewal{ctx, nh})
 
@@ -556,7 +571,7 @@ def Gmm.renew_failed(st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.
     case Some{s}:
       Gmm.failure(st, key, ue, av, resynced, s, cause, auts, entropy, Renewal{ctx, nh})
     case None{}:
-      Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
+      Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
 
 # Security Mode Complete under the new context: registered again under it,
 # the retired context dropped, both COUNTs where the new context has them,
@@ -602,9 +617,9 @@ def Gmm.sm_complete(+st: S.State, +key: U32, +ue: S.Ue, +k_amf: B.Bytes(), ctx: 
 def Gmm.setup_done(st: S.State, +key: U32, +ue: S.Ue, guard: S.Guard, ctx: Sec.Nas.Ctx, nh: S.Nh, response: Bool, complete: Bool, both: Bool) -> N.GOut():
   match both:
     case True{}:
-      (S.Rephase{key, S.Registered{ctx, nh, None{}}}, [N.TimerCancel{key}, N.Note{F.Info{}, "5GMM: UE registered"}])
+      (S.Rephase{key, S.Registered{ctx, nh, None{}}, None{}}, [N.TimerCancel{key}, N.Note{F.Info{}, "5GMM: UE registered"}])
     case False{}:
-      (S.Rephase{key, S.ContextSetup{guard, ctx, nh, response, complete}}, [])
+      (S.Rephase{key, S.ContextSetup{guard, ctx, nh, response, complete}, None{}}, [])
 
 def Gmm.setup_step(st: S.State, key: U32, ue: S.Ue, guard: S.Guard, ctx: Sec.Nas.Ctx, nh: S.Nh, +response: Bool, +complete: Bool) -> N.GOut():
   Gmm.setup_done(st, key, ue, guard, ctx, nh, response, complete, Bool.and(response, complete))
@@ -672,28 +687,28 @@ def Gmm.secured(st: S.State, key: U32, ue: S.Ue, entropy: B.Bytes(), nas: B.Byte
 # no Deregistration Accept (loop/decisions.md); the UE released counts itself
 # deregistered. Nothing else is acted on, and the retired context is not read
 # again once the UE completes or is released.
-def Gmm.retired_kind(st: S.State, +key: U32, +ue: S.Ue, mt: Mm.Mm.Type) -> N.GOut():
+def Gmm.retired_kind(+key: U32, +ue: S.Ue, mt: Mm.Mm.Type) -> N.GOut():
   match mt:
     case Mm.SecurityModeReject{}:
-      Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
+      Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
     case Mm.DeregistrationRequestUe{}:
-      Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.deregister()))
+      Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.deregister()))
     case _:
       N.Out.warn("5GMM: message not expected in this phase")
 
-def Gmm.retired_mm(st: S.State, +key: U32, +ue: S.Ue, r: Result<&2, &2, B.Err, Mm.Mm>) -> N.GOut():
+def Gmm.retired_mm(+key: U32, +ue: S.Ue, r: Result<&2, &2, B.Err, Mm.Mm>) -> N.GOut():
   match r:
     case Fail{e}:
       N.Out.warn("5GMM: message not understood")
     case Done{Mm.Mm{mt, fields, opts}}:
-      Gmm.retired_kind(st, key, ue, mt)
+      Gmm.retired_kind(key, ue, mt)
 
-def Gmm.retired_opened(st: S.State, +key: U32, +ue: S.Ue, r: Result<&2, &2, B.Err, Sec.Nas.Unprotected>) -> N.GOut():
+def Gmm.retired_opened(+key: U32, +ue: S.Ue, r: Result<&2, &2, B.Err, Sec.Nas.Unprotected>) -> N.GOut():
   match r:
     case Fail{e}:
       N.Out.warn("NAS: message fails integrity verification")
     case Done{Sec.Unprotected{prot, plain, count, ctx}}:
-      Gmm.retired_mm(st, key, ue, Mm.Mm.read(plain))
+      Gmm.retired_mm(key, ue, Mm.Mm.read(plain))
 
 # A message under the new context while it waits for Security Mode Complete,
 # which registers the UE again under it; Security Mode Reject and
@@ -704,7 +719,7 @@ def Gmm.rekey_kind(st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, nh: S.N
     case Mm.SecurityModeComplete{}:
       Gmm.rekeyed(key, ue, ctx, nh, owed)
     case Mm.SecurityModeReject{}:
-      Gmm.release(st, key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
+      Gmm.abandon(key, ue, N.Ngap.nas_cause(G.CauseNas.unspecified()))
     case Mm.DeregistrationRequestUe{}:
       Gmm.deregister(st, key, ue, ctx, I.Fields.byte1(fields))
     case _:
@@ -724,7 +739,7 @@ def Gmm.rekey_mm(st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, nh: S.Nh,
 def Gmm.rekey_opened(st: S.State, +key: U32, +ue: S.Ue, +nas: B.Bytes(), nh: S.Nh, old: Sec.Nas.Ctx, owed: List<&2, U32>, r: Result<&2, &2, B.Err, Sec.Nas.Unprotected>) -> N.GOut():
   match r:
     case Fail{e}:
-      Gmm.retired_opened(st, key, ue, Sec.Nas.unprotect(old, nas))
+      Gmm.retired_opened(key, ue, Sec.Nas.unprotect(old, nas))
     case Done{Sec.Unprotected{prot, plain, count, ctx}}:
       Gmm.rekey_mm(st, key, ue, ctx, nh, owed, Mm.Mm.read(plain))
 
@@ -886,9 +901,9 @@ def Gmm.protection(p: S.Phase) -> Sec.Nas.Protection:
 def Gmm.plain_again(+key: U32, +ue: S.Ue, p: S.Phase, protected: Bool) -> N.GOut():
   match protected:
     case True{}:
-      (S.Rephase{key, p}, [])
+      (S.Rephase{key, p, None{}}, [])
     case False{}:
-      (S.Rephase{key, p}, [Gmm.dl(key, ue, S.Ue.last_dl(ue))])
+      (S.Rephase{key, p, None{}}, [Gmm.dl(key, ue, S.Ue.last_dl(ue))])
 
 def Gmm.again_in(+key: U32, +ue: S.Ue, +p: S.Phase, c: Maybe<&2, Sec.Nas.Ctx>) -> N.GOut():
   match c:

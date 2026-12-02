@@ -305,7 +305,7 @@ def Gsm.then(r: Gsm.Item(), rest: Maybe<&2, Sec.Nas.Ctx> -> Gsm.Item()) -> Gsm.I
 # The context left, written to the UE's phase, or the UE released if it
 # has no room left (N.Out.spent).
 def Gsm.ctx_left(+key: U32, +ue: S.Ue, +x: Sec.Nas.Ctx, +room: Bool) -> N.GOut():
-  (S.Rephase{key, N.Out.left(S.Phase.with_ctx(S.Ue.phase(ue), x), room)}, N.Out.left_acts(key, ue, room))
+  (S.Rephase{key, N.Out.left(S.Phase.with_ctx(S.Ue.phase(ue), x), room), None{}}, N.Out.left_acts(key, ue, room))
 
 def Gsm.ctx_written(+key: U32, +ue: S.Ue, c: Maybe<&2, Sec.Nas.Ctx>) -> N.GOut():
   match c:
@@ -472,7 +472,7 @@ def Gsm.create(+st: S.State, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, +cfg: S.Cfg
   +seq = S.State.pfcp_seq(st)
   +request = Up.N4.establish(cfg, seid, ip, teid, seq)
   +s : S.Session = S.Session{S.SId{key, psi, ip, teid}, S.SVar{[], seq, S.Creating{S.Guard{0}, pti, Gsm.accept(cfg, psi, pti, ip, dns, v4v6), request}}}
-  N.Out.join((S.Both{S.Rephase{key, S.Phase.with_ctx(S.Ue.phase(ue), ctx)}, S.BumpSeq{1}}, [N.Pfcp{Some{key}, request}, N.TimerStart{Some{key}, seid, Up.N4.t1_ms()}]), Gsm.place(st, seid, s, U32.add(seq, 1)))
+  N.Out.join((S.Both{S.Rephase{key, S.Phase.with_ctx(S.Ue.phase(ue), ctx), None{}}, S.BumpSeq{1}}, [N.Pfcp{Some{key}, request}, N.TimerStart{Some{key}, seid, Up.N4.t1_ms()}]), Gsm.place(st, seid, s, U32.add(seq, 1)))
 
 def Gsm.checked(+st: S.State, key: U32, ue: S.Ue, ctx: Sec.Nas.Ctx, +cfg: S.Cfg, +psi: U32, +pti: U32, c: Check) -> N.GOut():
   match c:
@@ -677,7 +677,7 @@ def Gsm.held_psis(+key: U32, ss: Tb.Table(S.Session)) -> List<&2, U32>:
 # No session switched: Failure naming every session released, then the UE released.
 def Gsm.switch_failed(+key: U32, +ue: S.Ue, psis: List<&2, U32>) -> N.GOut():
   +cause = N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())
-  (S.Rephase{key, S.Releasing{S.Guard{0}}}, [N.SwitchFail{S.Ue.assoc(ue), S.Ue.stream(ue), Some{key}, N.Ngap.big(key), S.Ue.ran_id(ue), psis, cause}, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), cause}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Warn{}, "NGAP: Path Switch failed; UE released"}])
+  (S.Rephase{key, S.Releasing{S.Guard{0}}, None{}}, [N.SwitchFail{S.Ue.assoc(ue), S.Ue.stream(ue), Some{key}, N.Ngap.big(key), S.Ue.ran_id(ue), psis, cause}, N.Release{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), cause}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Warn{}, "NGAP: Path Switch failed; UE released"}])
 
 # The switch's guard fired before the UPF settled every session: the switch
 # is given up as if none were switched (TS 38.413 §8.4.4.3), the Failure
@@ -691,14 +691,14 @@ def Gsm.switch_end(+key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, +nh: S.Nh, +released:
     case (p <> more) Some{c}:
       +r = Gsm.releases(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), released, ctx)
       +room = N.Out.room(Gsm.Told.ctx(r))
-      (S.Rephase{key, N.Out.left(S.Registered{Gsm.Told.ctx(r), nh, None{}}, room)}, N.SwitchAck{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ue.caps(ue), nh, p <> more, released, S.Cfg.sst(c)} <> List.append(&2, N.Act, Gsm.Told.acts(r), N.TimerCancel{key} <> List.append(&2, N.Act, N.Out.left_acts(key, ue, room), [N.Note{F.Info{}, "NGAP: Path Switch done"}])))
+      (S.Rephase{key, N.Out.left(S.Registered{Gsm.Told.ctx(r), nh, None{}}, room), None{}}, N.SwitchAck{S.Ue.assoc(ue), S.Ue.stream(ue), key, S.Ue.ran_id(ue), N.Ue.caps(ue), nh, p <> more, released, S.Cfg.sst(c)} <> List.append(&2, N.Act, Gsm.Told.acts(r), N.TimerCancel{key} <> List.append(&2, N.Act, N.Out.left_acts(key, ue, room), [N.Note{F.Info{}, "NGAP: Path Switch done"}])))
     case _ _:
       Gsm.switch_failed(key, ue, List.append(&2, U32, released, switched))
 
 def Gsm.switch_next(+st: S.State, +key: U32, +ue: S.Ue, guard: S.Guard, ctx: Sec.Nas.Ctx, nh: S.Nh, released: List<&2, U32>, switched: List<&2, U32>, waits: Bool) -> N.GOut():
   match waits:
     case True{}:
-      (S.Rephase{key, S.Switching{guard, ctx, nh, released}}, [])
+      (S.Rephase{key, S.Switching{guard, ctx, nh, released}, None{}}, [])
     case False{}:
       Gsm.switch_end(key, ue, ctx, nh, released, switched, S.State.config(st))
 

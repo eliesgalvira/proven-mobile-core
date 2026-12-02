@@ -164,12 +164,12 @@ def Wr.ok(+m0: Maybe<&2, S.Ue>, m: Maybe<&2, S.Ue>, +msgs: List<&2, B.Bytes()>) 
     case Some{+u}:
       Bool.and(N.Fresh.okay(S.Ue.nas(m0), S.Ue.retired(m0), S.Phase.nas(S.Ue.phase(u)), S.Phase.retired(S.Ue.phase(u)), msgs), Wr.row(m0, u, msgs))
 
-def Wr.rephased(m: Maybe<&2, S.Ue>, p: S.Phase) -> Maybe<&2, S.Ue>:
+def Wr.rephased(m: Maybe<&2, S.Ue>, p: S.Phase, +sent: Maybe<&2, S.Sent>) -> Maybe<&2, S.Ue>:
   match m:
     case None{}:
       None{}
     case Some{u}:
-      Some{S.Ue.with_phase(u, p)}
+      Some{S.Ue.turned(u, p, sent)}
 
 def Wr.ok_intro(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>, +hf: {N.Fresh.okay(S.Ue.nas(m0), S.Ue.retired(m0), S.Phase.nas(S.Ue.phase(u)), S.Phase.retired(S.Ue.phase(u)), msgs) == True{} : Bool}, +hr: {Wr.row(m0, u, msgs) == True{} : Bool}) -> {Wr.ok(m0, Some{u}, msgs) == True{} : Bool}:
   P.Bool.and_intro(N.Fresh.okay(S.Ue.nas(m0), S.Ue.retired(m0), S.Phase.nas(S.Ue.phase(u)), S.Phase.retired(S.Ue.phase(u)), msgs), Wr.row(m0, u, msgs), hf, hr)
@@ -391,18 +391,23 @@ def Wr.plain_row(+u0: S.Ue, +u: S.Ue, +msgs: List<&2, B.Bytes()>, +es: {S.Ue.sup
 def Wr.put(+u0: S.Ue, +p0: S.Phase, +u: S.Ue, +p: S.Phase, +msgs: List<&2, B.Bytes()>, +e0: {S.Ue.phase(u0) == p0 : S.Phase}, +e: {S.Ue.phase(u) == p : S.Phase}, +es: {S.Ue.supi(u) == S.Ue.supi(u0) : Maybe<&2, B.Digits()>}, +h: {Wr.plain(p0, p) == True{} : Bool}) -> {Wr.row(Some{u0}, u, msgs) == True{} : Bool}:
   Wr.plain_row(u0, u, msgs, es, (%Equal.sym(S.Phase, S.Ue.phase(u0), p0, e0) : {Wr.plain(_, S.Ue.phase(u)) == True{} : Bool}; (%Equal.sym(S.Phase, S.Ue.phase(u), p, e) : {Wr.plain(p0, _) == True{} : Bool}; h)))
 
-def Wr.phase_of(+u: S.Ue, +p: S.Phase) -> {S.Ue.phase(S.Ue.with_phase(u, p)) == p : S.Phase}:
+def Wr.phase_of(+u: S.Ue, +p: S.Phase, +sent: Maybe<&2, S.Sent>) -> {S.Ue.phase(S.Ue.turned(u, p, sent)) == p : S.Phase}:
   match u:
     case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
       {==}
 
-def Wr.supi_of(+u: S.Ue, +p: S.Phase) -> {S.Ue.supi(S.Ue.with_phase(u, p)) == S.Ue.supi(u) : Maybe<&2, B.Digits()>}:
+def Wr.supi_of(+u: S.Ue, +p: S.Phase, +sent: Maybe<&2, S.Sent>) -> {S.Ue.supi(S.Ue.turned(u, p, sent)) == S.Ue.supi(u) : Maybe<&2, B.Digits()>}:
   match u:
-    case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
+    case S.Ue{a, r, s, sp, t, rg, k, q, d}:
+      {==}
+
+def Wr.dl_turned(+u: S.Ue, +p: S.Phase, +x: U32, +d: B.Bytes()) -> {S.Ue.last_dl(S.Ue.turned(u, p, Some{S.Sent{x, d}})) == d : B.Bytes()}:
+  match u:
+    case S.Ue{a, r, s, sp, t, rg, k, q, l}:
       {==}
 
 def Wr.still(+u0: S.Ue, +p0: S.Phase, +p: S.Phase, +msgs: List<&2, B.Bytes()>, +e0: {S.Ue.phase(u0) == p0 : S.Phase}, +h: {Wr.plain(p0, p) == True{} : Bool}) -> {Wr.row(Some{u0}, S.Ue.with_phase(u0, p), msgs) == True{} : Bool}:
-  Wr.put(u0, p0, S.Ue.with_phase(u0, p), p, msgs, e0, Wr.phase_of(u0, p), Wr.supi_of(u0, p), h)
+  Wr.put(u0, p0, S.Ue.with_phase(u0, p), p, msgs, e0, Wr.phase_of(u0, p, None{}), Wr.supi_of(u0, p, None{}), h)
 
 def Wr.supi_with(+u: S.Ue, +s: B.Digits(), +p: S.Phase, +d: B.Bytes()) -> {S.Ue.supi(S.Ue.with_dl(S.Ue.with_supi(u, s), p, d)) == Some{s} : Maybe<&2, B.Digits()>}:
   match u:
@@ -415,21 +420,6 @@ def Wr.supi_ics(+u: S.Ue, +p: S.Phase, +d: B.Bytes(), +r: B.Bytes(), +t: U32) ->
       {==}
 
 def Wr.supi_moved(+u: S.Ue, +a: U32, +r: B.Bytes(), +s: U32, +p: S.Phase) -> {S.Ue.supi(S.Ue.moved(u, a, r, s, p)) == S.Ue.supi(u) : Maybe<&2, B.Digits()>}:
-  match u:
-    case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
-      {==}
-
-def Wr.supi_dl(+u: S.Ue, +p: S.Phase, +d: B.Bytes()) -> {S.Ue.supi(S.Ue.with_dl(u, p, d)) == S.Ue.supi(u) : Maybe<&2, B.Digits()>}:
-  match u:
-    case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
-      {==}
-
-def Wr.supi_ngksi(+u: S.Ue, +x: U32) -> {S.Ue.supi(S.Ue.with_ngksi(u, x)) == S.Ue.supi(u) : Maybe<&2, B.Digits()>}:
-  match u:
-    case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
-      {==}
-
-def Wr.dl_of(+u: S.Ue, +p: S.Phase, +d: B.Bytes()) -> {S.Ue.last_dl(S.Ue.with_dl(u, p, d)) == d : B.Bytes()}:
   match u:
     case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
       {==}
@@ -541,7 +531,7 @@ def Wr.drained(+u0: S.Ue, +u: S.Ue, +p: S.Phase, +msgs: List<&2, B.Bytes()>, +ep
 
 # The UE released.
 def Wr.released(+u0: S.Ue, +msgs: List<&2, B.Bytes()>) -> {Wr.row(Some{u0}, S.Ue.with_phase(u0, S.Releasing{S.Guard{0}}), msgs) == True{} : Bool}:
-  Wr.gone(Some{u0}, S.Ue.with_phase(u0, S.Releasing{S.Guard{0}}), S.Releasing{S.Guard{0}}, msgs, Wr.phase_of(u0, S.Releasing{S.Guard{0}}), {==})
+  Wr.gone(Some{u0}, S.Ue.with_phase(u0, S.Releasing{S.Guard{0}}), S.Releasing{S.Guard{0}}, msgs, Wr.phase_of(u0, S.Releasing{S.Guard{0}}, None{}), {==})
 
 def Wr.ctx_left(+u0: S.Ue, +c: Sec.Nas.Ctx, +msgs: List<&2, B.Bytes()>, +h: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.ctx(S.Ue.phase(u0))) == True{} : Bool}, +room: Bool) -> {Wr.row(Some{u0}, S.Ue.with_phase(u0, N.Out.left(S.Phase.with_ctx(S.Ue.phase(u0), c), room)), msgs) == True{} : Bool}:
   match room:

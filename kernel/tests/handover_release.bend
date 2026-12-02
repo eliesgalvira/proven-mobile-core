@@ -81,7 +81,7 @@ def admit_phase(+psi: U32, p: S.Phase) -> S.Phase:
 def admit_ue(+psi: U32, m: Maybe<&2, S.Ue>, ues: Tb.Table(S.Ue)) -> Tb.Table(S.Ue):
   match m:
     case Some{u}:
-      S.Ues.rephase(1, admit_phase(psi, S.Ue.phase(u)), ues)
+      S.Ues.rephase(1, admit_phase(psi, S.Ue.phase(u)), None{}, ues)
     case None{}:
       ues
 
@@ -256,7 +256,7 @@ def unreadable(+msgs: List<&2, V.Vec>, +st1: S.State) -> IO(Unit):
 def at_count_in(+st: S.State, +dl: Sec.Nas.Count, m: Maybe<&2, S.Ue>) -> S.State:
   match m:
     case Some{S.Ue{a, r, sm, sp, tm, rg, n, S.Handover{Sec.Ctx{k, d, u}, nh, so, lg, ow}, ld}}:
-      S.Tx.apply(S.Rephase{1, S.Handover{Sec.Ctx{k, dl, u}, nh, so, lg, ow}}, st)
+      S.Tx.apply(S.Rephase{1, S.Handover{Sec.Ctx{k, dl, u}, nh, so, lg, ow}, None{}}, st)
     case _:
       st
 

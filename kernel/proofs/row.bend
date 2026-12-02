@@ -83,33 +83,33 @@ def Ro.sift(+s: S.Sieve, +k: U32, ues: Tb.Table(S.Ue), +eu: {S.Ues.unique(ues) =
       Ro.sift_if(s, k, k0, u0, more, P.Bool.and_true_l(S.Ues.clear(k0, u0, more), S.Ues.unique(more), eu), U32.is_eq(k0, k), {==}, S.Sieve.keeps(s, k0, u0), Ro.sift(s, k, more, P.Bool.and_true_r(S.Ues.clear(k0, u0, more), S.Ues.unique(more), eu)))
 
 # The row under k after one under key is rephased in place.
-def Ro.re(m: Maybe<&2, S.Ue>, +p: S.Phase, +b: Bool) -> Maybe<&2, S.Ue>:
+def Ro.re(m: Maybe<&2, S.Ue>, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +b: Bool) -> Maybe<&2, S.Ue>:
   match m:
     case None{}:
       None{}
     case Some{+u}:
-      Some{S.Ue.rephase_if(u, p, b)}
+      Some{S.Ue.rephase_if(u, p, sent, b)}
 
-def Ro.rephase_row(+k: U32, +key: U32, +p: S.Phase, +k0: U32, +u0: S.Ue, +more: Tb.Table(S.Ue), +c: Bool, +ec: {U32.is_eq(k0, k) == c : Bool}, ih: {Tb.Table.get(S.Ue, k, S.Ues.rephase(key, p, more)) == Ro.re(Tb.Table.get(S.Ue, k, more), p, U32.is_eq(k, key)) : Maybe<&2, S.Ue>}) -> {Tb.Table.hit(S.Ue, S.Ue.rephase_if(u0, p, U32.is_eq(k0, key)), Tb.Table.get(S.Ue, k, S.Ues.rephase(key, p, more)), c) == Ro.re(Tb.Table.hit(S.Ue, u0, Tb.Table.get(S.Ue, k, more), c), p, U32.is_eq(k, key)) : Maybe<&2, S.Ue>}:
+def Ro.rephase_row(+k: U32, +key: U32, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +k0: U32, +u0: S.Ue, +more: Tb.Table(S.Ue), +c: Bool, +ec: {U32.is_eq(k0, k) == c : Bool}, ih: {Tb.Table.get(S.Ue, k, S.Ues.rephase(key, p, sent, more)) == Ro.re(Tb.Table.get(S.Ue, k, more), p, sent, U32.is_eq(k, key)) : Maybe<&2, S.Ue>}) -> {Tb.Table.hit(S.Ue, S.Ue.rephase_if(u0, p, sent, U32.is_eq(k0, key)), Tb.Table.get(S.Ue, k, S.Ues.rephase(key, p, sent, more)), c) == Ro.re(Tb.Table.hit(S.Ue, u0, Tb.Table.get(S.Ue, k, more), c), p, sent, U32.is_eq(k, key)) : Maybe<&2, S.Ue>}:
   match c:
     case True{}:
-      (%Equal.sym(U32, k0, k, P.U32.eq_of_is_eq(k0, k, ec)) : {Some{S.Ue.rephase_if(u0, p, U32.is_eq(_, key))} == Some{S.Ue.rephase_if(u0, p, U32.is_eq(k, key))} : Maybe<&2, S.Ue>}; {==})
+      (%Equal.sym(U32, k0, k, P.U32.eq_of_is_eq(k0, k, ec)) : {Some{S.Ue.rephase_if(u0, p, sent, U32.is_eq(_, key))} == Some{S.Ue.rephase_if(u0, p, sent, U32.is_eq(k, key))} : Maybe<&2, S.Ue>}; {==})
     case False{}:
       ih
 
-def Ro.rephase(+k: U32, +key: U32, +p: S.Phase, ues: Tb.Table(S.Ue)) -> {Tb.Table.get(S.Ue, k, S.Ues.rephase(key, p, ues)) == Ro.re(Tb.Table.get(S.Ue, k, ues), p, U32.is_eq(k, key)) : Maybe<&2, S.Ue>}:
+def Ro.rephase(+k: U32, +key: U32, +p: S.Phase, +sent: Maybe<&2, S.Sent>, ues: Tb.Table(S.Ue)) -> {Tb.Table.get(S.Ue, k, S.Ues.rephase(key, p, sent, ues)) == Ro.re(Tb.Table.get(S.Ue, k, ues), p, sent, U32.is_eq(k, key)) : Maybe<&2, S.Ue>}:
   match ues:
     case Nil{}:
       {==}
     case (+k0, +u0) <> +more:
-      Ro.rephase_row(k, key, p, k0, u0, more, U32.is_eq(k0, k), {==}, Ro.rephase(k, key, p, more))
+      Ro.rephase_row(k, key, p, sent, k0, u0, more, U32.is_eq(k0, k), {==}, Ro.rephase(k, key, p, sent, more))
 
 def Ro.unique(+tx: S.Tx, +ues: Tb.Table(S.Ue), +eu: {S.Ues.unique(ues) == True{} : Bool}) -> {S.Ues.unique(PT.Tk.ues(tx, ues)) == True{} : Bool}:
   match tx:
     case S.Put{+key, +ue}:
       P.Bool.and_intro(S.Ues.clear(key, ue, S.Ues.sift(S.Clear{key, ue}, ues)), S.Ues.unique(S.Ues.sift(S.Clear{key, ue}, ues)), PK.Clear.own(key, ue, ues), PK.Unique.sift(S.Clear{key, ue}, ues, eu))
-    case S.Rephase{+key, +p}:
-      Equal.trans(Bool, S.Ues.unique(S.Ues.rephase(key, p, ues)), S.Ues.unique(ues), True{}, PK.Unique.rephase(key, p, ues), eu)
+    case S.Rephase{+key, +p, +sent}:
+      Equal.trans(Bool, S.Ues.unique(S.Ues.rephase(key, p, sent, ues)), S.Ues.unique(ues), True{}, PK.Unique.rephase(key, p, sent, ues), eu)
     case S.Owe{+key, +psi}:
       Equal.trans(Bool, S.Ues.unique(S.Ues.owe(key, psi, ues)), S.Ues.unique(ues), True{}, PT.Owe.unique(key, psi, ues), eu)
     case S.Del{+key}:
@@ -283,7 +283,7 @@ def Ro.mode(+k: U32, tx: S.Tx, m: Ro.Mode) -> Ro.Mode:
   match tx:
     case S.Put{key, ue}:
       Ro.next(U32.is_eq(key, k), Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(ue))), m)
-    case S.Rephase{key, p}:
+    case S.Rephase{key, p, +sent}:
       Ro.next(U32.is_eq(key, k), Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)), m)
     case S.Del{key}:
       Ro.next(U32.is_eq(key, k), False{}, m)
@@ -308,8 +308,8 @@ def Ro.mute_renews(+tx: S.Tx, +h: {PF.Fs.tmute(tx) == True{} : Bool}) -> {PF.Fs.
   match tx:
     case S.Put{key, ue}:
       Empty.absurd({PF.Fs.renews(S.Put{key, ue}) == False{} : Bool}, P.Refute.bool(h))
-    case S.Rephase{key, p}:
-      Empty.absurd({PF.Fs.renews(S.Rephase{key, p}) == False{} : Bool}, P.Refute.bool(h))
+    case S.Rephase{key, p, +sent}:
+      Empty.absurd({PF.Fs.renews(S.Rephase{key, p, sent}) == False{} : Bool}, P.Refute.bool(h))
     case S.Both{+a, +c}:
       P.Bool.or_false(PF.Fs.renews(a), PF.Fs.renews(c), Ro.mute_renews(a, P.Bool.and_true_l(PF.Fs.tmute(a), PF.Fs.tmute(c), h)), Ro.mute_renews(c, P.Bool.and_true_r(PF.Fs.tmute(a), PF.Fs.tmute(c), h)))
     case S.Del{key}:
@@ -337,8 +337,8 @@ def Ro.mute_writes(+k: U32, +tx: S.Tx, +h: {PF.Fs.tmute(tx) == True{} : Bool}) -
   match tx:
     case S.Put{key, ue}:
       Empty.absurd({PF.Fs.writes(k, S.Put{key, ue}) == False{} : Bool}, P.Refute.bool(h))
-    case S.Rephase{key, p}:
-      Empty.absurd({PF.Fs.writes(k, S.Rephase{key, p}) == False{} : Bool}, P.Refute.bool(h))
+    case S.Rephase{key, p, +sent}:
+      Empty.absurd({PF.Fs.writes(k, S.Rephase{key, p, sent}) == False{} : Bool}, P.Refute.bool(h))
     case S.Del{key}:
       Empty.absurd({PF.Fs.writes(k, S.Del{key}) == False{} : Bool}, P.Refute.bool(h))
     case S.Both{+a, +c}:
@@ -366,8 +366,8 @@ def Ro.mute_mode(+k: U32, +tx: S.Tx, +m: Ro.Mode, +h: {PF.Fs.tmute(tx) == True{}
   match tx:
     case S.Put{key, ue}:
       Empty.absurd({Ro.mode(k, S.Put{key, ue}, m) == m : Ro.Mode}, P.Refute.bool(h))
-    case S.Rephase{key, p}:
-      Empty.absurd({Ro.mode(k, S.Rephase{key, p}, m) == m : Ro.Mode}, P.Refute.bool(h))
+    case S.Rephase{key, p, +sent}:
+      Empty.absurd({Ro.mode(k, S.Rephase{key, p, sent}, m) == m : Ro.Mode}, P.Refute.bool(h))
     case S.Del{key}:
       Empty.absurd({Ro.mode(k, S.Del{key}, m) == m : Ro.Mode}, P.Refute.bool(h))
     case S.Both{+a, +c}:
@@ -499,7 +499,7 @@ def Ro.done_tx(+k: U32, +tx: S.Tx, +m: Ro.Mode, +h: {Ro.done(Ro.mode(k, tx, m)) 
   match tx:
     case S.Put{+key, +ue}:
       Ro.done_next(m, U32.is_eq(key, k), Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(ue))), h)
-    case S.Rephase{+key, +p}:
+    case S.Rephase{+key, +p, +sent}:
       Ro.done_next(m, U32.is_eq(key, k), Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)), h)
     case S.Del{+key}:
       Ro.done_next(m, U32.is_eq(key, k), False{}, h)
@@ -531,7 +531,7 @@ def Ro.last_tx(+k: U32, +tx: S.Tx, +m: Ro.Mode, +hr: {PF.Fs.renews(tx) == False{
   match tx:
     case S.Put{+key, +ue}:
       Ro.last_next(m, U32.is_eq(key, k), Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(ue))), hr, h)
-    case S.Rephase{+key, +p}:
+    case S.Rephase{+key, +p, +sent}:
       Ro.last_next(m, U32.is_eq(key, k), Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)), hr, h)
     case S.Del{+key}:
       Ro.last_next(m, U32.is_eq(key, k), False{}, {==}, h)
@@ -568,7 +568,7 @@ def Ro.off_at(+k: U32, +a: S.Tx, +b: S.Tx, +ho: {PF.Fs.off(a, b) == True{} : Boo
   match a:
     case S.Put{+key, ue}:
       (%P.U32.eq_of_is_eq(key, k, hw) : {PF.Fs.writes(_, b) == False{} : Bool}; P.Bool.not_true(PF.Fs.writes(key, b), ho))
-    case S.Rephase{+key, p}:
+    case S.Rephase{+key, p, +sent}:
       (%P.U32.eq_of_is_eq(key, k, hw) : {PF.Fs.writes(_, b) == False{} : Bool}; P.Bool.not_true(PF.Fs.writes(key, b), ho))
     case S.Del{+key}:
       (%P.U32.eq_of_is_eq(key, k, hw) : {PF.Fs.writes(_, b) == False{} : Bool}; P.Bool.not_true(PF.Fs.writes(key, b), ho))
@@ -640,18 +640,18 @@ def Ro.may_if(+k: U32, +a: S.Tx, +c: S.Tx, +m: Ro.Mode, +hm: {Ro.may(m, k, S.Bot
       Ro.may_plain(k, a, c, m, hm, P.Bool.and_true_l(n, PF.Fs.off(a, c), ha), P.Bool.and_true_r(n, PF.Fs.off(a, c), ha), Ro.mode(k, a, m), {==})
 
 # A release owed keeps every other field of a row and adds to what it owes.
-def Ro.turn_turn(+u: S.Ue, +p: S.Phase, +q: S.Phase) -> {S.Ue.with_phase(S.Ue.with_phase(u, p), q) == S.Ue.with_phase(u, q) : S.Ue}:
+def Ro.turn_turn(+u: S.Ue, +p: S.Phase, +q: S.Phase, +sent: Maybe<&2, S.Sent>) -> {S.Ue.turned(S.Ue.with_phase(u, p), q, sent) == S.Ue.turned(u, q, sent) : S.Ue}:
   match u:
     case S.Ue{assoc, ran_id, stream, supi, tmsi, reg, ngksi, phase, last_dl}:
       {==}
 
-def Ro.grow_turn(+u0: S.Ue, xs: List<&2, U32>, +p: S.Phase) -> {S.Ue.with_phase(Ro.grow(u0, xs), p) == S.Ue.with_phase(u0, p) : S.Ue}:
+def Ro.grow_turn(+u0: S.Ue, xs: List<&2, U32>, +p: S.Phase, +sent: Maybe<&2, S.Sent>) -> {S.Ue.turned(Ro.grow(u0, xs), p, sent) == S.Ue.turned(u0, p, sent) : S.Ue}:
   match xs:
     case Nil{}:
       {==}
     case +x <> +more:
       +u = Ro.grow(u0, more)
-      Equal.trans(S.Ue, S.Ue.with_phase(S.Ue.with_phase(u, S.Phase.owe(S.Ue.phase(u), x)), p), S.Ue.with_phase(u, p), S.Ue.with_phase(u0, p), Ro.turn_turn(u, S.Phase.owe(S.Ue.phase(u), x), p), Ro.grow_turn(u0, more, p))
+      Equal.trans(S.Ue, S.Ue.turned(S.Ue.with_phase(u, S.Phase.owe(S.Ue.phase(u), x)), p, sent), S.Ue.turned(u, p, sent), S.Ue.turned(u0, p, sent), Ro.turn_turn(u, S.Phase.owe(S.Ue.phase(u), x), p, sent), Ro.grow_turn(u0, more, p, sent))
 
 def Ro.grow_ok(+u0: S.Ue, xs: List<&2, U32>) -> {PWr.Wr.ok(Some{u0}, Some{Ro.grow(u0, xs)}, []) == True{} : Bool}:
   match xs:
@@ -775,35 +775,35 @@ def Ro.put_here(+m0: Maybe<&2, S.Ue>, +u: S.Ue, +msgs: List<&2, B.Bytes()>, +h: 
       (Ro.okay_left(S.Ue.nas(m0), S.Ue.retired(m0), S.Phase.nas(S.Ue.phase(u)), S.Phase.retired(S.Ue.phase(u)), msgs, er, PWr.Wr.ok_fresh(m0, u, msgs, h)), h)
 
 # The row under k rephased.
-def Ro.turn_left(m0: Maybe<&2, S.Ue>, +p: S.Phase, +msgs: List<&2, B.Bytes()>, +h: {PWr.Wr.ok(m0, PWr.Wr.rephased(m0, p), msgs) == True{} : Bool}, +er: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)) == False{} : Bool}) -> N.Fresh.Left(S.Ue.nas(m0), msgs):
+def Ro.turn_left(m0: Maybe<&2, S.Ue>, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +msgs: List<&2, B.Bytes()>, +h: {PWr.Wr.ok(m0, PWr.Wr.rephased(m0, p, sent), msgs) == True{} : Bool}, +er: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)) == False{} : Bool}) -> N.Fresh.Left(S.Ue.nas(m0), msgs):
   match m0:
     case None{}:
       Ro.gone_wit(None{}, msgs, h)
     case Some{+u0}:
-      +v = S.Ue.with_phase(u0, p)
+      +v = S.Ue.turned(u0, p, sent)
       +b = S.Phase.nas(S.Ue.phase(u0))
-      Ro.okay_left(b, S.Phase.retired(S.Ue.phase(u0)), S.Phase.nas(S.Ue.phase(v)), S.Phase.retired(S.Ue.phase(v)), msgs, (%Equal.sym(S.Phase, S.Ue.phase(v), p, PWr.Wr.phase_of(u0, p)) : {Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(_)) == False{} : Bool}; er), PWr.Wr.ok_fresh(Some{u0}, v, msgs, h))
+      Ro.okay_left(b, S.Phase.retired(S.Ue.phase(u0)), S.Phase.nas(S.Ue.phase(v)), S.Phase.retired(S.Ue.phase(v)), msgs, (%Equal.sym(S.Phase, S.Ue.phase(v), p, PWr.Wr.phase_of(u0, p, sent)) : {Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(_)) == False{} : Bool}; er), PWr.Wr.ok_fresh(Some{u0}, v, msgs, h))
 
-def Ro.turn_grown(+m0: Maybe<&2, S.Ue>, +mk: Maybe<&2, S.Ue>, +p: S.Phase, +msgs: List<&2, B.Bytes()>, +h: {PWr.Wr.ok(m0, PWr.Wr.rephased(m0, p), msgs) == True{} : Bool}, +g: Ro.Grown(m0, mk)) -> Ro.Fin(m0, Ro.re(mk, p, True{}), msgs):
+def Ro.turn_grown(+m0: Maybe<&2, S.Ue>, +mk: Maybe<&2, S.Ue>, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +msgs: List<&2, B.Bytes()>, +h: {PWr.Wr.ok(m0, PWr.Wr.rephased(m0, p, sent), msgs) == True{} : Bool}, +g: Ro.Grown(m0, mk)) -> Ro.Fin(m0, Ro.re(mk, p, sent, True{}), msgs):
   match m0 mk:
     case None{} None{}:
       Ro.gone_wit(None{}, msgs, h)
     case None{} Some{u}:
-      Empty.absurd(Ro.Fin(None{}, Ro.re(Some{u}, p, True{}), msgs), g)
+      Empty.absurd(Ro.Fin(None{}, Ro.re(Some{u}, p, sent, True{}), msgs), g)
     case Some{u0} None{}:
       Empty.absurd(Ro.Fin(Some{u0}, None{}, msgs), g)
     case Some{+u0} Some{+u}:
       match g:
         case (+xs, +e):
-          +et = Equal.trans(S.Ue, S.Ue.with_phase(u, p), S.Ue.with_phase(Ro.grow(u0, xs), p), S.Ue.with_phase(u0, p), Equal.cong(S.Ue, S.Ue, z => S.Ue.with_phase(z, p), u, Ro.grow(u0, xs), e), Ro.grow_turn(u0, xs, p))
-          (%Equal.sym(S.Ue, S.Ue.with_phase(u, p), S.Ue.with_phase(u0, p), et) : {PWr.Wr.ok(Some{u0}, Some{_}, msgs) == True{} : Bool}; h)
+          +et = Equal.trans(S.Ue, S.Ue.turned(u, p, sent), S.Ue.turned(Ro.grow(u0, xs), p, sent), S.Ue.turned(u0, p, sent), Equal.cong(S.Ue, S.Ue, z => S.Ue.turned(z, p, sent), u, Ro.grow(u0, xs), e), Ro.grow_turn(u0, xs, p, sent))
+          (%Equal.sym(S.Ue, S.Ue.turned(u, p, sent), S.Ue.turned(u0, p, sent), et) : {PWr.Wr.ok(Some{u0}, Some{_}, msgs) == True{} : Bool}; h)
 
-def Ro.turn_as(+m0: Maybe<&2, S.Ue>, +mk: Maybe<&2, S.Ue>, +p: S.Phase, +msgs: List<&2, B.Bytes()>, +h: {PWr.Wr.ok(m0, PWr.Wr.rephased(m0, p), msgs) == True{} : Bool}, +r: Bool, +er: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)) == r : Bool}, +g: Ro.Grown(m0, mk)) -> Ro.Now(Ro.here(r), m0, Ro.re(mk, p, True{}), msgs):
+def Ro.turn_as(+m0: Maybe<&2, S.Ue>, +mk: Maybe<&2, S.Ue>, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +msgs: List<&2, B.Bytes()>, +h: {PWr.Wr.ok(m0, PWr.Wr.rephased(m0, p, sent), msgs) == True{} : Bool}, +r: Bool, +er: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)) == r : Bool}, +g: Ro.Grown(m0, mk)) -> Ro.Now(Ro.here(r), m0, Ro.re(mk, p, sent, True{}), msgs):
   match r:
     case True{}:
-      Ro.turn_grown(m0, mk, p, msgs, h, g)
+      Ro.turn_grown(m0, mk, p, sent, msgs, h, g)
     case False{}:
-      (Ro.turn_left(m0, p, msgs, h, er), Ro.turn_grown(m0, mk, p, msgs, h, g))
+      (Ro.turn_left(m0, p, sent, msgs, h, er), Ro.turn_grown(m0, mk, p, sent, msgs, h, g))
 
 # A row may be written under k: none was, and by a renewal only if no row was.
 def Ro.free(m: Ro.Mode, +r: Bool) -> Bool:
@@ -815,28 +815,28 @@ def Ro.free(m: Ro.Mode, +r: Bool) -> Bool:
     case _:
       False{}
 
-def Ro.turn_none(+m0: Maybe<&2, S.Ue>, +mk: Maybe<&2, S.Ue>, +p: S.Phase, +msgs: List<&2, B.Bytes()>, +h: {PWr.Wr.ok(m0, PWr.Wr.rephased(m0, p), msgs) == True{} : Bool}, +r: Bool, +er: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)) == r : Bool}, +hm: {Bool.not(r) == True{} : Bool}, +e: {mk == None{} : Maybe<&2, S.Ue>}) -> Ro.Now(Ro.here(r), m0, Ro.re(mk, p, True{}), msgs):
+def Ro.turn_none(+m0: Maybe<&2, S.Ue>, +mk: Maybe<&2, S.Ue>, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +msgs: List<&2, B.Bytes()>, +h: {PWr.Wr.ok(m0, PWr.Wr.rephased(m0, p, sent), msgs) == True{} : Bool}, +r: Bool, +er: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)) == r : Bool}, +hm: {Bool.not(r) == True{} : Bool}, +e: {mk == None{} : Maybe<&2, S.Ue>}) -> Ro.Now(Ro.here(r), m0, Ro.re(mk, p, sent, True{}), msgs):
   match r:
     case True{}:
-      Empty.absurd(Ro.Fin(m0, Ro.re(mk, p, True{}), msgs), P.Refute.bool(hm))
+      Empty.absurd(Ro.Fin(m0, Ro.re(mk, p, sent, True{}), msgs), P.Refute.bool(hm))
     case False{}:
-      +l = Ro.turn_left(m0, p, msgs, h, er)
-      (%Equal.sym(Maybe<&2, S.Ue>, mk, None{}, e) : Ro.Loose(m0, Ro.re(_, p, True{}), msgs); (l, l))
+      +l = Ro.turn_left(m0, p, sent, msgs, h, er)
+      (%Equal.sym(Maybe<&2, S.Ue>, mk, None{}, e) : Ro.Loose(m0, Ro.re(_, p, sent, True{}), msgs); (l, l))
 
-def Ro.turn_here(m: Ro.Mode, +m0: Maybe<&2, S.Ue>, +mk: Maybe<&2, S.Ue>, +p: S.Phase, +msgs: List<&2, B.Bytes()>, +h: {PWr.Wr.ok(m0, PWr.Wr.rephased(m0, p), msgs) == True{} : Bool}, +r: Bool, +er: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)) == r : Bool}, +hm: {Ro.free(m, r) == True{} : Bool}, +n: Ro.Now(m, m0, mk, msgs)) -> Ro.Now(Ro.here(r), m0, Ro.re(mk, p, True{}), msgs):
+def Ro.turn_here(m: Ro.Mode, +m0: Maybe<&2, S.Ue>, +mk: Maybe<&2, S.Ue>, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +msgs: List<&2, B.Bytes()>, +h: {PWr.Wr.ok(m0, PWr.Wr.rephased(m0, p, sent), msgs) == True{} : Bool}, +r: Bool, +er: {Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)) == r : Bool}, +hm: {Ro.free(m, r) == True{} : Bool}, +n: Ro.Now(m, m0, mk, msgs)) -> Ro.Now(Ro.here(r), m0, Ro.re(mk, p, sent, True{}), msgs):
   match m:
     case Unwritten{}:
-      Ro.turn_as(m0, mk, p, msgs, h, r, er, n)
+      Ro.turn_as(m0, mk, p, sent, msgs, h, r, er, n)
     case Elsewhere{}:
       match n:
         case Inl{+e}:
-          Ro.turn_none(m0, mk, p, msgs, h, r, er, hm, e)
+          Ro.turn_none(m0, mk, p, sent, msgs, h, r, er, hm, e)
         case Inr{+g}:
-          Ro.turn_as(m0, mk, p, msgs, h, r, er, g)
+          Ro.turn_as(m0, mk, p, sent, msgs, h, r, er, g)
     case Written{}:
-      Empty.absurd(Ro.Now(Ro.here(r), m0, Ro.re(mk, p, True{}), msgs), P.Refute.bool(hm))
+      Empty.absurd(Ro.Now(Ro.here(r), m0, Ro.re(mk, p, sent, True{}), msgs), P.Refute.bool(hm))
     case Renewed{}:
-      Empty.absurd(Ro.Now(Ro.here(r), m0, Ro.re(mk, p, True{}), msgs), P.Refute.bool(hm))
+      Empty.absurd(Ro.Now(Ro.here(r), m0, Ro.re(mk, p, sent, True{}), msgs), P.Refute.bool(hm))
 
 # The transaction, in order
 # -------------------------
@@ -871,19 +871,19 @@ def Ro.put(+m: Ro.Mode, +m0: Maybe<&2, S.Ue>, +k: U32, +key: U32, +u: S.Ue, +ues
     case False{}:
       Ro.elsewhere(m, m0, Tb.Table.get(S.Ue, k, ues), Tb.Table.get(S.Ue, k, S.Ues.sift(S.Clear{key, u}, ues)), msgs, hl, Ro.sift(S.Clear{key, u}, k, ues, eu), n)
 
-def Ro.re_off(m: Maybe<&2, S.Ue>, +p: S.Phase) -> {Ro.re(m, p, False{}) == m : Maybe<&2, S.Ue>}:
+def Ro.re_off(m: Maybe<&2, S.Ue>, +p: S.Phase, +sent: Maybe<&2, S.Sent>) -> {Ro.re(m, p, sent, False{}) == m : Maybe<&2, S.Ue>}:
   match m:
     case None{}:
       {==}
     case Some{u}:
       {==}
 
-def Ro.turned(+m: Ro.Mode, +m0: Maybe<&2, S.Ue>, +mk: Maybe<&2, S.Ue>, +p: S.Phase, +msgs: List<&2, B.Bytes()>, +y: Bool, hs: {y == True{} : Bool} -> {PWr.Wr.ok(m0, PWr.Wr.rephased(m0, p), msgs) == True{} : Bool}, hf: {y == True{} : Bool} -> {Ro.free(m, Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p))) == True{} : Bool}, +hl: {Ro.last(m) == False{} : Bool}, +n: Ro.Now(m, m0, mk, msgs)) -> Ro.Now(Ro.next(y, Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)), m), m0, Ro.re(mk, p, y), msgs):
+def Ro.turned(+m: Ro.Mode, +m0: Maybe<&2, S.Ue>, +mk: Maybe<&2, S.Ue>, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +msgs: List<&2, B.Bytes()>, +y: Bool, hs: {y == True{} : Bool} -> {PWr.Wr.ok(m0, PWr.Wr.rephased(m0, p, sent), msgs) == True{} : Bool}, hf: {y == True{} : Bool} -> {Ro.free(m, Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p))) == True{} : Bool}, +hl: {Ro.last(m) == False{} : Bool}, +n: Ro.Now(m, m0, mk, msgs)) -> Ro.Now(Ro.next(y, Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)), m), m0, Ro.re(mk, p, sent, y), msgs):
   match y:
     case True{}:
-      Ro.turn_here(m, m0, mk, p, msgs, hs({==}), Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)), {==}, hf({==}), n)
+      Ro.turn_here(m, m0, mk, p, sent, msgs, hs({==}), Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)), {==}, hf({==}), n)
     case False{}:
-      Ro.elsewhere(m, m0, mk, Ro.re(mk, p, False{}), msgs, hl, Inr{Ro.re_off(mk, p)}, n)
+      Ro.elsewhere(m, m0, mk, Ro.re(mk, p, sent, False{}), msgs, hl, Inr{Ro.re_off(mk, p, sent)}, n)
 
 def Ro.del(+m: Ro.Mode, +m0: Maybe<&2, S.Ue>, +k: U32, +key: U32, +ues: Tb.Table(S.Ue), +msgs: List<&2, B.Bytes()>, +eu: {S.Ues.unique(ues) == True{} : Bool}, +y: Bool, +ey: {U32.is_eq(key, k) == y : Bool}, hs: {y == True{} : Bool} -> {PWr.Wr.ok(m0, None{}, msgs) == True{} : Bool}, +hl: {Ro.last(m) == False{} : Bool}, +n: Ro.Now(m, m0, Tb.Table.get(S.Ue, k, ues), msgs)) -> Ro.Now(Ro.next(y, False{}, m), m0, Tb.Table.get(S.Ue, k, S.Ues.del(key, ues)), msgs):
   match y:
@@ -898,17 +898,17 @@ def Ro.del(+m: Ro.Mode, +m0: Maybe<&2, S.Ue>, +k: U32, +key: U32, +ues: Tb.Table
 def Ro.judged(+st: S.State, +k: U32, +key: U32, +acts: List<&2, N.Act>, +m: Maybe<&2, S.Ue>, +ek: {U32.is_eq(key, k) == True{} : Bool}, +h: {PF.Fs.leaves(st, key, m, acts) == True{} : Bool}) -> {PF.Fs.leaves(st, k, m, acts) == True{} : Bool}:
   (%P.U32.eq_of_is_eq(key, k, ek) : {PF.Fs.leaves(st, _, m, acts) == True{} : Bool}; h)
 
-def Ro.judged_turn(+st: S.State, +k: U32, +key: U32, +acts: List<&2, N.Act>, +p: S.Phase, +ek: {U32.is_eq(key, k) == True{} : Bool}, +h: {PF.Fs.leaves(st, key, PWr.Wr.rephased(PF.Fs.at(st, key), p), acts) == True{} : Bool}) -> {PF.Fs.leaves(st, k, PWr.Wr.rephased(PF.Fs.at(st, k), p), acts) == True{} : Bool}:
-  (%P.U32.eq_of_is_eq(key, k, ek) : {PF.Fs.leaves(st, _, PWr.Wr.rephased(PF.Fs.at(st, _), p), acts) == True{} : Bool}; h)
+def Ro.judged_turn(+st: S.State, +k: U32, +key: U32, +acts: List<&2, N.Act>, +p: S.Phase, +sent: Maybe<&2, S.Sent>, +ek: {U32.is_eq(key, k) == True{} : Bool}, +h: {PF.Fs.leaves(st, key, PWr.Wr.rephased(PF.Fs.at(st, key), p, sent), acts) == True{} : Bool}) -> {PF.Fs.leaves(st, k, PWr.Wr.rephased(PF.Fs.at(st, k), p, sent), acts) == True{} : Bool}:
+  (%P.U32.eq_of_is_eq(key, k, ek) : {PF.Fs.leaves(st, _, PWr.Wr.rephased(PF.Fs.at(st, _), p, sent), acts) == True{} : Bool}; h)
 
 def Ro.tx(+st: S.State, +k: U32, +acts: List<&2, N.Act>, +tx: S.Tx, +ues: Tb.Table(S.Ue), +m: Ro.Mode, +hs: {PF.Fs.sealed(st, tx, acts) == True{} : Bool}, +hm: {Ro.may(m, k, tx) == True{} : Bool}, +eu: {S.Ues.unique(ues) == True{} : Bool}, +n: Ro.Now(m, PF.Fs.at(st, k), Tb.Table.get(S.Ue, k, ues), N.Acts.nas(k, acts))) -> Ro.Now(Ro.mode(k, tx, m), PF.Fs.at(st, k), Tb.Table.get(S.Ue, k, PT.Tk.ues(tx, ues)), N.Acts.nas(k, acts)):
   match tx:
     case S.Put{+key, +u}:
       Ro.put(m, PF.Fs.at(st, k), k, key, u, ues, N.Acts.nas(k, acts), eu, U32.is_eq(key, k), {==}, e => Ro.judged(st, k, key, acts, Some{u}, e, hs), Ro.not_last(m, k, S.Put{key, u}, {==}, hm), n)
-    case S.Rephase{+key, +p}:
+    case S.Rephase{+key, +p, +sent}:
       +mk = Tb.Table.get(S.Ue, k, ues)
-      +e2 = Equal.trans(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.Ues.rephase(key, p, ues)), Ro.re(mk, p, U32.is_eq(k, key)), Ro.re(mk, p, U32.is_eq(key, k)), Ro.rephase(k, key, p, ues), Equal.cong(Bool, Maybe<&2, S.Ue>, b => Ro.re(mk, p, b), U32.is_eq(k, key), U32.is_eq(key, k), P.U32.sym(k, key)))
-      (%Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.Ues.rephase(key, p, ues)), Ro.re(mk, p, U32.is_eq(key, k)), e2) : Ro.Now(Ro.mode(k, S.Rephase{key, p}, m), PF.Fs.at(st, k), _, N.Acts.nas(k, acts)); Ro.turned(m, PF.Fs.at(st, k), mk, p, N.Acts.nas(k, acts), U32.is_eq(key, k), e => Ro.judged_turn(st, k, key, acts, p, e, hs), +e => Ro.not_free(m, k, S.Rephase{key, p}, Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)), {==}, e, {==}, hm), Ro.not_last(m, k, S.Rephase{key, p}, {==}, hm), n))
+      +e2 = Equal.trans(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.Ues.rephase(key, p, sent, ues)), Ro.re(mk, p, sent, U32.is_eq(k, key)), Ro.re(mk, p, sent, U32.is_eq(key, k)), Ro.rephase(k, key, p, sent, ues), Equal.cong(Bool, Maybe<&2, S.Ue>, b => Ro.re(mk, p, sent, b), U32.is_eq(k, key), U32.is_eq(key, k), P.U32.sym(k, key)))
+      (%Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.Ues.rephase(key, p, sent, ues)), Ro.re(mk, p, sent, U32.is_eq(key, k)), e2) : Ro.Now(Ro.mode(k, S.Rephase{key, p, sent}, m), PF.Fs.at(st, k), _, N.Acts.nas(k, acts)); Ro.turned(m, PF.Fs.at(st, k), mk, p, sent, N.Acts.nas(k, acts), U32.is_eq(key, k), e => Ro.judged_turn(st, k, key, acts, p, sent, e, hs), +e => Ro.not_free(m, k, S.Rephase{key, p, sent}, Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)), {==}, e, {==}, hm), Ro.not_last(m, k, S.Rephase{key, p, sent}, {==}, hm), n))
     case S.Del{+key}:
       Ro.del(m, PF.Fs.at(st, k), k, key, ues, N.Acts.nas(k, acts), eu, U32.is_eq(key, k), {==}, e => Ro.judged(st, k, key, acts, None{}, e, hs), Ro.not_last(m, k, S.Del{key}, {==}, hm), n)
     case S.Owe{+key, +q}:
@@ -963,7 +963,7 @@ def Ro.off_tx(+k: U32, +tx: S.Tx, +m: Ro.Mode, +h: {Ro.unwritten(Ro.mode(k, tx, 
   match tx:
     case S.Put{+key, +ue}:
       Ro.off_next(m, U32.is_eq(key, k), Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(ue))), h)
-    case S.Rephase{+key, +p}:
+    case S.Rephase{+key, +p, +sent}:
       Ro.off_next(m, U32.is_eq(key, k), Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p)), h)
     case S.Del{+key}:
       Ro.off_next(m, U32.is_eq(key, k), False{}, h)

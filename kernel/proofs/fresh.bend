@@ -49,7 +49,7 @@ def Fs.tmute(tx: S.Tx) -> Bool:
   match tx:
     case S.Put{key, ue}:
       False{}
-    case S.Rephase{key, p}:
+    case S.Rephase{key, p, +sent}:
       False{}
     case S.Del{key}:
       False{}
@@ -64,7 +64,7 @@ def Fs.renews(tx: S.Tx) -> Bool:
   match tx:
     case S.Put{key, ue}:
       Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(S.Ue.phase(ue)))
-    case S.Rephase{key, p}:
+    case S.Rephase{key, p, +sent}:
       Tb.Table.present(Sec.Nas.Ctx, S.Phase.retired(p))
     case S.Both{a, b}:
       Bool.or(Fs.renews(a), Fs.renews(b))
@@ -76,7 +76,7 @@ def Fs.writes(+k: U32, tx: S.Tx) -> Bool:
   match tx:
     case S.Put{key, ue}:
       U32.is_eq(key, k)
-    case S.Rephase{key, p}:
+    case S.Rephase{key, p, +sent}:
       U32.is_eq(key, k)
     case S.Del{key}:
       U32.is_eq(key, k)
@@ -90,7 +90,7 @@ def Fs.off(a: S.Tx, +b: S.Tx) -> Bool:
   match a:
     case S.Put{+key, ue}:
       Bool.not(Fs.writes(key, b))
-    case S.Rephase{+key, p}:
+    case S.Rephase{+key, p, +sent}:
       Bool.not(Fs.writes(key, b))
     case S.Del{+key}:
       Bool.not(Fs.writes(key, b))
@@ -111,8 +111,8 @@ def Fs.sealed(+st: S.State, tx: S.Tx, +acts: List<&2, N.Act>) -> Bool:
   match tx:
     case S.Put{+key, +ue}:
       Fs.leaves(st, key, Some{ue}, acts)
-    case S.Rephase{+key, +p}:
-      Fs.leaves(st, key, PWr.Wr.rephased(Fs.at(st, key), p), acts)
+    case S.Rephase{+key, +p, +sent}:
+      Fs.leaves(st, key, PWr.Wr.rephased(Fs.at(st, key), p, sent), acts)
     case S.Del{+key}:
       Fs.leaves(st, key, None{}, acts)
     case S.Both{+a, +b}:
@@ -308,8 +308,8 @@ def Fs.sealed_to(+st: S.State, +tx: S.Tx, +acts: List<&2, N.Act>, +x: Fs.Ext, +o
   match tx:
     case S.Put{+key, +ue}:
       (%Fs.ext_nas(key, x, acts, ok) : {PWr.Wr.ok(Fs.at(st, key), Some{ue}, _) == True{} : Bool}; e)
-    case S.Rephase{+key, +p}:
-      (%Fs.ext_nas(key, x, acts, ok) : {PWr.Wr.ok(Fs.at(st, key), PWr.Wr.rephased(Fs.at(st, key), p), _) == True{} : Bool}; e)
+    case S.Rephase{+key, +p, +sent}:
+      (%Fs.ext_nas(key, x, acts, ok) : {PWr.Wr.ok(Fs.at(st, key), PWr.Wr.rephased(Fs.at(st, key), p, sent), _) == True{} : Bool}; e)
     case S.Del{+key}:
       (%Fs.ext_nas(key, x, acts, ok) : {PWr.Wr.ok(Fs.at(st, key), None{}, _) == True{} : Bool}; e)
     case S.Both{+a, +b}:
@@ -337,8 +337,8 @@ def Fs.tmute_sealed(+st: S.State, +tx: S.Tx, +acts: List<&2, N.Act>, +h: {Fs.tmu
   match tx:
     case S.Put{key, ue}:
       Empty.absurd({Fs.sealed(st, S.Put{key, ue}, acts) == True{} : Bool}, P.Refute.bool(h))
-    case S.Rephase{key, p}:
-      Empty.absurd({Fs.sealed(st, S.Rephase{key, p}, acts) == True{} : Bool}, P.Refute.bool(h))
+    case S.Rephase{key, p, +sent}:
+      Empty.absurd({Fs.sealed(st, S.Rephase{key, p, sent}, acts) == True{} : Bool}, P.Refute.bool(h))
     case S.Del{key}:
       Empty.absurd({Fs.sealed(st, S.Del{key}, acts) == True{} : Bool}, P.Refute.bool(h))
     case S.Both{+a, +b}:
@@ -585,13 +585,16 @@ def Fs.evict_mute(+vs: Tb.Table(S.Ue)) -> {Fs.amute(Gmm.Gmm.evict(vs)) == True{}
 def Fs.put_row(+st: S.State, +key: U32, +v: S.Ue, +acts: List<&2, N.Act>, +hf: {N.Fresh.holds(Fs.ctx(st, key), S.Phase.nas(S.Ue.phase(v)), N.Acts.nas(key, acts)) == True{} : Bool}, +hr: {PWr.Wr.row(Fs.at(st, key), v, N.Acts.nas(key, acts)) == True{} : Bool}) -> {Fs.sealed(st, S.Put{key, v}, acts) == True{} : Bool}:
   PWr.Wr.ok_intro(Fs.at(st, key), v, N.Acts.nas(key, acts), Fs.okay_of(Fs.ctx(st, key), Fs.old(st, key), S.Phase.nas(S.Ue.phase(v)), S.Phase.retired(S.Ue.phase(v)), N.Acts.nas(key, acts), hf), hr)
 
-def Fs.turn_row(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +acts: List<&2, N.Act>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hf: {N.Fresh.holds(Fs.ctx(st, key), S.Phase.nas(q), N.Acts.nas(key, acts)) == True{} : Bool}, +hr: {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), N.Acts.nas(key, acts)) == True{} : Bool}) -> {Fs.sealed(st, S.Rephase{key, q}, acts) == True{} : Bool}:
+def Fs.turned_row(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +sent: Maybe<&2, S.Sent>, +acts: List<&2, N.Act>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hf: {N.Fresh.okay(Fs.ctx(st, key), Fs.old(st, key), S.Phase.nas(q), S.Phase.retired(q), N.Acts.nas(key, acts)) == True{} : Bool}, +hr: {PWr.Wr.row(Some{ue}, S.Ue.turned(ue, q, sent), N.Acts.nas(key, acts)) == True{} : Bool}) -> {Fs.sealed(st, S.Rephase{key, q, sent}, acts) == True{} : Bool}:
   +ms = N.Acts.nas(key, acts)
-  +v = S.Ue.with_phase(ue, q)
-  +h1 : {N.Fresh.holds(S.Phase.nas(S.Ue.phase(ue)), S.Phase.nas(q), ms) == True{} : Bool} = (%eg : {N.Fresh.holds(S.Ue.nas(_), S.Phase.nas(q), ms) == True{} : Bool}; hf)
-  +h2 : {N.Fresh.holds(S.Phase.nas(S.Ue.phase(ue)), S.Phase.nas(S.Ue.phase(v)), ms) == True{} : Bool} = (%Equal.sym(S.Phase, S.Ue.phase(v), q, PWr.Wr.phase_of(ue, q)) : {N.Fresh.holds(S.Phase.nas(S.Ue.phase(ue)), S.Phase.nas(_), ms) == True{} : Bool}; h1)
-  %Equal.sym(Maybe<&2, S.Ue>, Fs.at(st, key), Some{ue}, eg) : {PWr.Wr.ok(_, PWr.Wr.rephased(_, q), ms) == True{} : Bool}
-  PWr.Wr.ok_intro(Some{ue}, v, ms, Fs.okay_of(S.Phase.nas(S.Ue.phase(ue)), S.Phase.retired(S.Ue.phase(ue)), S.Phase.nas(S.Ue.phase(v)), S.Phase.retired(S.Ue.phase(v)), ms, h2), hr)
+  +v = S.Ue.turned(ue, q, sent)
+  +h1 : {N.Fresh.okay(S.Phase.nas(S.Ue.phase(ue)), S.Phase.retired(S.Ue.phase(ue)), S.Phase.nas(q), S.Phase.retired(q), ms) == True{} : Bool} = (%eg : {N.Fresh.okay(S.Ue.nas(_), S.Ue.retired(_), S.Phase.nas(q), S.Phase.retired(q), ms) == True{} : Bool}; hf)
+  +h2 : {N.Fresh.okay(S.Phase.nas(S.Ue.phase(ue)), S.Phase.retired(S.Ue.phase(ue)), S.Phase.nas(S.Ue.phase(v)), S.Phase.retired(S.Ue.phase(v)), ms) == True{} : Bool} = (%Equal.sym(S.Phase, S.Ue.phase(v), q, PWr.Wr.phase_of(ue, q, sent)) : {N.Fresh.okay(S.Phase.nas(S.Ue.phase(ue)), S.Phase.retired(S.Ue.phase(ue)), S.Phase.nas(_), S.Phase.retired(_), ms) == True{} : Bool}; h1)
+  %Equal.sym(Maybe<&2, S.Ue>, Fs.at(st, key), Some{ue}, eg) : {PWr.Wr.ok(_, PWr.Wr.rephased(_, q, sent), ms) == True{} : Bool}
+  PWr.Wr.ok_intro(Some{ue}, v, ms, h2, hr)
+
+def Fs.turn_row(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +acts: List<&2, N.Act>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hf: {N.Fresh.holds(Fs.ctx(st, key), S.Phase.nas(q), N.Acts.nas(key, acts)) == True{} : Bool}, +hr: {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), N.Acts.nas(key, acts)) == True{} : Bool}) -> {Fs.sealed(st, S.Rephase{key, q, None{}}, acts) == True{} : Bool}:
+  Fs.turned_row(st, key, ue, q, None{}, acts, eg, Fs.okay_of(Fs.ctx(st, key), Fs.old(st, key), S.Phase.nas(q), S.Phase.retired(q), N.Acts.nas(key, acts), hf), hr)
 
 # A context that holds none, its key told nothing.
 def Fs.none_holds(+b: Maybe<&2, Sec.Nas.Ctx>, +c: Maybe<&2, Sec.Nas.Ctx>, +ms: List<&2, B.Bytes()>, +ec: {c == None{} : Maybe<&2, Sec.Nas.Ctx>}, +em: {ms == [] : List<&2, B.Bytes()>}) -> {N.Fresh.holds(b, c, ms) == True{} : Bool}:
@@ -826,11 +829,14 @@ def Fs.one_to(+key: U32, +x: N.Act, +m: B.Bytes(), +ex: {N.Act.nas(x) == Some{(k
   (%Equal.sym(Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>, N.Act.nas(x), Some{(key, m)}, ex) : {Bool.and(Fs.to_key_m(key, _), True{}) == True{} : Bool}; P.Bool.and_intro(U32.is_eq(key, key), True{}, P.U32.is_eq_refl(key), {==}))
 
 # The row under key rephased beside actions whose messages all go to key.
-def Fs.turn(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +acts: List<&2, N.Act>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hf: {N.Fresh.holds(Fs.ctx(st, key), S.Phase.nas(q), N.Acts.nas(key, acts)) == True{} : Bool}, +hr: {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), N.Acts.nas(key, acts)) == True{} : Bool}, +ht: {Fs.to_key(key, acts) == True{} : Bool}) -> {Fs.nas(st, S.Rephase{key, q}, acts) == True{} : Bool}:
-  P.Bool.and_intro(Fs.sealed(st, S.Rephase{key, q}, acts), Fs.sends(S.Rephase{key, q}, acts), Fs.turn_row(st, key, ue, q, acts, eg, hf, hr), Fs.to_key_sends(key, S.Rephase{key, q}, acts, ht, P.U32.is_eq_refl(key)))
+def Fs.turned(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +sent: Maybe<&2, S.Sent>, +acts: List<&2, N.Act>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hf: {N.Fresh.okay(Fs.ctx(st, key), Fs.old(st, key), S.Phase.nas(q), S.Phase.retired(q), N.Acts.nas(key, acts)) == True{} : Bool}, +hr: {PWr.Wr.row(Some{ue}, S.Ue.turned(ue, q, sent), N.Acts.nas(key, acts)) == True{} : Bool}, +ht: {Fs.to_key(key, acts) == True{} : Bool}) -> {Fs.nas(st, S.Rephase{key, q, sent}, acts) == True{} : Bool}:
+  P.Bool.and_intro(Fs.sealed(st, S.Rephase{key, q, sent}, acts), Fs.sends(S.Rephase{key, q, sent}, acts), Fs.turned_row(st, key, ue, q, sent, acts, eg, hf, hr), Fs.to_key_sends(key, S.Rephase{key, q, sent}, acts, ht, P.U32.is_eq_refl(key)))
+
+def Fs.turn(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +acts: List<&2, N.Act>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hf: {N.Fresh.holds(Fs.ctx(st, key), S.Phase.nas(q), N.Acts.nas(key, acts)) == True{} : Bool}, +hr: {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), N.Acts.nas(key, acts)) == True{} : Bool}, +ht: {Fs.to_key(key, acts) == True{} : Bool}) -> {Fs.nas(st, S.Rephase{key, q, None{}}, acts) == True{} : Bool}:
+  Fs.turned(st, key, ue, q, None{}, acts, eg, Fs.okay_of(Fs.ctx(st, key), Fs.old(st, key), S.Phase.nas(q), S.Phase.retired(q), N.Acts.nas(key, acts), hf), hr, ht)
 
 # One protected message to key under the context the key held, the next written.
-def Fs.told_leaf(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +k: Sec.Nas.Keys, +d: Sec.Nas.Count, +ul: Maybe<&2, Sec.Nas.Count>, +prot: Sec.Nas.Protection, +plain: B.Bytes(), +x: N.Act, +ex: {N.Act.nas(x) == Some{(key, Sec.Nas.Protected.msg(Sec.Nas.protect(Sec.Ctx{k, d, ul}, prot, plain)))} : Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>}, +eq: {S.Phase.nas(q) == Some{Sec.Ctx{k, Sec.Nas.Count.next(d), ul}} : Maybe<&2, Sec.Nas.Ctx>}, +ev: {Fs.view(Fs.ctx(st, key)) == Some{(k, d)} : Maybe<&2, Fs.KD()>}, +hr: {Sec.Nas.Count.room(d) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hk: {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), [Sec.Nas.Protected.msg(Sec.Nas.protect(Sec.Ctx{k, d, ul}, prot, plain))]) == True{} : Bool}) -> {Fs.nas(st, S.Rephase{key, q}, [x]) == True{} : Bool}:
+def Fs.told_leaf(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +k: Sec.Nas.Keys, +d: Sec.Nas.Count, +ul: Maybe<&2, Sec.Nas.Count>, +prot: Sec.Nas.Protection, +plain: B.Bytes(), +x: N.Act, +ex: {N.Act.nas(x) == Some{(key, Sec.Nas.Protected.msg(Sec.Nas.protect(Sec.Ctx{k, d, ul}, prot, plain)))} : Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>}, +eq: {S.Phase.nas(q) == Some{Sec.Ctx{k, Sec.Nas.Count.next(d), ul}} : Maybe<&2, Sec.Nas.Ctx>}, +ev: {Fs.view(Fs.ctx(st, key)) == Some{(k, d)} : Maybe<&2, Fs.KD()>}, +hr: {Sec.Nas.Count.room(d) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hk: {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), [Sec.Nas.Protected.msg(Sec.Nas.protect(Sec.Ctx{k, d, ul}, prot, plain))]) == True{} : Bool}) -> {Fs.nas(st, S.Rephase{key, q, None{}}, [x]) == True{} : Bool}:
   +m = Sec.Nas.Protected.msg(Sec.Nas.protect(Sec.Ctx{k, d, ul}, prot, plain))
   +sn = Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, [x]), [m], Fs.one_nas(key, x, m, [], ex))
   +sq = Equal.sym(Maybe<&2, Sec.Nas.Ctx>, S.Phase.nas(q), Some{Sec.Ctx{k, Sec.Nas.Count.next(d), ul}}, eq)
@@ -1201,8 +1207,8 @@ def Fs.settled_c(+st: S.State, +key: U32, +ue: S.Ue, +k: Sec.Nas.Keys, +d: Sec.N
       +lm = Fs.left_mute(key, ue, room)
       +sn = Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, acts), ms, Fs.nas_mute_l(key, la, ab, lm))
       +hf : {N.Fresh.holds(Fs.ctx(st, key), S.Phase.nas(q2), N.Acts.nas(key, acts)) == True{} : Bool} = (%sn : {N.Fresh.holds(Fs.ctx(st, key), S.Phase.nas(q2), _) == True{} : Bool}; (%sb : {N.Fresh.holds(_, S.Phase.nas(q2), ms) == True{} : Bool}; Fs.left_write(Some{Sec.Ctx{k, d, u}}, k, d, d1, u1, ms, q1, room, {==}, er, eq)))
-      +tx : S.Tx = S.Both{S.Rephase{key, q2}, tb}
-      P.Bool.and_intro(Fs.sealed(st, tx, acts), Fs.sends(tx, acts), Fs.both_sealed(st, S.Rephase{key, q2}, tb, acts, Fs.turn_row(st, key, ue, q2, acts, eg, hf, PWr.Wr.ctx_left(ue, Sec.Ctx{k1, d1, u1}, N.Acts.nas(key, acts), hp, room)), Fs.tmute_sealed(st, tb, acts, tm), Fs.apart_r(S.Rephase{key, q2}, tb, tm)), Fs.to_key_sends(key, tx, acts, Fs.to_key_app(key, la, ab, Fs.amute_to_key(key, la, lm), tk), P.Bool.or_l(U32.is_eq(key, key), Fs.writes(key, tb), P.U32.is_eq_refl(key))))
+      +tx : S.Tx = S.Both{S.Rephase{key, q2, None{}}, tb}
+      P.Bool.and_intro(Fs.sealed(st, tx, acts), Fs.sends(tx, acts), Fs.both_sealed(st, S.Rephase{key, q2, None{}}, tb, acts, Fs.turn_row(st, key, ue, q2, acts, eg, hf, PWr.Wr.ctx_left(ue, Sec.Ctx{k1, d1, u1}, N.Acts.nas(key, acts), hp, room)), Fs.tmute_sealed(st, tb, acts, tm), Fs.apart_r(S.Rephase{key, q2, None{}}, tb, tm)), Fs.to_key_sends(key, tx, acts, Fs.to_key_app(key, la, ab, Fs.amute_to_key(key, la, lm), tk), P.Bool.or_l(U32.is_eq(key, key), Fs.writes(key, tb), P.U32.is_eq_refl(key))))
 
 def Fs.settled_nas(+st: S.State, +key: U32, +ue: S.Ue, +x: Sec.Nas.Ctx, +r: Gsm.Gsm.Item(), +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +ex: {S.Phase.ctx(S.Ue.phase(ue)) == Some{x} : Maybe<&2, Sec.Nas.Ctx>}, hr: Fs.Ii(key, Some{x}, r)) -> {Fs.nas(st, N.Out.tx(Gsm.Gsm.settled(key, ue, r)), N.Out.acts(Gsm.Gsm.settled(key, ue, r))) == True{} : Bool}:
   match x:
@@ -1456,11 +1462,11 @@ def Fs.expiry_mute(+key: U32, +ue: S.Ue, +leg: S.Leg) -> {Fs.amute(Ho.Ho.expiry(
 
 # A phase that keeps the context the key held, beside actions carrying no
 # protected NAS message.
-def Fs.kept_rephase(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +c: Sec.Nas.Ctx, +acts: List<&2, N.Act>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hk: {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), []) == True{} : Bool}, +eq: {S.Phase.nas(q) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}, +ev: {Fs.view(Fs.ctx(st, key)) == Fs.view(Some{c}) : Maybe<&2, Fs.KD()>}, +ha: {Fs.amute(acts) == True{} : Bool}) -> {Fs.nas(st, S.Rephase{key, q}, acts) == True{} : Bool}:
+def Fs.kept_rephase(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +c: Sec.Nas.Ctx, +acts: List<&2, N.Act>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hk: {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), []) == True{} : Bool}, +eq: {S.Phase.nas(q) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}, +ev: {Fs.view(Fs.ctx(st, key)) == Fs.view(Some{c}) : Maybe<&2, Fs.KD()>}, +ha: {Fs.amute(acts) == True{} : Bool}) -> {Fs.nas(st, S.Rephase{key, q, None{}}, acts) == True{} : Bool}:
   +sn = Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, acts), [], Fs.amute_nas(key, acts, ha))
   Fs.turn(st, key, ue, q, acts, eg, (%sn : {N.Fresh.holds(Fs.ctx(st, key), S.Phase.nas(q), _) == True{} : Bool}; Fs.kept_any(st, key, q, c, eq, ev)), (%sn : {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), _) == True{} : Bool}; hk), Fs.amute_to_key(key, acts, ha))
 
-def Fs.rephase_none(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +en: {S.Phase.nas(q) == None{} : Maybe<&2, Sec.Nas.Ctx>}, +hk: {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), []) == True{} : Bool}) -> {Fs.nas(st, S.Rephase{key, q}, []) == True{} : Bool}:
+def Fs.rephase_none(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +en: {S.Phase.nas(q) == None{} : Maybe<&2, Sec.Nas.Ctx>}, +hk: {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), []) == True{} : Bool}) -> {Fs.nas(st, S.Rephase{key, q, None{}}, []) == True{} : Bool}:
   Fs.turn(st, key, ue, q, [], eg, Fs.none_holds(Fs.ctx(st, key), S.Phase.nas(q), [], en, {==}), hk, {==})
 
 # A context c1 whose keys and COUNT are those messages leave, sealed in turn
@@ -1473,7 +1479,7 @@ def Fs.holds_after(+b: Maybe<&2, Sec.Nas.Ctx>, +k: Sec.Nas.Keys, +d: Sec.Nas.Cou
       (%Equal.sym(Sec.Nas.Keys, k1, k, ek) : {N.Fresh.holds(b, Some{Sec.Ctx{_, d1, u1}}, ms) == True{} : Bool}; Fs.holds_run(b, k, d, d1, u1, ms, eb, er))
 
 # A phase holding c, after messages that all go to key and leave c.
-def Fs.rephase_told(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +c: Sec.Nas.Ctx, +acts: List<&2, N.Act>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hk: {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), N.Acts.nas(key, acts)) == True{} : Bool}, +eq: {S.Phase.nas(q) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}, +hw: {N.Fresh.holds(Fs.ctx(st, key), Some{c}, N.Acts.nas(key, acts)) == True{} : Bool}, +ht: {Fs.to_key(key, acts) == True{} : Bool}) -> {Fs.nas(st, S.Rephase{key, q}, acts) == True{} : Bool}:
+def Fs.rephase_told(+st: S.State, +key: U32, +ue: S.Ue, +q: S.Phase, +c: Sec.Nas.Ctx, +acts: List<&2, N.Act>, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +hk: {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), N.Acts.nas(key, acts)) == True{} : Bool}, +eq: {S.Phase.nas(q) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}, +hw: {N.Fresh.holds(Fs.ctx(st, key), Some{c}, N.Acts.nas(key, acts)) == True{} : Bool}, +ht: {Fs.to_key(key, acts) == True{} : Bool}) -> {Fs.nas(st, S.Rephase{key, q, None{}}, acts) == True{} : Bool}:
   Fs.turn(st, key, ue, q, acts, eg, (%Equal.sym(Maybe<&2, Sec.Nas.Ctx>, S.Phase.nas(q), Some{c}, eq) : {N.Fresh.holds(Fs.ctx(st, key), _, N.Acts.nas(key, acts)) == True{} : Bool}; hw), hk, ht)
 
 # Gsm.releases_held: one PDU Session Release Command after another, each
@@ -1671,7 +1677,7 @@ def Fs.back_nas(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh
   +hw : {N.Fresh.holds(Fs.ctx(st, key), Some{Gsm.Gsm.Told.ctx(paid)}, N.Acts.nas(key, acts)) == True{} : Bool} = (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, acts), N.Acts.nas(key, ta), en) : {N.Fresh.holds(Fs.ctx(st, key), Some{Gsm.Gsm.Told.ctx(paid)}, _) == True{} : Bool}; h0)
   +ht = Fs.to_key_app(key, before, rest, Fs.amute_to_key(key, before, hb), Fs.to_key_app(key, ta, after, Fs.releases_to(key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), None{}, owed, ctx), Fs.amute_to_key(key, after, ha)))
   +q : S.Phase = S.Registered{Gsm.Gsm.Told.ctx(paid), nh, side}
-  +hk : {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), N.Acts.nas(key, ta)) == True{} : Bool} = PWr.Wr.drained(ue, S.Ue.with_phase(ue, q), q, N.Acts.nas(key, ta), PWr.Wr.phase_of(ue, q), PWr.Wr.supi_of(ue, q), {==}, hs, (%Equal.sym(List<&2, U32>, S.Phase.owed(S.Ue.phase(ue)), owed, eo) : {PWr.Wr.paid(_, q, S.Phase.nas(S.Ue.phase(ue)), N.Acts.nas(key, ta)) == True{} : Bool}; Fs.releases_paid(S.Phase.nas(S.Ue.phase(ue)), key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), None{}, owed, ctx, owed, q, PWr.Wr.within_self(owed), {==}, (%eg : {Fs.view(S.Ue.nas(_)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}; ev))))
+  +hk : {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), N.Acts.nas(key, ta)) == True{} : Bool} = PWr.Wr.drained(ue, S.Ue.with_phase(ue, q), q, N.Acts.nas(key, ta), PWr.Wr.phase_of(ue, q, None{}), PWr.Wr.supi_of(ue, q, None{}), {==}, hs, (%Equal.sym(List<&2, U32>, S.Phase.owed(S.Ue.phase(ue)), owed, eo) : {PWr.Wr.paid(_, q, S.Phase.nas(S.Ue.phase(ue)), N.Acts.nas(key, ta)) == True{} : Bool}; Fs.releases_paid(S.Phase.nas(S.Ue.phase(ue)), key, S.Ue.assoc(ue), S.Ue.stream(ue), S.Ue.ran_id(ue), None{}, owed, ctx, owed, q, PWr.Wr.within_self(owed), {==}, (%eg : {Fs.view(S.Ue.nas(_)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}; ev))))
   Fs.rephase_told(st, key, ue, q, Gsm.Gsm.Told.ctx(paid), acts, eg, (%Equal.sym(List<&2, B.Bytes()>, N.Acts.nas(key, acts), N.Acts.nas(key, ta), en) : {PWr.Wr.row(Some{ue}, S.Ue.with_phase(ue, q), _) == True{} : Bool}; hk), {==}, hw, ht)
 
 def Fs.back_ok(+st: S.State, +key: U32, +ue: S.Ue, +ctx: Sec.Nas.Ctx, +nh: S.Nh, +owed: List<&2, U32>, +side: Maybe<&2, S.Side>, +before: List<&2, N.Act>, +after: List<&2, N.Act>, +ev: {Fs.view(Fs.ctx(st, key)) == Fs.view(Some{ctx}) : Maybe<&2, Fs.KD()>}, +hb: {Fs.amute(before) == True{} : Bool}, +ha: {Fs.amute(after) == True{} : Bool}, +eg: {Tb.Table.get(S.Ue, key, S.State.ues(st)) == Some{ue} : Maybe<&2, S.Ue>}, +p0: S.Phase, +ep0: {S.Ue.phase(ue) == p0 : S.Phase}, +eo0: {S.Phase.owed(p0) == owed : List<&2, U32>}, +hs0: {S.Phase.secured(p0) == True{} : Bool}) -> {Fs.ok(st, N.Out.tx(Ho.Ho.back(key, ue, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(key, ue, ctx, nh, owed, side, before, after))) == True{} : Bool}:
@@ -1927,7 +1933,7 @@ def Fs.back_row(+st: S.State, +k: U32, +u: S.Ue, +more: Tb.Table(S.Ue), +ctx: Se
       P.Bool.or_r(Fs.nas(st, N.Out.tx(Ho.Ho.back(k, u, ctx, nh, owed, side, before, after)), N.Out.acts(Ho.Ho.back(k, u, ctx, nh, owed, side, before, after))), Bool.not(S.Ues.unique(S.State.ues(st))), (%sb : {Bool.not(_) == True{} : Bool}; {==}))
 
 # A row rewritten with the context it holds, its key sent nothing.
-def Fs.row_ok(+st: S.State, +k: U32, +u: S.Ue, +more: Tb.Table(S.Ue), +q: S.Phase, +c: Sec.Nas.Ctx, +acts: List<&2, N.Act>, +b: Bool, +eb: {S.Ues.unique(S.State.ues(st)) == b : Bool}, +w: Fs.GotIf(b, S.State.ues(st), (k, u) <> more), +ep: {S.Phase.nas(S.Ue.phase(u)) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}, +eq: {S.Phase.nas(q) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}, +ha: {Fs.amute(acts) == True{} : Bool}, +hk: {PWr.Wr.row(Some{u}, S.Ue.with_phase(u, q), []) == True{} : Bool}) -> {Fs.ok(st, S.Rephase{k, q}, acts) == True{} : Bool}:
+def Fs.row_ok(+st: S.State, +k: U32, +u: S.Ue, +more: Tb.Table(S.Ue), +q: S.Phase, +c: Sec.Nas.Ctx, +acts: List<&2, N.Act>, +b: Bool, +eb: {S.Ues.unique(S.State.ues(st)) == b : Bool}, +w: Fs.GotIf(b, S.State.ues(st), (k, u) <> more), +ep: {S.Phase.nas(S.Ue.phase(u)) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}, +eq: {S.Phase.nas(q) == Some{c} : Maybe<&2, Sec.Nas.Ctx>}, +ha: {Fs.amute(acts) == True{} : Bool}, +hk: {PWr.Wr.row(Some{u}, S.Ue.with_phase(u, q), []) == True{} : Bool}) -> {Fs.ok(st, S.Rephase{k, q, None{}}, acts) == True{} : Bool}:
   match b:
     case True{}:
       match w:
@@ -1935,10 +1941,10 @@ def Fs.row_ok(+st: S.State, +k: U32, +u: S.Ue, +more: Tb.Table(S.Ue), +q: S.Phas
           +sg = Equal.sym(Maybe<&2, S.Ue>, Tb.Table.get(S.Ue, k, S.State.ues(st)), Some{u}, eg)
           +sp = Equal.sym(Maybe<&2, Sec.Nas.Ctx>, S.Phase.nas(S.Ue.phase(u)), Some{c}, ep)
           +ev : {Fs.view(Fs.ctx(st, k)) == Fs.view(Some{c}) : Maybe<&2, Fs.KD()>} = (%sg : {Fs.view(S.Ue.nas(_)) == Fs.view(Some{c}) : Maybe<&2, Fs.KD()>}; (%sp : {Fs.view(_) == Fs.view(Some{c}) : Maybe<&2, Fs.KD()>}; {==}))
-          Fs.ok_of(st, S.Rephase{k, q}, acts, Fs.kept_rephase(st, k, u, q, c, acts, eg, hk, eq, ev, ha))
+          Fs.ok_of(st, S.Rephase{k, q, None{}}, acts, Fs.kept_rephase(st, k, u, q, c, acts, eg, hk, eq, ev, ha))
     case False{}:
       +sb = Equal.sym(Bool, S.Ues.unique(S.State.ues(st)), False{}, eb)
-      P.Bool.or_r(Fs.nas(st, S.Rephase{k, q}, acts), Bool.not(S.Ues.unique(S.State.ues(st))), (%sb : {Bool.not(_) == True{} : Bool}; {==}))
+      P.Bool.or_r(Fs.nas(st, S.Rephase{k, q, None{}}, acts), Bool.not(S.Ues.unique(S.State.ues(st))), (%sb : {Bool.not(_) == True{} : Bool}; {==}))
 
 # The release of a handover's target carries no protected NAS message.
 def Fs.lost_mute(+k: U32, +u: S.Ue, +leg: S.Leg) -> {Fs.amute(Ho.Ho.lost(k, u, leg)) == True{} : Bool}:
@@ -1967,7 +1973,7 @@ def Fs.only(+k: U32, tx: S.Tx) -> Bool:
   match tx:
     case S.Put{key, ue}:
       U32.is_eq(key, k)
-    case S.Rephase{key, p}:
+    case S.Rephase{key, p, +sent}:
       U32.is_eq(key, k)
     case S.Del{key}:
       U32.is_eq(key, k)
@@ -2013,8 +2019,8 @@ def Fs.sealed_pre(+st: S.State, +tb: S.Tx, +aa: List<&2, N.Act>, +ab: List<&2, N
   match tb:
     case S.Put{+key, +ue}:
       Fs.leaves_eq(st, key, Some{ue}, List.append(&2, N.Act, aa, ab), ab, Fs.app_off(k, key, aa, ab, ht, hw), h)
-    case S.Rephase{+key, +p}:
-      Fs.leaves_eq(st, key, PWr.Wr.rephased(Fs.at(st, key), p), List.append(&2, N.Act, aa, ab), ab, Fs.app_off(k, key, aa, ab, ht, hw), h)
+    case S.Rephase{+key, +p, +sent}:
+      Fs.leaves_eq(st, key, PWr.Wr.rephased(Fs.at(st, key), p, sent), List.append(&2, N.Act, aa, ab), ab, Fs.app_off(k, key, aa, ab, ht, hw), h)
     case S.Del{+key}:
       Fs.leaves_eq(st, key, None{}, List.append(&2, N.Act, aa, ab), ab, Fs.app_off(k, key, aa, ab, ht, hw), h)
     case S.Both{+a, +b}:
@@ -2044,8 +2050,8 @@ def Fs.sealed_post(+st: S.State, +ta: S.Tx, +aa: List<&2, N.Act>, +ab: List<&2, 
   match ta:
     case S.Put{+key, +ue}:
       Fs.leaves_eq(st, key, Some{ue}, List.append(&2, N.Act, aa, ab), aa, Fs.app_none(key, k, aa, ab, ho, hn), h)
-    case S.Rephase{+key, +p}:
-      Fs.leaves_eq(st, key, PWr.Wr.rephased(Fs.at(st, key), p), List.append(&2, N.Act, aa, ab), aa, Fs.app_none(key, k, aa, ab, ho, hn), h)
+    case S.Rephase{+key, +p, +sent}:
+      Fs.leaves_eq(st, key, PWr.Wr.rephased(Fs.at(st, key), p, sent), List.append(&2, N.Act, aa, ab), aa, Fs.app_none(key, k, aa, ab, ho, hn), h)
     case S.Del{+key}:
       Fs.leaves_eq(st, key, None{}, List.append(&2, N.Act, aa, ab), aa, Fs.app_none(key, k, aa, ab, ho, hn), h)
     case S.Both{+a, +b}:
@@ -2097,7 +2103,7 @@ def Fs.off_only(+k: U32, a: S.Tx, +b: S.Tx, +ho: {Fs.only(k, a) == True{} : Bool
   match a:
     case S.Put{+key, ue}:
       (%Equal.sym(U32, key, k, P.U32.eq_of_is_eq(key, k, ho)) : {Bool.not(Fs.writes(_, b)) == True{} : Bool}; P.Bool.not_false(Fs.writes(k, b), hw))
-    case S.Rephase{+key, p}:
+    case S.Rephase{+key, p, +sent}:
       (%Equal.sym(U32, key, k, P.U32.eq_of_is_eq(key, k, ho)) : {Bool.not(Fs.writes(_, b)) == True{} : Bool}; P.Bool.not_false(Fs.writes(k, b), hw))
     case S.Del{+key}:
       (%Equal.sym(U32, key, k, P.U32.eq_of_is_eq(key, k, ho)) : {Bool.not(Fs.writes(_, b)) == True{} : Bool}; P.Bool.not_false(Fs.writes(k, b), hw))
@@ -2147,7 +2153,7 @@ def Fs.only_off(+k: U32, +j: U32, +tx: S.Tx, +ho: {Fs.only(k, tx) == True{} : Bo
   match tx:
     case S.Put{+key, ue}:
       (%Equal.sym(U32, key, k, P.U32.eq_of_is_eq(key, k, ho)) : {U32.is_eq(_, j) == False{} : Bool}; ne)
-    case S.Rephase{+key, p}:
+    case S.Rephase{+key, p, +sent}:
       (%Equal.sym(U32, key, k, P.U32.eq_of_is_eq(key, k, ho)) : {U32.is_eq(_, j) == False{} : Bool}; ne)
     case S.Del{+key}:
       (%Equal.sym(U32, key, k, P.U32.eq_of_is_eq(key, k, ho)) : {U32.is_eq(_, j) == False{} : Bool}; ne)
