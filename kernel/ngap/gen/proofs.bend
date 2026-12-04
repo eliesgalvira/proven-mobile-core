@@ -25741,6 +25741,529 @@ def PDUSessionResourceHandoverList.sx.count(+rem: Nat, +bits: Ap.Bits(), rl: Ap.
 def GL.ngap.PDUSessionResourceHandoverList.suffix(rem, bits, v, rem2, bits2, e):
   PDUSessionResourceHandoverList.sx.count(rem, bits, Ap.Size.read(True{}, 8n, 1n, 255n, Ap.Cur{rem, bits}), {==}, v, rem2, bits2, e)
 
+def HandoverPreparationUnsuccessfulTransfer.Sx(+bits: Ap.Bits(), +v: G.HandoverPreparationUnsuccessfulTransfer, +rem: Nat, rem2: Nat, bits2: Ap.Bits()) -> Type:
+  {bits == G.HandoverPreparationUnsuccessfulTransfer.write(v, rem, bits2) : Ap.Bits()} & {rem2 == G.HandoverPreparationUnsuccessfulTransfer.after(v, rem) : Nat}
+
+def HandoverPreparationUnsuccessfulTransfer.o_rt_iE_Extensions(m: Maybe<&2, List<&2, Fr.Ie>>, +r: Nat, +inner: Ap.Bits(), ok: {G.HandoverPreparationUnsuccessfulTransfer.v_iE_Extensions(m) == True{} : Bool}) -> {G.HandoverPreparationUnsuccessfulTransfer.o_iE_Extensions(Fr.Present(List<&2, Fr.Ie>, m), Ap.Cur{r, G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(m, r, inner)}) == Done{(m, Ap.Cur{G.HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(m, r), inner})} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}:
+  match m:
+    case None{}:
+      {==}
+    case Some{+x}:
+      e1 = Equal.sym(Ap.Rd(List<&2, Fr.Ie>), Fr.Exts.read(Ap.Cur{r, Fr.Exts.write(x, r, inner)}), Done{(x, Ap.Cur{Fr.Exts.after(r), inner})}, L.ngap.exts.roundtrip(x, r, inner, ok))
+      %e1 : {G.HandoverPreparationUnsuccessfulTransfer.s_iE_Extensions(_) == Done{(Some{x}, Ap.Cur{Fr.Exts.after(r), inner})} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}
+      {==}
+
+def HandoverPreparationUnsuccessfulTransfer.o_dv_iE_Extensions.some(+c: Ap.Cur, r: Ap.Rd(List<&2, Fr.Ie>), +er: {Fr.Exts.read(c) == r : Ap.Rd(List<&2, Fr.Ie>)}, +m: Maybe<&2, List<&2, Fr.Ie>>, +c2: Ap.Cur, +e: {G.HandoverPreparationUnsuccessfulTransfer.s_iE_Extensions(r) == Done{(m, c2)} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}) -> {G.HandoverPreparationUnsuccessfulTransfer.v_iE_Extensions(m) == True{} : Bool}:
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(Maybe<&2, List<&2, Fr.Ie>>, {G.HandoverPreparationUnsuccessfulTransfer.v_iE_Extensions(m) == True{} : Bool}, err, m, c2, e)
+    case Done{(+x, +c3)}:
+      ev = Equal.cong(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), Maybe<&2, List<&2, Fr.Ie>>, y => PA.Rd.value(Maybe<&2, List<&2, Fr.Ie>>, y, m), Done{(Some{x}, c3)}, Done{(m, c2)}, e)
+      %ev : {G.HandoverPreparationUnsuccessfulTransfer.v_iE_Extensions(_) == True{} : Bool}
+      L.ngap.exts.decode_valid(c, x, c3, er)
+
+def HandoverPreparationUnsuccessfulTransfer.o_dv_iE_Extensions(p: Bool, +c: Ap.Cur, +m: Maybe<&2, List<&2, Fr.Ie>>, +c2: Ap.Cur, +e: {G.HandoverPreparationUnsuccessfulTransfer.o_iE_Extensions(p, c) == Done{(m, c2)} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}) -> {G.HandoverPreparationUnsuccessfulTransfer.v_iE_Extensions(m) == True{} : Bool}:
+  match p:
+    case False{}:
+      ev = Equal.cong(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), Maybe<&2, List<&2, Fr.Ie>>, y => PA.Rd.value(Maybe<&2, List<&2, Fr.Ie>>, y, m), Done{(None{}, c)}, Done{(m, c2)}, e)
+      %ev : {G.HandoverPreparationUnsuccessfulTransfer.v_iE_Extensions(_) == True{} : Bool}
+      {==}
+    case True{}:
+      HandoverPreparationUnsuccessfulTransfer.o_dv_iE_Extensions.some(c, Fr.Exts.read(c), {==}, m, c2, e)
+
+def HandoverPreparationUnsuccessfulTransfer.o_sx_iE_Extensions.go(+r: Nat, +b: Ap.Bits(), +x: List<&2, Fr.Ie>, +r4: Nat, +b4: Ap.Bits(), +m: Maybe<&2, List<&2, Fr.Ie>>, +r3: Nat, +b3: Ap.Bits(), +e: {Done{(Some{x}, Ap.Cur{r4, b4})} == Done{(m, Ap.Cur{r3, b3})} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}, s: {b == Fr.Exts.write(x, r, b4) : Ap.Bits()} & {r4 == Fr.Exts.after(r) : Nat}) -> ({b == G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(m, r, b3) : Ap.Bits()} & {r3 == G.HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(m, r) : Nat}) & {True{} == Fr.Present(List<&2, Fr.Ie>, m) : Bool}:
+  (s1, s2) = s
+  ev = Equal.cong(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), Maybe<&2, List<&2, Fr.Ie>>, y => PA.Rd.value(Maybe<&2, List<&2, Fr.Ie>>, y, m), Done{(Some{x}, Ap.Cur{r4, b4})}, Done{(m, Ap.Cur{r3, b3})}, e)
+  +ec = Equal.cong(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), Ap.Cur, y => PA.Rd.cur(Maybe<&2, List<&2, Fr.Ie>>, y, Ap.Cur{r3, b3}), Done{(Some{x}, Ap.Cur{r4, b4})}, Done{(m, Ap.Cur{r3, b3})}, e)
+  eb = Equal.cong(Ap.Cur, Ap.Bits(), y => PA.Cur.bits(y), Ap.Cur{r4, b4}, Ap.Cur{r3, b3}, ec)
+  er = Equal.cong(Ap.Cur, Nat, y => PA.Cur.rem(y), Ap.Cur{r4, b4}, Ap.Cur{r3, b3}, ec)
+  %ev : ({b == G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(_, r, b3) : Ap.Bits()} & {r3 == G.HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(_, r) : Nat}) & {True{} == Fr.Present(List<&2, Fr.Ie>, _) : Bool}
+  (((%eb : {b == Fr.Exts.write(x, r, _) : Ap.Bits()}; s1), (%er : {_ == Fr.Exts.after(r) : Nat}; s2)), {==})
+
+def HandoverPreparationUnsuccessfulTransfer.o_sx_iE_Extensions.some(+r: Nat, +b: Ap.Bits(), rd: Ap.Rd(List<&2, Fr.Ie>), +erd: {Fr.Exts.read(Ap.Cur{r, b}) == rd : Ap.Rd(List<&2, Fr.Ie>)}, +m: Maybe<&2, List<&2, Fr.Ie>>, +r3: Nat, +b3: Ap.Bits(), +e: {G.HandoverPreparationUnsuccessfulTransfer.s_iE_Extensions(rd) == Done{(m, Ap.Cur{r3, b3})} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}) -> ({b == G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(m, r, b3) : Ap.Bits()} & {r3 == G.HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(m, r) : Nat}) & {True{} == Fr.Present(List<&2, Fr.Ie>, m) : Bool}:
+  match rd:
+    case Fail{err}:
+      PA.Rd.absurd(Maybe<&2, List<&2, Fr.Ie>>, ({b == G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(m, r, b3) : Ap.Bits()} & {r3 == G.HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(m, r) : Nat}) & {True{} == Fr.Present(List<&2, Fr.Ie>, m) : Bool}, err, m, Ap.Cur{r3, b3}, e)
+    case Done{(+x, c4)}:
+      match c4:
+        case Ap.Cur{+r4, +b4}:
+          HandoverPreparationUnsuccessfulTransfer.o_sx_iE_Extensions.go(r, b, x, r4, b4, m, r3, b3, e, PF.Exts.sx(r, b, x, r4, b4, erd))
+
+def HandoverPreparationUnsuccessfulTransfer.o_sx_iE_Extensions(p: Bool, +r: Nat, +b: Ap.Bits(), +m: Maybe<&2, List<&2, Fr.Ie>>, +r3: Nat, +b3: Ap.Bits(), +e: {G.HandoverPreparationUnsuccessfulTransfer.o_iE_Extensions(p, Ap.Cur{r, b}) == Done{(m, Ap.Cur{r3, b3})} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}) -> ({b == G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(m, r, b3) : Ap.Bits()} & {r3 == G.HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(m, r) : Nat}) & {p == Fr.Present(List<&2, Fr.Ie>, m) : Bool}:
+  match p:
+    case False{}:
+      ev = Equal.cong(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), Maybe<&2, List<&2, Fr.Ie>>, y => PA.Rd.value(Maybe<&2, List<&2, Fr.Ie>>, y, m), Done{(None{}, Ap.Cur{r, b})}, Done{(m, Ap.Cur{r3, b3})}, e)
+      +ec = Equal.cong(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), Ap.Cur, y => PA.Rd.cur(Maybe<&2, List<&2, Fr.Ie>>, y, Ap.Cur{r3, b3}), Done{(None{}, Ap.Cur{r, b})}, Done{(m, Ap.Cur{r3, b3})}, e)
+      %ev : ({b == G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(_, r, b3) : Ap.Bits()} & {r3 == G.HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(_, r) : Nat}) & {False{} == Fr.Present(List<&2, Fr.Ie>, _) : Bool}
+      ((Equal.cong(Ap.Cur, Ap.Bits(), y => PA.Cur.bits(y), Ap.Cur{r, b}, Ap.Cur{r3, b3}, ec), Equal.sym(Nat, r, r3, Equal.cong(Ap.Cur, Nat, y => PA.Cur.rem(y), Ap.Cur{r, b}, Ap.Cur{r3, b3}, ec))), {==})
+    case True{}:
+      HandoverPreparationUnsuccessfulTransfer.o_sx_iE_Extensions.some(r, b, Fr.Exts.read(Ap.Cur{r, b}), {==}, m, r3, b3, e)
+
+def HandoverPreparationUnsuccessfulTransfer.rt(+cause: G.Cause, +iE_Extensions: Maybe<&2, List<&2, Fr.Ie>>, +rem: Nat, +rest: Ap.Bits(), +ok: {G.HandoverPreparationUnsuccessfulTransfer.valid(G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}) == True{} : Bool}) -> {G.HandoverPreparationUnsuccessfulTransfer.read(Ap.Cur{rem, G.HandoverPreparationUnsuccessfulTransfer.write(G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}, rem, rest)}) == Done{(G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}, Ap.Cur{G.HandoverPreparationUnsuccessfulTransfer.after(G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}, rem), rest})} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}:
+  ok0 = P.Bool.and_true_l(G.Cause.valid(cause), G.HandoverPreparationUnsuccessfulTransfer.v_iE_Extensions(iE_Extensions), ok)
+  +okr0 = P.Bool.and_true_r(G.Cause.valid(cause), G.HandoverPreparationUnsuccessfulTransfer.v_iE_Extensions(iE_Extensions), ok)
+  e0 = Equal.sym(Ap.Rd(G.Cause), G.Cause.read(Ap.Cur{Ap.Bits.after(1n, Ap.Bit.after(rem)), G.Cause.write(cause, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(iE_Extensions, G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem))), rest))}), Done{(cause, Ap.Cur{G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem))), G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(iE_Extensions, G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem))), rest)})}, GL.ngap.Cause.roundtrip(cause, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(iE_Extensions, G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem))), rest), ok0))
+  %e0 : {G.HandoverPreparationUnsuccessfulTransfer.r_cause(Fr.Present(List<&2, Fr.Ie>, iE_Extensions), _) == Done{(G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}, Ap.Cur{G.HandoverPreparationUnsuccessfulTransfer.after(G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}, rem), rest})} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}
+  e1 = Equal.sym(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), G.HandoverPreparationUnsuccessfulTransfer.o_iE_Extensions(Fr.Present(List<&2, Fr.Ie>, iE_Extensions), Ap.Cur{G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem))), G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(iE_Extensions, G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem))), rest)}), Done{(iE_Extensions, Ap.Cur{G.HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(iE_Extensions, G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem)))), rest})}, HandoverPreparationUnsuccessfulTransfer.o_rt_iE_Extensions(iE_Extensions, G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem))), rest, okr0))
+  %e1 : {G.HandoverPreparationUnsuccessfulTransfer.r_iE_Extensions(cause, _) == Done{(G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}, Ap.Cur{G.HandoverPreparationUnsuccessfulTransfer.after(G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}, rem), rest})} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}
+  {==}
+
+def GL.ngap.HandoverPreparationUnsuccessfulTransfer.roundtrip(v, rem, rest, ok):
+  match v:
+    case G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}:
+      HandoverPreparationUnsuccessfulTransfer.rt(cause, iE_Extensions, rem, rest, ok)
+
+def HandoverPreparationUnsuccessfulTransfer.dv_iE_Extensions(+p_iE_Extensions: Bool, +cause: G.Cause, +c: Ap.Cur, r: Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), +er: {G.HandoverPreparationUnsuccessfulTransfer.o_iE_Extensions(p_iE_Extensions, c) == r : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}, +v: G.HandoverPreparationUnsuccessfulTransfer, +c2: Ap.Cur, +e: {G.HandoverPreparationUnsuccessfulTransfer.r_iE_Extensions(cause, r) == Done{(v, c2)} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}, ok0: {G.Cause.valid(cause) == True{} : Bool}) -> {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}:
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}, err, v, c2, e)
+    case Done{(+iE_Extensions, +c3)}:
+      ev = Equal.cong(Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer), G.HandoverPreparationUnsuccessfulTransfer, y => PA.Rd.value(G.HandoverPreparationUnsuccessfulTransfer, y, v), Done{(G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}, c3)}, Done{(v, c2)}, e)
+      %ev : {G.HandoverPreparationUnsuccessfulTransfer.valid(_) == True{} : Bool}
+      P.Bool.and_intro(G.Cause.valid(cause), G.HandoverPreparationUnsuccessfulTransfer.v_iE_Extensions(iE_Extensions), ok0, HandoverPreparationUnsuccessfulTransfer.o_dv_iE_Extensions(p_iE_Extensions, c, iE_Extensions, c3, er))
+
+def HandoverPreparationUnsuccessfulTransfer.dv_cause(+p_iE_Extensions: Bool, +c: Ap.Cur, r: Ap.Rd(G.Cause), +er: {G.Cause.read(c) == r : Ap.Rd(G.Cause)}, +v: G.HandoverPreparationUnsuccessfulTransfer, +c2: Ap.Cur, +e: {G.HandoverPreparationUnsuccessfulTransfer.r_cause(p_iE_Extensions, r) == Done{(v, c2)} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}) -> {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}:
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}, err, v, c2, e)
+    case Done{(+cause, +c3)}:
+      HandoverPreparationUnsuccessfulTransfer.dv_iE_Extensions(p_iE_Extensions, cause, c3, G.HandoverPreparationUnsuccessfulTransfer.o_iE_Extensions(p_iE_Extensions, c3), {==}, v, c2, e, GL.ngap.Cause.decode_valid(c, cause, c3, er))
+
+def HandoverPreparationUnsuccessfulTransfer.dv_bm(r: Ap.Rd(Ap.Bits()), +v: G.HandoverPreparationUnsuccessfulTransfer, +c2: Ap.Cur, +e: {G.HandoverPreparationUnsuccessfulTransfer.r_bm(r) == Done{(v, c2)} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}) -> {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}:
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}, err, v, c2, e)
+    case Done{(bm, +c3)}:
+      match bm:
+        case p_iE_Extensions <> Nil{}:
+          HandoverPreparationUnsuccessfulTransfer.dv_cause(p_iE_Extensions, c3, G.Cause.read(c3), {==}, v, c2, e)
+        case Nil{}:
+          PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}, B.Short{}, v, c2, e)
+        case q0 <> q1 <> more:
+          PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}, B.Short{}, v, c2, e)
+
+def HandoverPreparationUnsuccessfulTransfer.dv_ext(rb: Ap.Rd(Bool), +v: G.HandoverPreparationUnsuccessfulTransfer, +c2: Ap.Cur, +e: {G.HandoverPreparationUnsuccessfulTransfer.r_ext(rb) == Done{(v, c2)} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}) -> {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}:
+  match rb:
+    case Fail{err}:
+      PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}, err, v, c2, e)
+    case Done{(ext, +c)}:
+      match ext:
+        case True{}:
+          PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}, B.Unsupported{1}, v, c2, e)
+        case False{}:
+          HandoverPreparationUnsuccessfulTransfer.dv_bm(Ap.Bits.read(1n, c), v, c2, e)
+
+def GL.ngap.HandoverPreparationUnsuccessfulTransfer.decode_valid(c, v, c2, e):
+  HandoverPreparationUnsuccessfulTransfer.dv_ext(Ap.Bit.read(c), v, c2, e)
+
+def HandoverPreparationUnsuccessfulTransfer.sx_iE_Extensions.go(+p_iE_Extensions: Bool, +cause: G.Cause, +rem: Nat, +bits: Ap.Bits(), +ri: Nat, +bi: Ap.Bits(), +iE_Extensions: Maybe<&2, List<&2, Fr.Ie>>, +r3: Nat, +b3: Ap.Bits(), +v: G.HandoverPreparationUnsuccessfulTransfer, +rem2: Nat, +bits2: Ap.Bits(), +e: {Done{(G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}, Ap.Cur{r3, b3})} == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}, pre: {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.Cause.write(cause, Ap.Bits.after(1n, Ap.Bit.after(rem)), bi))) : Ap.Bits()}, +pr: {ri == G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem))) : Nat}, s: ({bi == G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(iE_Extensions, ri, b3) : Ap.Bits()} & {r3 == G.HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(iE_Extensions, ri) : Nat}) & {p_iE_Extensions == Fr.Present(List<&2, Fr.Ie>, iE_Extensions) : Bool}) -> HandoverPreparationUnsuccessfulTransfer.Sx(bits, v, rem, rem2, bits2):
+  (s12, s3) = s
+  (s1, s2) = s12
+  ev = Equal.cong(Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer), G.HandoverPreparationUnsuccessfulTransfer, y => PA.Rd.value(G.HandoverPreparationUnsuccessfulTransfer, y, v), Done{(G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}, Ap.Cur{r3, b3})}, Done{(v, Ap.Cur{rem2, bits2})}, e)
+  +ec = Equal.cong(Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer), Ap.Cur, y => PA.Rd.cur(G.HandoverPreparationUnsuccessfulTransfer, y, Ap.Cur{rem2, bits2}), Done{(G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}, Ap.Cur{r3, b3})}, Done{(v, Ap.Cur{rem2, bits2})}, e)
+  eb = Equal.cong(Ap.Cur, Ap.Bits(), x => PA.Cur.bits(x), Ap.Cur{r3, b3}, Ap.Cur{rem2, bits2}, ec)
+  er = Equal.cong(Ap.Cur, Nat, x => PA.Cur.rem(x), Ap.Cur{r3, b3}, Ap.Cur{rem2, bits2}, ec)
+  %ev : HandoverPreparationUnsuccessfulTransfer.Sx(bits, _, rem, rem2, bits2)
+  ((%eb : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([Fr.Present(List<&2, Fr.Ie>, iE_Extensions)], Ap.Bit.after(rem), G.Cause.write(cause, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(iE_Extensions, G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem))), _)))) : Ap.Bits()}; (%s3 : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([_], Ap.Bit.after(rem), G.Cause.write(cause, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(iE_Extensions, G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem))), b3)))) : Ap.Bits()}; (%pr : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.Cause.write(cause, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(iE_Extensions, _, b3)))) : Ap.Bits()}; (%s1 : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.Cause.write(cause, Ap.Bits.after(1n, Ap.Bit.after(rem)), _))) : Ap.Bits()}; pre)))), (%er : {_ == G.HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(iE_Extensions, G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem)))) : Nat}; (%pr : {r3 == G.HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(iE_Extensions, _) : Nat}; s2)))
+
+def HandoverPreparationUnsuccessfulTransfer.sx_iE_Extensions(+p_iE_Extensions: Bool, +cause: G.Cause, +rem: Nat, +bits: Ap.Bits(), +ri: Nat, +bi: Ap.Bits(), r: Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), +er: {G.HandoverPreparationUnsuccessfulTransfer.o_iE_Extensions(p_iE_Extensions, Ap.Cur{ri, bi}) == r : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}, +v: G.HandoverPreparationUnsuccessfulTransfer, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.HandoverPreparationUnsuccessfulTransfer.r_iE_Extensions(cause, r) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}, pre: {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.Cause.write(cause, Ap.Bits.after(1n, Ap.Bit.after(rem)), bi))) : Ap.Bits()}, pr: {ri == G.Cause.after(cause, Ap.Bits.after(1n, Ap.Bit.after(rem))) : Nat}) -> HandoverPreparationUnsuccessfulTransfer.Sx(bits, v, rem, rem2, bits2):
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, HandoverPreparationUnsuccessfulTransfer.Sx(bits, v, rem, rem2, bits2), err, v, Ap.Cur{rem2, bits2}, e)
+    case Done{(+iE_Extensions, c3)}:
+      match c3:
+        case Ap.Cur{+r3, +b3}:
+          HandoverPreparationUnsuccessfulTransfer.sx_iE_Extensions.go(p_iE_Extensions, cause, rem, bits, ri, bi, iE_Extensions, r3, b3, v, rem2, bits2, e, pre, pr, HandoverPreparationUnsuccessfulTransfer.o_sx_iE_Extensions(p_iE_Extensions, ri, bi, iE_Extensions, r3, b3, er))
+
+def HandoverPreparationUnsuccessfulTransfer.sx_cause.go(+p_iE_Extensions: Bool, +rem: Nat, +bits: Ap.Bits(), +ri: Nat, +bi: Ap.Bits(), +cause: G.Cause, +r3: Nat, +b3: Ap.Bits(), +v: G.HandoverPreparationUnsuccessfulTransfer, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.HandoverPreparationUnsuccessfulTransfer.r_iE_Extensions(cause, G.HandoverPreparationUnsuccessfulTransfer.o_iE_Extensions(p_iE_Extensions, Ap.Cur{r3, b3})) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}, pre: {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), bi)) : Ap.Bits()}, +pr: {ri == Ap.Bits.after(1n, Ap.Bit.after(rem)) : Nat}, s: {bi == G.Cause.write(cause, ri, b3) : Ap.Bits()} & {r3 == G.Cause.after(cause, ri) : Nat}) -> HandoverPreparationUnsuccessfulTransfer.Sx(bits, v, rem, rem2, bits2):
+  (s1, s2) = s
+  HandoverPreparationUnsuccessfulTransfer.sx_iE_Extensions(p_iE_Extensions, cause, rem, bits, r3, b3, G.HandoverPreparationUnsuccessfulTransfer.o_iE_Extensions(p_iE_Extensions, Ap.Cur{r3, b3}), {==}, v, rem2, bits2, e, (%pr : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.Cause.write(cause, _, b3))) : Ap.Bits()}; (%s1 : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), _)) : Ap.Bits()}; pre)), (%pr : {r3 == G.Cause.after(cause, _) : Nat}; s2))
+
+def HandoverPreparationUnsuccessfulTransfer.sx_cause(+p_iE_Extensions: Bool, +rem: Nat, +bits: Ap.Bits(), +ri: Nat, +bi: Ap.Bits(), r: Ap.Rd(G.Cause), +er: {G.Cause.read(Ap.Cur{ri, bi}) == r : Ap.Rd(G.Cause)}, +v: G.HandoverPreparationUnsuccessfulTransfer, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.HandoverPreparationUnsuccessfulTransfer.r_cause(p_iE_Extensions, r) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}, pre: {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), bi)) : Ap.Bits()}, pr: {ri == Ap.Bits.after(1n, Ap.Bit.after(rem)) : Nat}) -> HandoverPreparationUnsuccessfulTransfer.Sx(bits, v, rem, rem2, bits2):
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, HandoverPreparationUnsuccessfulTransfer.Sx(bits, v, rem, rem2, bits2), err, v, Ap.Cur{rem2, bits2}, e)
+    case Done{(+cause, c3)}:
+      match c3:
+        case Ap.Cur{+r3, +b3}:
+          HandoverPreparationUnsuccessfulTransfer.sx_cause.go(p_iE_Extensions, rem, bits, ri, bi, cause, r3, b3, v, rem2, bits2, e, pre, pr, GL.ngap.Cause.suffix(ri, bi, cause, r3, b3, er))
+
+def HandoverPreparationUnsuccessfulTransfer.sx_bm.go(+rem: Nat, +bits: Ap.Bits(), +r0: Nat, +b0: Ap.Bits(), +p_iE_Extensions: Bool, +r1: Nat, +b1: Ap.Bits(), +v: G.HandoverPreparationUnsuccessfulTransfer, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.HandoverPreparationUnsuccessfulTransfer.r_cause(p_iE_Extensions, G.Cause.read(Ap.Cur{r1, b1})) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}, pre: {bits == Ap.Bit.write(False{}, rem, b0) : Ap.Bits()}, +pr: {r0 == Ap.Bit.after(rem) : Nat}, s: PC.Canon(b0, Ap.Bits.write([p_iE_Extensions], r0, b1), r1, Ap.Bits.after(1n, r0)) & {List.length(&2, Bool, [p_iE_Extensions]) == 1n : Nat}) -> HandoverPreparationUnsuccessfulTransfer.Sx(bits, v, rem, rem2, bits2):
+  (cn, len) = s
+  (s1, s2) = cn
+  HandoverPreparationUnsuccessfulTransfer.sx_cause(p_iE_Extensions, rem, bits, r1, b1, G.Cause.read(Ap.Cur{r1, b1}), {==}, v, rem2, bits2, e, (%pr : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], _, b1)) : Ap.Bits()}; (%s1 : {bits == Ap.Bit.write(False{}, rem, _) : Ap.Bits()}; pre)), (%pr : {r1 == Ap.Bits.after(1n, _) : Nat}; s2))
+
+def HandoverPreparationUnsuccessfulTransfer.sx_bm(+rem: Nat, +bits: Ap.Bits(), +r0: Nat, +b0: Ap.Bits(), r: Ap.Rd(Ap.Bits()), +er: {Ap.Bits.read(1n, Ap.Cur{r0, b0}) == r : Ap.Rd(Ap.Bits())}, +v: G.HandoverPreparationUnsuccessfulTransfer, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.HandoverPreparationUnsuccessfulTransfer.r_bm(r) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}, pre: {bits == Ap.Bit.write(False{}, rem, b0) : Ap.Bits()}, pr: {r0 == Ap.Bit.after(rem) : Nat}) -> HandoverPreparationUnsuccessfulTransfer.Sx(bits, v, rem, rem2, bits2):
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, HandoverPreparationUnsuccessfulTransfer.Sx(bits, v, rem, rem2, bits2), err, v, Ap.Cur{rem2, bits2}, e)
+    case Done{(bm, c1)}:
+      match bm:
+        case +p_iE_Extensions <> Nil{}:
+          match c1:
+            case Ap.Cur{+r1, +b1}:
+              HandoverPreparationUnsuccessfulTransfer.sx_bm.go(rem, bits, r0, b0, p_iE_Extensions, r1, b1, v, rem2, bits2, e, pre, pr, PC.Bits.sx(1n, r0, b0, [p_iE_Extensions], r1, b1, er))
+        case Nil{}:
+          PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, HandoverPreparationUnsuccessfulTransfer.Sx(bits, v, rem, rem2, bits2), B.Short{}, v, Ap.Cur{rem2, bits2}, e)
+        case q0 <> q1 <> more:
+          PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, HandoverPreparationUnsuccessfulTransfer.Sx(bits, v, rem, rem2, bits2), B.Short{}, v, Ap.Cur{rem2, bits2}, e)
+
+def HandoverPreparationUnsuccessfulTransfer.sx(+rem: Nat, bits: Ap.Bits(), +v: G.HandoverPreparationUnsuccessfulTransfer, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.HandoverPreparationUnsuccessfulTransfer.read(Ap.Cur{rem, bits}) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}) -> HandoverPreparationUnsuccessfulTransfer.Sx(bits, v, rem, rem2, bits2):
+  match bits:
+    case Nil{}:
+      PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, HandoverPreparationUnsuccessfulTransfer.Sx([], v, rem, rem2, bits2), B.Short{}, v, Ap.Cur{rem2, bits2}, e)
+    case b <> +rest:
+      match b:
+        case True{}:
+          PA.Rd.absurd(G.HandoverPreparationUnsuccessfulTransfer, HandoverPreparationUnsuccessfulTransfer.Sx(True{} <> rest, v, rem, rem2, bits2), B.Unsupported{1}, v, Ap.Cur{rem2, bits2}, e)
+        case False{}:
+          HandoverPreparationUnsuccessfulTransfer.sx_bm(rem, False{} <> rest, Ap.Bit.after(rem), rest, Ap.Bits.read(1n, Ap.Cur{Ap.Bit.after(rem), rest}), {==}, v, rem2, bits2, e, {==}, {==})
+
+def GL.ngap.HandoverPreparationUnsuccessfulTransfer.suffix(rem, bits, v, rem2, bits2, e):
+  HandoverPreparationUnsuccessfulTransfer.sx(rem, bits, v, rem2, bits2, e)
+
+def GL.ngap.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.roundtrip(v, rem, rest, ok):
+  L.aper.open.roundtrip(v, rem, rest, ok)
+
+def GL.ngap.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.decode_valid(c, v, c2, e):
+  L.aper.open.decode_valid(c, v, c2, e)
+
+def GL.ngap.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.suffix(rem, bits, v, rem2, bits2, e):
+  PC.Open.sx(rem, bits, v, rem2, bits2, e)
+
+def PDUSessionResourceToReleaseItemHOCmd.Sx(+bits: Ap.Bits(), +v: G.PDUSessionResourceToReleaseItemHOCmd, +rem: Nat, rem2: Nat, bits2: Ap.Bits()) -> Type:
+  {bits == G.PDUSessionResourceToReleaseItemHOCmd.write(v, rem, bits2) : Ap.Bits()} & {rem2 == G.PDUSessionResourceToReleaseItemHOCmd.after(v, rem) : Nat}
+
+def PDUSessionResourceToReleaseItemHOCmd.o_rt_iE_Extensions(m: Maybe<&2, List<&2, Fr.Ie>>, +r: Nat, +inner: Ap.Bits(), ok: {G.PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(m) == True{} : Bool}) -> {G.PDUSessionResourceToReleaseItemHOCmd.o_iE_Extensions(Fr.Present(List<&2, Fr.Ie>, m), Ap.Cur{r, G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(m, r, inner)}) == Done{(m, Ap.Cur{G.PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(m, r), inner})} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}:
+  match m:
+    case None{}:
+      {==}
+    case Some{+x}:
+      e1 = Equal.sym(Ap.Rd(List<&2, Fr.Ie>), Fr.Exts.read(Ap.Cur{r, Fr.Exts.write(x, r, inner)}), Done{(x, Ap.Cur{Fr.Exts.after(r), inner})}, L.ngap.exts.roundtrip(x, r, inner, ok))
+      %e1 : {G.PDUSessionResourceToReleaseItemHOCmd.s_iE_Extensions(_) == Done{(Some{x}, Ap.Cur{Fr.Exts.after(r), inner})} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}
+      {==}
+
+def PDUSessionResourceToReleaseItemHOCmd.o_dv_iE_Extensions.some(+c: Ap.Cur, r: Ap.Rd(List<&2, Fr.Ie>), +er: {Fr.Exts.read(c) == r : Ap.Rd(List<&2, Fr.Ie>)}, +m: Maybe<&2, List<&2, Fr.Ie>>, +c2: Ap.Cur, +e: {G.PDUSessionResourceToReleaseItemHOCmd.s_iE_Extensions(r) == Done{(m, c2)} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}) -> {G.PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(m) == True{} : Bool}:
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(Maybe<&2, List<&2, Fr.Ie>>, {G.PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(m) == True{} : Bool}, err, m, c2, e)
+    case Done{(+x, +c3)}:
+      ev = Equal.cong(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), Maybe<&2, List<&2, Fr.Ie>>, y => PA.Rd.value(Maybe<&2, List<&2, Fr.Ie>>, y, m), Done{(Some{x}, c3)}, Done{(m, c2)}, e)
+      %ev : {G.PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(_) == True{} : Bool}
+      L.ngap.exts.decode_valid(c, x, c3, er)
+
+def PDUSessionResourceToReleaseItemHOCmd.o_dv_iE_Extensions(p: Bool, +c: Ap.Cur, +m: Maybe<&2, List<&2, Fr.Ie>>, +c2: Ap.Cur, +e: {G.PDUSessionResourceToReleaseItemHOCmd.o_iE_Extensions(p, c) == Done{(m, c2)} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}) -> {G.PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(m) == True{} : Bool}:
+  match p:
+    case False{}:
+      ev = Equal.cong(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), Maybe<&2, List<&2, Fr.Ie>>, y => PA.Rd.value(Maybe<&2, List<&2, Fr.Ie>>, y, m), Done{(None{}, c)}, Done{(m, c2)}, e)
+      %ev : {G.PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(_) == True{} : Bool}
+      {==}
+    case True{}:
+      PDUSessionResourceToReleaseItemHOCmd.o_dv_iE_Extensions.some(c, Fr.Exts.read(c), {==}, m, c2, e)
+
+def PDUSessionResourceToReleaseItemHOCmd.o_sx_iE_Extensions.go(+r: Nat, +b: Ap.Bits(), +x: List<&2, Fr.Ie>, +r4: Nat, +b4: Ap.Bits(), +m: Maybe<&2, List<&2, Fr.Ie>>, +r3: Nat, +b3: Ap.Bits(), +e: {Done{(Some{x}, Ap.Cur{r4, b4})} == Done{(m, Ap.Cur{r3, b3})} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}, s: {b == Fr.Exts.write(x, r, b4) : Ap.Bits()} & {r4 == Fr.Exts.after(r) : Nat}) -> ({b == G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(m, r, b3) : Ap.Bits()} & {r3 == G.PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(m, r) : Nat}) & {True{} == Fr.Present(List<&2, Fr.Ie>, m) : Bool}:
+  (s1, s2) = s
+  ev = Equal.cong(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), Maybe<&2, List<&2, Fr.Ie>>, y => PA.Rd.value(Maybe<&2, List<&2, Fr.Ie>>, y, m), Done{(Some{x}, Ap.Cur{r4, b4})}, Done{(m, Ap.Cur{r3, b3})}, e)
+  +ec = Equal.cong(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), Ap.Cur, y => PA.Rd.cur(Maybe<&2, List<&2, Fr.Ie>>, y, Ap.Cur{r3, b3}), Done{(Some{x}, Ap.Cur{r4, b4})}, Done{(m, Ap.Cur{r3, b3})}, e)
+  eb = Equal.cong(Ap.Cur, Ap.Bits(), y => PA.Cur.bits(y), Ap.Cur{r4, b4}, Ap.Cur{r3, b3}, ec)
+  er = Equal.cong(Ap.Cur, Nat, y => PA.Cur.rem(y), Ap.Cur{r4, b4}, Ap.Cur{r3, b3}, ec)
+  %ev : ({b == G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(_, r, b3) : Ap.Bits()} & {r3 == G.PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(_, r) : Nat}) & {True{} == Fr.Present(List<&2, Fr.Ie>, _) : Bool}
+  (((%eb : {b == Fr.Exts.write(x, r, _) : Ap.Bits()}; s1), (%er : {_ == Fr.Exts.after(r) : Nat}; s2)), {==})
+
+def PDUSessionResourceToReleaseItemHOCmd.o_sx_iE_Extensions.some(+r: Nat, +b: Ap.Bits(), rd: Ap.Rd(List<&2, Fr.Ie>), +erd: {Fr.Exts.read(Ap.Cur{r, b}) == rd : Ap.Rd(List<&2, Fr.Ie>)}, +m: Maybe<&2, List<&2, Fr.Ie>>, +r3: Nat, +b3: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseItemHOCmd.s_iE_Extensions(rd) == Done{(m, Ap.Cur{r3, b3})} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}) -> ({b == G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(m, r, b3) : Ap.Bits()} & {r3 == G.PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(m, r) : Nat}) & {True{} == Fr.Present(List<&2, Fr.Ie>, m) : Bool}:
+  match rd:
+    case Fail{err}:
+      PA.Rd.absurd(Maybe<&2, List<&2, Fr.Ie>>, ({b == G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(m, r, b3) : Ap.Bits()} & {r3 == G.PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(m, r) : Nat}) & {True{} == Fr.Present(List<&2, Fr.Ie>, m) : Bool}, err, m, Ap.Cur{r3, b3}, e)
+    case Done{(+x, c4)}:
+      match c4:
+        case Ap.Cur{+r4, +b4}:
+          PDUSessionResourceToReleaseItemHOCmd.o_sx_iE_Extensions.go(r, b, x, r4, b4, m, r3, b3, e, PF.Exts.sx(r, b, x, r4, b4, erd))
+
+def PDUSessionResourceToReleaseItemHOCmd.o_sx_iE_Extensions(p: Bool, +r: Nat, +b: Ap.Bits(), +m: Maybe<&2, List<&2, Fr.Ie>>, +r3: Nat, +b3: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseItemHOCmd.o_iE_Extensions(p, Ap.Cur{r, b}) == Done{(m, Ap.Cur{r3, b3})} : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}) -> ({b == G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(m, r, b3) : Ap.Bits()} & {r3 == G.PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(m, r) : Nat}) & {p == Fr.Present(List<&2, Fr.Ie>, m) : Bool}:
+  match p:
+    case False{}:
+      ev = Equal.cong(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), Maybe<&2, List<&2, Fr.Ie>>, y => PA.Rd.value(Maybe<&2, List<&2, Fr.Ie>>, y, m), Done{(None{}, Ap.Cur{r, b})}, Done{(m, Ap.Cur{r3, b3})}, e)
+      +ec = Equal.cong(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), Ap.Cur, y => PA.Rd.cur(Maybe<&2, List<&2, Fr.Ie>>, y, Ap.Cur{r3, b3}), Done{(None{}, Ap.Cur{r, b})}, Done{(m, Ap.Cur{r3, b3})}, e)
+      %ev : ({b == G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(_, r, b3) : Ap.Bits()} & {r3 == G.PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(_, r) : Nat}) & {False{} == Fr.Present(List<&2, Fr.Ie>, _) : Bool}
+      ((Equal.cong(Ap.Cur, Ap.Bits(), y => PA.Cur.bits(y), Ap.Cur{r, b}, Ap.Cur{r3, b3}, ec), Equal.sym(Nat, r, r3, Equal.cong(Ap.Cur, Nat, y => PA.Cur.rem(y), Ap.Cur{r, b}, Ap.Cur{r3, b3}, ec))), {==})
+    case True{}:
+      PDUSessionResourceToReleaseItemHOCmd.o_sx_iE_Extensions.some(r, b, Fr.Exts.read(Ap.Cur{r, b}), {==}, m, r3, b3, e)
+
+def PDUSessionResourceToReleaseItemHOCmd.rt(+pDUSessionID: G.PDUSessionID(), +handoverPreparationUnsuccessfulTransfer: G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer(), +iE_Extensions: Maybe<&2, List<&2, Fr.Ie>>, +rem: Nat, +rest: Ap.Bits(), +ok: {G.PDUSessionResourceToReleaseItemHOCmd.valid(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}) == True{} : Bool}) -> {G.PDUSessionResourceToReleaseItemHOCmd.read(Ap.Cur{rem, G.PDUSessionResourceToReleaseItemHOCmd.write(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, rem, rest)}) == Done{(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, Ap.Cur{G.PDUSessionResourceToReleaseItemHOCmd.after(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, rem), rest})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}:
+  ok0 = P.Bool.and_true_l(G.PDUSessionID.valid(pDUSessionID), Bool.and(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.valid(handoverPreparationUnsuccessfulTransfer), G.PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(iE_Extensions)), ok)
+  +okr0 = P.Bool.and_true_r(G.PDUSessionID.valid(pDUSessionID), Bool.and(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.valid(handoverPreparationUnsuccessfulTransfer), G.PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(iE_Extensions)), ok)
+  ok1 = P.Bool.and_true_l(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.valid(handoverPreparationUnsuccessfulTransfer), G.PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(iE_Extensions), okr0)
+  +okr1 = P.Bool.and_true_r(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.valid(handoverPreparationUnsuccessfulTransfer), G.PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(iE_Extensions), okr0)
+  e0 = Equal.sym(Ap.Rd(G.PDUSessionID()), G.PDUSessionID.read(Ap.Cur{Ap.Bits.after(1n, Ap.Bit.after(rem)), G.PDUSessionID.write(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(iE_Extensions, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))), rest)))}), Done{(pDUSessionID, Ap.Cur{G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(iE_Extensions, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))), rest))})}, GL.ngap.PDUSessionID.roundtrip(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(iE_Extensions, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))), rest)), ok0))
+  %e0 : {G.PDUSessionResourceToReleaseItemHOCmd.r_pDUSessionID(Fr.Present(List<&2, Fr.Ie>, iE_Extensions), _) == Done{(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, Ap.Cur{G.PDUSessionResourceToReleaseItemHOCmd.after(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, rem), rest})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}
+  e1 = Equal.sym(Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer()), G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.read(Ap.Cur{G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(iE_Extensions, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))), rest))}), Done{(handoverPreparationUnsuccessfulTransfer, Ap.Cur{G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))), G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(iE_Extensions, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))), rest)})}, GL.ngap.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.roundtrip(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(iE_Extensions, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))), rest), ok1))
+  %e1 : {G.PDUSessionResourceToReleaseItemHOCmd.r_handoverPreparationUnsuccessfulTransfer(Fr.Present(List<&2, Fr.Ie>, iE_Extensions), pDUSessionID, _) == Done{(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, Ap.Cur{G.PDUSessionResourceToReleaseItemHOCmd.after(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, rem), rest})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}
+  e2 = Equal.sym(Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), G.PDUSessionResourceToReleaseItemHOCmd.o_iE_Extensions(Fr.Present(List<&2, Fr.Ie>, iE_Extensions), Ap.Cur{G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))), G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(iE_Extensions, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))), rest)}), Done{(iE_Extensions, Ap.Cur{G.PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(iE_Extensions, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))))), rest})}, PDUSessionResourceToReleaseItemHOCmd.o_rt_iE_Extensions(iE_Extensions, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))), rest, okr1))
+  %e2 : {G.PDUSessionResourceToReleaseItemHOCmd.r_iE_Extensions(pDUSessionID, handoverPreparationUnsuccessfulTransfer, _) == Done{(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, Ap.Cur{G.PDUSessionResourceToReleaseItemHOCmd.after(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, rem), rest})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}
+  {==}
+
+def GL.ngap.PDUSessionResourceToReleaseItemHOCmd.roundtrip(v, rem, rest, ok):
+  match v:
+    case G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}:
+      PDUSessionResourceToReleaseItemHOCmd.rt(pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions, rem, rest, ok)
+
+def PDUSessionResourceToReleaseItemHOCmd.dv_iE_Extensions(+p_iE_Extensions: Bool, +pDUSessionID: G.PDUSessionID(), +handoverPreparationUnsuccessfulTransfer: G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer(), +c: Ap.Cur, r: Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), +er: {G.PDUSessionResourceToReleaseItemHOCmd.o_iE_Extensions(p_iE_Extensions, c) == r : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}, +v: G.PDUSessionResourceToReleaseItemHOCmd, +c2: Ap.Cur, +e: {G.PDUSessionResourceToReleaseItemHOCmd.r_iE_Extensions(pDUSessionID, handoverPreparationUnsuccessfulTransfer, r) == Done{(v, c2)} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}, ok0: {G.PDUSessionID.valid(pDUSessionID) == True{} : Bool}, ok1: {G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.valid(handoverPreparationUnsuccessfulTransfer) == True{} : Bool}) -> {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}:
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}, err, v, c2, e)
+    case Done{(+iE_Extensions, +c3)}:
+      ev = Equal.cong(Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd), G.PDUSessionResourceToReleaseItemHOCmd, y => PA.Rd.value(G.PDUSessionResourceToReleaseItemHOCmd, y, v), Done{(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, c3)}, Done{(v, c2)}, e)
+      %ev : {G.PDUSessionResourceToReleaseItemHOCmd.valid(_) == True{} : Bool}
+      P.Bool.and_intro(G.PDUSessionID.valid(pDUSessionID), Bool.and(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.valid(handoverPreparationUnsuccessfulTransfer), G.PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(iE_Extensions)), ok0, P.Bool.and_intro(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.valid(handoverPreparationUnsuccessfulTransfer), G.PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(iE_Extensions), ok1, PDUSessionResourceToReleaseItemHOCmd.o_dv_iE_Extensions(p_iE_Extensions, c, iE_Extensions, c3, er)))
+
+def PDUSessionResourceToReleaseItemHOCmd.dv_handoverPreparationUnsuccessfulTransfer(+p_iE_Extensions: Bool, +pDUSessionID: G.PDUSessionID(), +c: Ap.Cur, r: Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer()), +er: {G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.read(c) == r : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer())}, +v: G.PDUSessionResourceToReleaseItemHOCmd, +c2: Ap.Cur, +e: {G.PDUSessionResourceToReleaseItemHOCmd.r_handoverPreparationUnsuccessfulTransfer(p_iE_Extensions, pDUSessionID, r) == Done{(v, c2)} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}, ok0: {G.PDUSessionID.valid(pDUSessionID) == True{} : Bool}) -> {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}:
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}, err, v, c2, e)
+    case Done{(+handoverPreparationUnsuccessfulTransfer, +c3)}:
+      PDUSessionResourceToReleaseItemHOCmd.dv_iE_Extensions(p_iE_Extensions, pDUSessionID, handoverPreparationUnsuccessfulTransfer, c3, G.PDUSessionResourceToReleaseItemHOCmd.o_iE_Extensions(p_iE_Extensions, c3), {==}, v, c2, e, ok0, GL.ngap.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.decode_valid(c, handoverPreparationUnsuccessfulTransfer, c3, er))
+
+def PDUSessionResourceToReleaseItemHOCmd.dv_pDUSessionID(+p_iE_Extensions: Bool, +c: Ap.Cur, r: Ap.Rd(G.PDUSessionID()), +er: {G.PDUSessionID.read(c) == r : Ap.Rd(G.PDUSessionID())}, +v: G.PDUSessionResourceToReleaseItemHOCmd, +c2: Ap.Cur, +e: {G.PDUSessionResourceToReleaseItemHOCmd.r_pDUSessionID(p_iE_Extensions, r) == Done{(v, c2)} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}) -> {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}:
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}, err, v, c2, e)
+    case Done{(+pDUSessionID, +c3)}:
+      PDUSessionResourceToReleaseItemHOCmd.dv_handoverPreparationUnsuccessfulTransfer(p_iE_Extensions, pDUSessionID, c3, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.read(c3), {==}, v, c2, e, GL.ngap.PDUSessionID.decode_valid(c, pDUSessionID, c3, er))
+
+def PDUSessionResourceToReleaseItemHOCmd.dv_bm(r: Ap.Rd(Ap.Bits()), +v: G.PDUSessionResourceToReleaseItemHOCmd, +c2: Ap.Cur, +e: {G.PDUSessionResourceToReleaseItemHOCmd.r_bm(r) == Done{(v, c2)} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}) -> {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}:
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}, err, v, c2, e)
+    case Done{(bm, +c3)}:
+      match bm:
+        case p_iE_Extensions <> Nil{}:
+          PDUSessionResourceToReleaseItemHOCmd.dv_pDUSessionID(p_iE_Extensions, c3, G.PDUSessionID.read(c3), {==}, v, c2, e)
+        case Nil{}:
+          PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}, B.Short{}, v, c2, e)
+        case q0 <> q1 <> more:
+          PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}, B.Short{}, v, c2, e)
+
+def PDUSessionResourceToReleaseItemHOCmd.dv_ext(rb: Ap.Rd(Bool), +v: G.PDUSessionResourceToReleaseItemHOCmd, +c2: Ap.Cur, +e: {G.PDUSessionResourceToReleaseItemHOCmd.r_ext(rb) == Done{(v, c2)} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}) -> {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}:
+  match rb:
+    case Fail{err}:
+      PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}, err, v, c2, e)
+    case Done{(ext, +c)}:
+      match ext:
+        case True{}:
+          PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}, B.Unsupported{1}, v, c2, e)
+        case False{}:
+          PDUSessionResourceToReleaseItemHOCmd.dv_bm(Ap.Bits.read(1n, c), v, c2, e)
+
+def GL.ngap.PDUSessionResourceToReleaseItemHOCmd.decode_valid(c, v, c2, e):
+  PDUSessionResourceToReleaseItemHOCmd.dv_ext(Ap.Bit.read(c), v, c2, e)
+
+def PDUSessionResourceToReleaseItemHOCmd.sx_iE_Extensions.go(+p_iE_Extensions: Bool, +pDUSessionID: G.PDUSessionID(), +handoverPreparationUnsuccessfulTransfer: G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer(), +rem: Nat, +bits: Ap.Bits(), +ri: Nat, +bi: Ap.Bits(), +iE_Extensions: Maybe<&2, List<&2, Fr.Ie>>, +r3: Nat, +b3: Ap.Bits(), +v: G.PDUSessionResourceToReleaseItemHOCmd, +rem2: Nat, +bits2: Ap.Bits(), +e: {Done{(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, Ap.Cur{r3, b3})} == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}, pre: {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.PDUSessionID.write(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), bi)))) : Ap.Bits()}, +pr: {ri == G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))) : Nat}, s: ({bi == G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(iE_Extensions, ri, b3) : Ap.Bits()} & {r3 == G.PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(iE_Extensions, ri) : Nat}) & {p_iE_Extensions == Fr.Present(List<&2, Fr.Ie>, iE_Extensions) : Bool}) -> PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2):
+  (s12, s3) = s
+  (s1, s2) = s12
+  ev = Equal.cong(Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd), G.PDUSessionResourceToReleaseItemHOCmd, y => PA.Rd.value(G.PDUSessionResourceToReleaseItemHOCmd, y, v), Done{(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, Ap.Cur{r3, b3})}, Done{(v, Ap.Cur{rem2, bits2})}, e)
+  +ec = Equal.cong(Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd), Ap.Cur, y => PA.Rd.cur(G.PDUSessionResourceToReleaseItemHOCmd, y, Ap.Cur{rem2, bits2}), Done{(G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, Ap.Cur{r3, b3})}, Done{(v, Ap.Cur{rem2, bits2})}, e)
+  eb = Equal.cong(Ap.Cur, Ap.Bits(), x => PA.Cur.bits(x), Ap.Cur{r3, b3}, Ap.Cur{rem2, bits2}, ec)
+  er = Equal.cong(Ap.Cur, Nat, x => PA.Cur.rem(x), Ap.Cur{r3, b3}, Ap.Cur{rem2, bits2}, ec)
+  %ev : PDUSessionResourceToReleaseItemHOCmd.Sx(bits, _, rem, rem2, bits2)
+  ((%eb : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([Fr.Present(List<&2, Fr.Ie>, iE_Extensions)], Ap.Bit.after(rem), G.PDUSessionID.write(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(iE_Extensions, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))), _))))) : Ap.Bits()}; (%s3 : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([_], Ap.Bit.after(rem), G.PDUSessionID.write(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(iE_Extensions, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))), b3))))) : Ap.Bits()}; (%pr : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.PDUSessionID.write(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), G.PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(iE_Extensions, _, b3))))) : Ap.Bits()}; (%s1 : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.PDUSessionID.write(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), _)))) : Ap.Bits()}; pre)))), (%er : {_ == G.PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(iE_Extensions, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))))) : Nat}; (%pr : {r3 == G.PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(iE_Extensions, _) : Nat}; s2)))
+
+def PDUSessionResourceToReleaseItemHOCmd.sx_iE_Extensions(+p_iE_Extensions: Bool, +pDUSessionID: G.PDUSessionID(), +handoverPreparationUnsuccessfulTransfer: G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer(), +rem: Nat, +bits: Ap.Bits(), +ri: Nat, +bi: Ap.Bits(), r: Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>), +er: {G.PDUSessionResourceToReleaseItemHOCmd.o_iE_Extensions(p_iE_Extensions, Ap.Cur{ri, bi}) == r : Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)}, +v: G.PDUSessionResourceToReleaseItemHOCmd, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseItemHOCmd.r_iE_Extensions(pDUSessionID, handoverPreparationUnsuccessfulTransfer, r) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}, pre: {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.PDUSessionID.write(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))), bi)))) : Ap.Bits()}, pr: {ri == G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)))) : Nat}) -> PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2):
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2), err, v, Ap.Cur{rem2, bits2}, e)
+    case Done{(+iE_Extensions, c3)}:
+      match c3:
+        case Ap.Cur{+r3, +b3}:
+          PDUSessionResourceToReleaseItemHOCmd.sx_iE_Extensions.go(p_iE_Extensions, pDUSessionID, handoverPreparationUnsuccessfulTransfer, rem, bits, ri, bi, iE_Extensions, r3, b3, v, rem2, bits2, e, pre, pr, PDUSessionResourceToReleaseItemHOCmd.o_sx_iE_Extensions(p_iE_Extensions, ri, bi, iE_Extensions, r3, b3, er))
+
+def PDUSessionResourceToReleaseItemHOCmd.sx_handoverPreparationUnsuccessfulTransfer.go(+p_iE_Extensions: Bool, +pDUSessionID: G.PDUSessionID(), +rem: Nat, +bits: Ap.Bits(), +ri: Nat, +bi: Ap.Bits(), +handoverPreparationUnsuccessfulTransfer: G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer(), +r3: Nat, +b3: Ap.Bits(), +v: G.PDUSessionResourceToReleaseItemHOCmd, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseItemHOCmd.r_iE_Extensions(pDUSessionID, handoverPreparationUnsuccessfulTransfer, G.PDUSessionResourceToReleaseItemHOCmd.o_iE_Extensions(p_iE_Extensions, Ap.Cur{r3, b3})) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}, pre: {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.PDUSessionID.write(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)), bi))) : Ap.Bits()}, +pr: {ri == G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))) : Nat}, s: {bi == G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, ri, b3) : Ap.Bits()} & {r3 == G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, ri) : Nat}) -> PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2):
+  (s1, s2) = s
+  PDUSessionResourceToReleaseItemHOCmd.sx_iE_Extensions(p_iE_Extensions, pDUSessionID, handoverPreparationUnsuccessfulTransfer, rem, bits, r3, b3, G.PDUSessionResourceToReleaseItemHOCmd.o_iE_Extensions(p_iE_Extensions, Ap.Cur{r3, b3}), {==}, v, rem2, bits2, e, (%pr : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.PDUSessionID.write(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)), G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, _, b3)))) : Ap.Bits()}; (%s1 : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.PDUSessionID.write(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)), _))) : Ap.Bits()}; pre)), (%pr : {r3 == G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, _) : Nat}; s2))
+
+def PDUSessionResourceToReleaseItemHOCmd.sx_handoverPreparationUnsuccessfulTransfer(+p_iE_Extensions: Bool, +pDUSessionID: G.PDUSessionID(), +rem: Nat, +bits: Ap.Bits(), +ri: Nat, +bi: Ap.Bits(), r: Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer()), +er: {G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.read(Ap.Cur{ri, bi}) == r : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer())}, +v: G.PDUSessionResourceToReleaseItemHOCmd, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseItemHOCmd.r_handoverPreparationUnsuccessfulTransfer(p_iE_Extensions, pDUSessionID, r) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}, pre: {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.PDUSessionID.write(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem)), bi))) : Ap.Bits()}, pr: {ri == G.PDUSessionID.after(pDUSessionID, Ap.Bits.after(1n, Ap.Bit.after(rem))) : Nat}) -> PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2):
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2), err, v, Ap.Cur{rem2, bits2}, e)
+    case Done{(+handoverPreparationUnsuccessfulTransfer, c3)}:
+      match c3:
+        case Ap.Cur{+r3, +b3}:
+          PDUSessionResourceToReleaseItemHOCmd.sx_handoverPreparationUnsuccessfulTransfer.go(p_iE_Extensions, pDUSessionID, rem, bits, ri, bi, handoverPreparationUnsuccessfulTransfer, r3, b3, v, rem2, bits2, e, pre, pr, GL.ngap.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.suffix(ri, bi, handoverPreparationUnsuccessfulTransfer, r3, b3, er))
+
+def PDUSessionResourceToReleaseItemHOCmd.sx_pDUSessionID.go(+p_iE_Extensions: Bool, +rem: Nat, +bits: Ap.Bits(), +ri: Nat, +bi: Ap.Bits(), +pDUSessionID: G.PDUSessionID(), +r3: Nat, +b3: Ap.Bits(), +v: G.PDUSessionResourceToReleaseItemHOCmd, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseItemHOCmd.r_handoverPreparationUnsuccessfulTransfer(p_iE_Extensions, pDUSessionID, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.read(Ap.Cur{r3, b3})) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}, pre: {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), bi)) : Ap.Bits()}, +pr: {ri == Ap.Bits.after(1n, Ap.Bit.after(rem)) : Nat}, s: {bi == G.PDUSessionID.write(pDUSessionID, ri, b3) : Ap.Bits()} & {r3 == G.PDUSessionID.after(pDUSessionID, ri) : Nat}) -> PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2):
+  (s1, s2) = s
+  PDUSessionResourceToReleaseItemHOCmd.sx_handoverPreparationUnsuccessfulTransfer(p_iE_Extensions, pDUSessionID, rem, bits, r3, b3, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.read(Ap.Cur{r3, b3}), {==}, v, rem2, bits2, e, (%pr : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), G.PDUSessionID.write(pDUSessionID, _, b3))) : Ap.Bits()}; (%s1 : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), _)) : Ap.Bits()}; pre)), (%pr : {r3 == G.PDUSessionID.after(pDUSessionID, _) : Nat}; s2))
+
+def PDUSessionResourceToReleaseItemHOCmd.sx_pDUSessionID(+p_iE_Extensions: Bool, +rem: Nat, +bits: Ap.Bits(), +ri: Nat, +bi: Ap.Bits(), r: Ap.Rd(G.PDUSessionID()), +er: {G.PDUSessionID.read(Ap.Cur{ri, bi}) == r : Ap.Rd(G.PDUSessionID())}, +v: G.PDUSessionResourceToReleaseItemHOCmd, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseItemHOCmd.r_pDUSessionID(p_iE_Extensions, r) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}, pre: {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], Ap.Bit.after(rem), bi)) : Ap.Bits()}, pr: {ri == Ap.Bits.after(1n, Ap.Bit.after(rem)) : Nat}) -> PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2):
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2), err, v, Ap.Cur{rem2, bits2}, e)
+    case Done{(+pDUSessionID, c3)}:
+      match c3:
+        case Ap.Cur{+r3, +b3}:
+          PDUSessionResourceToReleaseItemHOCmd.sx_pDUSessionID.go(p_iE_Extensions, rem, bits, ri, bi, pDUSessionID, r3, b3, v, rem2, bits2, e, pre, pr, GL.ngap.PDUSessionID.suffix(ri, bi, pDUSessionID, r3, b3, er))
+
+def PDUSessionResourceToReleaseItemHOCmd.sx_bm.go(+rem: Nat, +bits: Ap.Bits(), +r0: Nat, +b0: Ap.Bits(), +p_iE_Extensions: Bool, +r1: Nat, +b1: Ap.Bits(), +v: G.PDUSessionResourceToReleaseItemHOCmd, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseItemHOCmd.r_pDUSessionID(p_iE_Extensions, G.PDUSessionID.read(Ap.Cur{r1, b1})) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}, pre: {bits == Ap.Bit.write(False{}, rem, b0) : Ap.Bits()}, +pr: {r0 == Ap.Bit.after(rem) : Nat}, s: PC.Canon(b0, Ap.Bits.write([p_iE_Extensions], r0, b1), r1, Ap.Bits.after(1n, r0)) & {List.length(&2, Bool, [p_iE_Extensions]) == 1n : Nat}) -> PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2):
+  (cn, len) = s
+  (s1, s2) = cn
+  PDUSessionResourceToReleaseItemHOCmd.sx_pDUSessionID(p_iE_Extensions, rem, bits, r1, b1, G.PDUSessionID.read(Ap.Cur{r1, b1}), {==}, v, rem2, bits2, e, (%pr : {bits == Ap.Bit.write(False{}, rem, Ap.Bits.write([p_iE_Extensions], _, b1)) : Ap.Bits()}; (%s1 : {bits == Ap.Bit.write(False{}, rem, _) : Ap.Bits()}; pre)), (%pr : {r1 == Ap.Bits.after(1n, _) : Nat}; s2))
+
+def PDUSessionResourceToReleaseItemHOCmd.sx_bm(+rem: Nat, +bits: Ap.Bits(), +r0: Nat, +b0: Ap.Bits(), r: Ap.Rd(Ap.Bits()), +er: {Ap.Bits.read(1n, Ap.Cur{r0, b0}) == r : Ap.Rd(Ap.Bits())}, +v: G.PDUSessionResourceToReleaseItemHOCmd, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseItemHOCmd.r_bm(r) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}, pre: {bits == Ap.Bit.write(False{}, rem, b0) : Ap.Bits()}, pr: {r0 == Ap.Bit.after(rem) : Nat}) -> PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2):
+  match r:
+    case Fail{err}:
+      PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2), err, v, Ap.Cur{rem2, bits2}, e)
+    case Done{(bm, c1)}:
+      match bm:
+        case +p_iE_Extensions <> Nil{}:
+          match c1:
+            case Ap.Cur{+r1, +b1}:
+              PDUSessionResourceToReleaseItemHOCmd.sx_bm.go(rem, bits, r0, b0, p_iE_Extensions, r1, b1, v, rem2, bits2, e, pre, pr, PC.Bits.sx(1n, r0, b0, [p_iE_Extensions], r1, b1, er))
+        case Nil{}:
+          PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2), B.Short{}, v, Ap.Cur{rem2, bits2}, e)
+        case q0 <> q1 <> more:
+          PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2), B.Short{}, v, Ap.Cur{rem2, bits2}, e)
+
+def PDUSessionResourceToReleaseItemHOCmd.sx(+rem: Nat, bits: Ap.Bits(), +v: G.PDUSessionResourceToReleaseItemHOCmd, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseItemHOCmd.read(Ap.Cur{rem, bits}) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}) -> PDUSessionResourceToReleaseItemHOCmd.Sx(bits, v, rem, rem2, bits2):
+  match bits:
+    case Nil{}:
+      PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, PDUSessionResourceToReleaseItemHOCmd.Sx([], v, rem, rem2, bits2), B.Short{}, v, Ap.Cur{rem2, bits2}, e)
+    case b <> +rest:
+      match b:
+        case True{}:
+          PA.Rd.absurd(G.PDUSessionResourceToReleaseItemHOCmd, PDUSessionResourceToReleaseItemHOCmd.Sx(True{} <> rest, v, rem, rem2, bits2), B.Unsupported{1}, v, Ap.Cur{rem2, bits2}, e)
+        case False{}:
+          PDUSessionResourceToReleaseItemHOCmd.sx_bm(rem, False{} <> rest, Ap.Bit.after(rem), rest, Ap.Bits.read(1n, Ap.Cur{Ap.Bit.after(rem), rest}), {==}, v, rem2, bits2, e, {==}, {==})
+
+def GL.ngap.PDUSessionResourceToReleaseItemHOCmd.suffix(rem, bits, v, rem2, bits2, e):
+  PDUSessionResourceToReleaseItemHOCmd.sx(rem, bits, v, rem2, bits2, e)
+
+def PDUSessionResourceToReleaseListHOCmd.Sx(+bits: Ap.Bits(), +v: G.PDUSessionResourceToReleaseListHOCmd(), +rem: Nat, rem2: Nat, bits2: Ap.Bits()) -> Type:
+  {bits == G.PDUSessionResourceToReleaseListHOCmd.write(v, rem, bits2) : Ap.Bits()} & {rem2 == G.PDUSessionResourceToReleaseListHOCmd.after(v, rem) : Nat}
+
+def PDUSessionResourceToReleaseListHOCmd.items_rt(xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +rem: Nat, +rest: Ap.Bits(), +av: {G.PDUSessionResourceToReleaseListHOCmd.all_valid(xs) == True{} : Bool}) -> {Done{(xs, Ap.Cur{G.PDUSessionResourceToReleaseListHOCmd.items_after(xs, rem), rest})} == G.PDUSessionResourceToReleaseListHOCmd.items(List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs), Ap.Cur{rem, G.PDUSessionResourceToReleaseListHOCmd.items_write(xs, rem, rest)}) : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}:
+  match xs:
+    case Nil{}:
+      {==}
+    case +x <> +more:
+      ir = Equal.sym(Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd), G.PDUSessionResourceToReleaseItemHOCmd.read(Ap.Cur{rem, G.PDUSessionResourceToReleaseItemHOCmd.write(x, rem, G.PDUSessionResourceToReleaseListHOCmd.items_write(more, G.PDUSessionResourceToReleaseItemHOCmd.after(x, rem), rest))}), Done{(x, Ap.Cur{G.PDUSessionResourceToReleaseItemHOCmd.after(x, rem), G.PDUSessionResourceToReleaseListHOCmd.items_write(more, G.PDUSessionResourceToReleaseItemHOCmd.after(x, rem), rest)})}, GL.ngap.PDUSessionResourceToReleaseItemHOCmd.roundtrip(x, rem, G.PDUSessionResourceToReleaseListHOCmd.items_write(more, G.PDUSessionResourceToReleaseItemHOCmd.after(x, rem), rest), P.Bool.and_true_l(G.PDUSessionResourceToReleaseItemHOCmd.valid(x), G.PDUSessionResourceToReleaseListHOCmd.all_valid(more), av)))
+      %ir : {Done{(x <> more, Ap.Cur{G.PDUSessionResourceToReleaseListHOCmd.items_after(x <> more, rem), rest})} == G.PDUSessionResourceToReleaseListHOCmd.next(_, c2 => G.PDUSessionResourceToReleaseListHOCmd.items(List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, more), c2)) : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}
+      ih = PDUSessionResourceToReleaseListHOCmd.items_rt(more, G.PDUSessionResourceToReleaseItemHOCmd.after(x, rem), rest, P.Bool.and_true_r(G.PDUSessionResourceToReleaseItemHOCmd.valid(x), G.PDUSessionResourceToReleaseListHOCmd.all_valid(more), av))
+      %ih : {Done{(x <> more, Ap.Cur{G.PDUSessionResourceToReleaseListHOCmd.items_after(x <> more, rem), rest})} == G.PDUSessionResourceToReleaseListHOCmd.cons(x, _) : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}
+      {==}
+
+def PDUSessionResourceToReleaseListHOCmd.rt(+xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +rem: Nat, +rest: Ap.Bits(), +ok: {G.PDUSessionResourceToReleaseListHOCmd.valid(xs) == True{} : Bool}) -> {G.PDUSessionResourceToReleaseListHOCmd.read(Ap.Cur{rem, G.PDUSessionResourceToReleaseListHOCmd.write(xs, rem, rest)}) == Done{(xs, Ap.Cur{G.PDUSessionResourceToReleaseListHOCmd.after(xs, rem), rest})} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}:
+  sr = Equal.sym(Ap.Rd(Nat), Ap.Size.read(True{}, 8n, 1n, 255n, Ap.Cur{rem, Ap.Size.write(True{}, 8n, 1n, List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs), rem, G.PDUSessionResourceToReleaseListHOCmd.items_write(xs, Ap.Size.after(True{}, 8n, rem), rest))}), Done{(List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs), Ap.Cur{Ap.Size.after(True{}, 8n, rem), G.PDUSessionResourceToReleaseListHOCmd.items_write(xs, Ap.Size.after(True{}, 8n, rem), rest)})}, L.aper.size.roundtrip(True{}, 8n, 1n, 255n, List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs), rem, G.PDUSessionResourceToReleaseListHOCmd.items_write(xs, Ap.Size.after(True{}, 8n, rem), rest), P.Bool.and_true_l(Ap.Size.valid(1n, 255n, List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs)), G.PDUSessionResourceToReleaseListHOCmd.all_valid(xs), ok), {==}))
+  %sr : {G.PDUSessionResourceToReleaseListHOCmd.count(_) == Done{(xs, Ap.Cur{G.PDUSessionResourceToReleaseListHOCmd.after(xs, rem), rest})} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}
+  Equal.sym(Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>), Done{(xs, Ap.Cur{G.PDUSessionResourceToReleaseListHOCmd.items_after(xs, Ap.Size.after(True{}, 8n, rem)), rest})}, G.PDUSessionResourceToReleaseListHOCmd.items(List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs), Ap.Cur{Ap.Size.after(True{}, 8n, rem), G.PDUSessionResourceToReleaseListHOCmd.items_write(xs, Ap.Size.after(True{}, 8n, rem), rest)}), PDUSessionResourceToReleaseListHOCmd.items_rt(xs, Ap.Size.after(True{}, 8n, rem), rest, P.Bool.and_true_r(Ap.Size.valid(1n, 255n, List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs)), G.PDUSessionResourceToReleaseListHOCmd.all_valid(xs), ok)))
+
+def GL.ngap.PDUSessionResourceToReleaseListHOCmd.roundtrip(v, rem, rest, ok):
+  PDUSessionResourceToReleaseListHOCmd.rt(v, rem, rest, ok)
+
+def PDUSessionResourceToReleaseListHOCmd.Spec(xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, n: Nat) -> Type:
+  {G.PDUSessionResourceToReleaseListHOCmd.all_valid(xs) == True{} : Bool} & {List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs) == n : Nat}
+
+def PDUSessionResourceToReleaseListHOCmd.spec.finish(+p: Nat, +x: G.PDUSessionResourceToReleaseItemHOCmd, +xs2: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, vi: {G.PDUSessionResourceToReleaseItemHOCmd.valid(x) == True{} : Bool}, s: PDUSessionResourceToReleaseListHOCmd.Spec(xs2, p)) -> PDUSessionResourceToReleaseListHOCmd.Spec(x <> xs2, 1n+p):
+  (av, len) = s
+  (P.Bool.and_intro(G.PDUSessionResourceToReleaseItemHOCmd.valid(x), G.PDUSessionResourceToReleaseListHOCmd.all_valid(xs2), vi, av), Equal.cong(Nat, Nat, m => 1n+m, List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs2), p, len))
+
+def PDUSessionResourceToReleaseListHOCmd.spec.cons(+p: Nat, +x: G.PDUSessionResourceToReleaseItemHOCmd, +c3: Ap.Cur, rl: Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>), +erl: {G.PDUSessionResourceToReleaseListHOCmd.items(p, c3) == rl : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}, ih: @c4: Ap.Cur -> @xs2: List<&2, G.PDUSessionResourceToReleaseItemHOCmd> -> @c5: Ap.Cur -> {G.PDUSessionResourceToReleaseListHOCmd.items(p, c4) == Done{(xs2, c5)} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)} -> PDUSessionResourceToReleaseListHOCmd.Spec(xs2, p), +xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +c2: Ap.Cur, +e: {G.PDUSessionResourceToReleaseListHOCmd.cons(x, rl) == Done{(xs, c2)} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}, vi: {G.PDUSessionResourceToReleaseItemHOCmd.valid(x) == True{} : Bool}) -> PDUSessionResourceToReleaseListHOCmd.Spec(xs, 1n+p):
+  match rl:
+    case Fail{err}:
+      PA.Rd.absurd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, PDUSessionResourceToReleaseListHOCmd.Spec(xs, 1n+p), err, xs, c2, e)
+    case Done{(+xs2, +c5)}:
+      ev = Equal.cong(Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>), List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, y => PA.Rd.value(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, y, xs), Done{(x <> xs2, c5)}, Done{(xs, c2)}, e)
+      %ev : PDUSessionResourceToReleaseListHOCmd.Spec(_, 1n+p)
+      PDUSessionResourceToReleaseListHOCmd.spec.finish(p, x, xs2, vi, ih(c3, xs2, c5, erl))
+
+def PDUSessionResourceToReleaseListHOCmd.spec.step(+p: Nat, +c: Ap.Cur, ri: Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd), +eri: {G.PDUSessionResourceToReleaseItemHOCmd.read(c) == ri : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}, ih: @c4: Ap.Cur -> @xs2: List<&2, G.PDUSessionResourceToReleaseItemHOCmd> -> @c5: Ap.Cur -> {G.PDUSessionResourceToReleaseListHOCmd.items(p, c4) == Done{(xs2, c5)} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)} -> PDUSessionResourceToReleaseListHOCmd.Spec(xs2, p), +xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +c2: Ap.Cur, +e: {G.PDUSessionResourceToReleaseListHOCmd.next(ri, c4 => G.PDUSessionResourceToReleaseListHOCmd.items(p, c4)) == Done{(xs, c2)} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}) -> PDUSessionResourceToReleaseListHOCmd.Spec(xs, 1n+p):
+  match ri:
+    case Fail{err}:
+      PA.Rd.absurd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, PDUSessionResourceToReleaseListHOCmd.Spec(xs, 1n+p), err, xs, c2, e)
+    case Done{(+x, +c3)}:
+      PDUSessionResourceToReleaseListHOCmd.spec.cons(p, x, c3, G.PDUSessionResourceToReleaseListHOCmd.items(p, c3), {==}, ih, xs, c2, e, GL.ngap.PDUSessionResourceToReleaseItemHOCmd.decode_valid(c, x, c3, eri))
+
+def PDUSessionResourceToReleaseListHOCmd.spec(n: Nat, +c: Ap.Cur, +xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +c2: Ap.Cur, +e: {G.PDUSessionResourceToReleaseListHOCmd.items(n, c) == Done{(xs, c2)} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}) -> PDUSessionResourceToReleaseListHOCmd.Spec(xs, n):
+  match n:
+    case 0n:
+      ev = Equal.cong(Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>), List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, y => PA.Rd.value(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, y, xs), Done{([], c)}, Done{(xs, c2)}, e)
+      %ev : PDUSessionResourceToReleaseListHOCmd.Spec(_, 0n)
+      ({==}, {==})
+    case 1n++p:
+      PDUSessionResourceToReleaseListHOCmd.spec.step(p, c, G.PDUSessionResourceToReleaseItemHOCmd.read(c), {==}, c4 => xs2 => c5 => e2 => PDUSessionResourceToReleaseListHOCmd.spec(p, c4, xs2, c5, e2), xs, c2, e)
+
+def PDUSessionResourceToReleaseListHOCmd.dv.finish(+n: Nat, +xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, sv: {Ap.Size.valid(1n, 255n, n) == True{} : Bool}, s: PDUSessionResourceToReleaseListHOCmd.Spec(xs, n)) -> {G.PDUSessionResourceToReleaseListHOCmd.valid(xs) == True{} : Bool}:
+  (av, len) = s
+  slen = Equal.sym(Nat, List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs), n, len)
+  P.Bool.and_intro(Ap.Size.valid(1n, 255n, List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs)), G.PDUSessionResourceToReleaseListHOCmd.all_valid(xs), (%slen : {Ap.Size.valid(1n, 255n, _) == True{} : Bool}; sv), av)
+
+def PDUSessionResourceToReleaseListHOCmd.dv(+c0: Ap.Cur, rn: Ap.Rd(Nat), +ern: {Ap.Size.read(True{}, 8n, 1n, 255n, c0) == rn : Ap.Rd(Nat)}, +xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +c2: Ap.Cur, +e: {G.PDUSessionResourceToReleaseListHOCmd.count(rn) == Done{(xs, c2)} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}) -> {G.PDUSessionResourceToReleaseListHOCmd.valid(xs) == True{} : Bool}:
+  match rn:
+    case Fail{err}:
+      PA.Rd.absurd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, {G.PDUSessionResourceToReleaseListHOCmd.valid(xs) == True{} : Bool}, err, xs, c2, e)
+    case Done{(+n, +c)}:
+      PDUSessionResourceToReleaseListHOCmd.dv.finish(n, xs, L.aper.size.decode_valid(True{}, 8n, 1n, 255n, c0, n, c, ern), PDUSessionResourceToReleaseListHOCmd.spec(n, c, xs, c2, e))
+
+def GL.ngap.PDUSessionResourceToReleaseListHOCmd.decode_valid(c, v, c2, e):
+  PDUSessionResourceToReleaseListHOCmd.dv(c, Ap.Size.read(True{}, 8n, 1n, 255n, c), {==}, v, c2, e)
+
+def PDUSessionResourceToReleaseListHOCmd.Sxi(+bits: Ap.Bits(), +xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +rem: Nat, rem2: Nat, +bits2: Ap.Bits(), k: Nat) -> Type:
+  ({bits == G.PDUSessionResourceToReleaseListHOCmd.items_write(xs, rem, bits2) : Ap.Bits()} & {rem2 == G.PDUSessionResourceToReleaseListHOCmd.items_after(xs, rem) : Nat}) & {List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs) == k : Nat}
+
+def PDUSessionResourceToReleaseListHOCmd.sx.finish(+p: Nat, +rem: Nat, +bits: Ap.Bits(), +x: G.PDUSessionResourceToReleaseItemHOCmd, +r3: Nat, +b3: Ap.Bits(), +xs2: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +r5: Nat, +b5: Ap.Bits(), +rem2: Nat, +bits2: Ap.Bits(), si: {bits == G.PDUSessionResourceToReleaseItemHOCmd.write(x, rem, b3) : Ap.Bits()} & {r3 == G.PDUSessionResourceToReleaseItemHOCmd.after(x, rem) : Nat}, s: PDUSessionResourceToReleaseListHOCmd.Sxi(b3, xs2, r3, r5, b5, p), eb: {b5 == bits2 : Ap.Bits()}, er: {r5 == rem2 : Nat}) -> PDUSessionResourceToReleaseListHOCmd.Sxi(bits, x <> xs2, rem, rem2, bits2, 1n+p):
+  (i1, +i2) = si
+  (cn, len) = s
+  (h1, h2) = cn
+  (((%i2 : {bits == G.PDUSessionResourceToReleaseItemHOCmd.write(x, rem, G.PDUSessionResourceToReleaseListHOCmd.items_write(xs2, _, bits2)) : Ap.Bits()}; (%eb : {bits == G.PDUSessionResourceToReleaseItemHOCmd.write(x, rem, G.PDUSessionResourceToReleaseListHOCmd.items_write(xs2, r3, _)) : Ap.Bits()}; (%h1 : {bits == G.PDUSessionResourceToReleaseItemHOCmd.write(x, rem, _) : Ap.Bits()}; i1))), (%er : {_ == G.PDUSessionResourceToReleaseListHOCmd.items_after(xs2, G.PDUSessionResourceToReleaseItemHOCmd.after(x, rem)) : Nat}; (%i2 : {r5 == G.PDUSessionResourceToReleaseListHOCmd.items_after(xs2, _) : Nat}; h2))), Equal.cong(Nat, Nat, m => 1n+m, List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs2), p, len))
+
+def PDUSessionResourceToReleaseListHOCmd.sx.cons(+p: Nat, +rem: Nat, +bits: Ap.Bits(), +x: G.PDUSessionResourceToReleaseItemHOCmd, +r3: Nat, +b3: Ap.Bits(), rl: Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>), +erl: {G.PDUSessionResourceToReleaseListHOCmd.items(p, Ap.Cur{r3, b3}) == rl : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}, ih: @b4: Ap.Bits() -> @r4: Nat -> @xs2: List<&2, G.PDUSessionResourceToReleaseItemHOCmd> -> @r5: Nat -> @b5: Ap.Bits() -> {G.PDUSessionResourceToReleaseListHOCmd.items(p, Ap.Cur{r4, b4}) == Done{(xs2, Ap.Cur{r5, b5})} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)} -> PDUSessionResourceToReleaseListHOCmd.Sxi(b4, xs2, r4, r5, b5, p), +xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseListHOCmd.cons(x, rl) == Done{(xs, Ap.Cur{rem2, bits2})} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}, si: {bits == G.PDUSessionResourceToReleaseItemHOCmd.write(x, rem, b3) : Ap.Bits()} & {r3 == G.PDUSessionResourceToReleaseItemHOCmd.after(x, rem) : Nat}) -> PDUSessionResourceToReleaseListHOCmd.Sxi(bits, xs, rem, rem2, bits2, 1n+p):
+  match rl:
+    case Fail{err}:
+      PA.Rd.absurd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, PDUSessionResourceToReleaseListHOCmd.Sxi(bits, xs, rem, rem2, bits2, 1n+p), err, xs, Ap.Cur{rem2, bits2}, e)
+    case Done{(+xs2, c5)}:
+      match c5:
+        case Ap.Cur{+r5, +b5}:
+          ev = Equal.cong(Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>), List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, y => PA.Rd.value(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, y, xs), Done{(x <> xs2, Ap.Cur{r5, b5})}, Done{(xs, Ap.Cur{rem2, bits2})}, e)
+          +ec = Equal.cong(Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>), Ap.Cur, y => PA.Rd.cur(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, y, Ap.Cur{rem2, bits2}), Done{(x <> xs2, Ap.Cur{r5, b5})}, Done{(xs, Ap.Cur{rem2, bits2})}, e)
+          %ev : PDUSessionResourceToReleaseListHOCmd.Sxi(bits, _, rem, rem2, bits2, 1n+p)
+          PDUSessionResourceToReleaseListHOCmd.sx.finish(p, rem, bits, x, r3, b3, xs2, r5, b5, rem2, bits2, si, ih(b3, r3, xs2, r5, b5, erl), Equal.cong(Ap.Cur, Ap.Bits(), y => PA.Cur.bits(y), Ap.Cur{r5, b5}, Ap.Cur{rem2, bits2}, ec), Equal.cong(Ap.Cur, Nat, y => PA.Cur.rem(y), Ap.Cur{r5, b5}, Ap.Cur{rem2, bits2}, ec))
+
+def PDUSessionResourceToReleaseListHOCmd.sx.step(+p: Nat, +rem: Nat, +bits: Ap.Bits(), ri: Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd), +eri: {G.PDUSessionResourceToReleaseItemHOCmd.read(Ap.Cur{rem, bits}) == ri : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}, ih: @b4: Ap.Bits() -> @r4: Nat -> @xs2: List<&2, G.PDUSessionResourceToReleaseItemHOCmd> -> @r5: Nat -> @b5: Ap.Bits() -> {G.PDUSessionResourceToReleaseListHOCmd.items(p, Ap.Cur{r4, b4}) == Done{(xs2, Ap.Cur{r5, b5})} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)} -> PDUSessionResourceToReleaseListHOCmd.Sxi(b4, xs2, r4, r5, b5, p), +xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseListHOCmd.next(ri, c4 => G.PDUSessionResourceToReleaseListHOCmd.items(p, c4)) == Done{(xs, Ap.Cur{rem2, bits2})} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}) -> PDUSessionResourceToReleaseListHOCmd.Sxi(bits, xs, rem, rem2, bits2, 1n+p):
+  match ri:
+    case Fail{err}:
+      PA.Rd.absurd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, PDUSessionResourceToReleaseListHOCmd.Sxi(bits, xs, rem, rem2, bits2, 1n+p), err, xs, Ap.Cur{rem2, bits2}, e)
+    case Done{(+x, c3)}:
+      match c3:
+        case Ap.Cur{+r3, +b3}:
+          PDUSessionResourceToReleaseListHOCmd.sx.cons(p, rem, bits, x, r3, b3, G.PDUSessionResourceToReleaseListHOCmd.items(p, Ap.Cur{r3, b3}), {==}, ih, xs, rem2, bits2, e, GL.ngap.PDUSessionResourceToReleaseItemHOCmd.suffix(rem, bits, x, r3, b3, eri))
+
+def PDUSessionResourceToReleaseListHOCmd.sx.items(k: Nat, +rem: Nat, +bits: Ap.Bits(), +xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseListHOCmd.items(k, Ap.Cur{rem, bits}) == Done{(xs, Ap.Cur{rem2, bits2})} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}) -> PDUSessionResourceToReleaseListHOCmd.Sxi(bits, xs, rem, rem2, bits2, k):
+  match k:
+    case 0n:
+      ev = Equal.cong(Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>), List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, y => PA.Rd.value(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, y, xs), Done{([], Ap.Cur{rem, bits})}, Done{(xs, Ap.Cur{rem2, bits2})}, e)
+      +ec = Equal.cong(Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>), Ap.Cur, y => PA.Rd.cur(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, y, Ap.Cur{rem2, bits2}), Done{([], Ap.Cur{rem, bits})}, Done{(xs, Ap.Cur{rem2, bits2})}, e)
+      %ev : PDUSessionResourceToReleaseListHOCmd.Sxi(bits, _, rem, rem2, bits2, 0n)
+      ((Equal.cong(Ap.Cur, Ap.Bits(), y => PA.Cur.bits(y), Ap.Cur{rem, bits}, Ap.Cur{rem2, bits2}, ec), Equal.sym(Nat, rem, rem2, Equal.cong(Ap.Cur, Nat, y => PA.Cur.rem(y), Ap.Cur{rem, bits}, Ap.Cur{rem2, bits2}, ec))), {==})
+    case 1n++p:
+      PDUSessionResourceToReleaseListHOCmd.sx.step(p, rem, bits, G.PDUSessionResourceToReleaseItemHOCmd.read(Ap.Cur{rem, bits}), {==}, b4 => r4 => xs2 => r5 => b5 => e2 => PDUSessionResourceToReleaseListHOCmd.sx.items(p, r4, b4, xs2, r5, b5, e2), xs, rem2, bits2, e)
+
+def PDUSessionResourceToReleaseListHOCmd.sx.go(+rem: Nat, +bits: Ap.Bits(), +k: Nat, +r1: Nat, +b1: Ap.Bits(), +xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +rem2: Nat, +bits2: Ap.Bits(), ss: PC.Canon(bits, Ap.Size.write(True{}, 8n, 1n, k, rem, b1), r1, Ap.Size.after(True{}, 8n, rem)), s: PDUSessionResourceToReleaseListHOCmd.Sxi(b1, xs, r1, rem2, bits2, k)) -> PDUSessionResourceToReleaseListHOCmd.Sx(bits, xs, rem, rem2, bits2):
+  (s1, +s2) = ss
+  (cn, len) = s
+  (h1, h2) = cn
+  slen = Equal.sym(Nat, List.length(&2, G.PDUSessionResourceToReleaseItemHOCmd, xs), k, len)
+  ((%slen : {bits == Ap.Size.write(True{}, 8n, 1n, _, rem, G.PDUSessionResourceToReleaseListHOCmd.items_write(xs, Ap.Size.after(True{}, 8n, rem), bits2)) : Ap.Bits()}; (%s2 : {bits == Ap.Size.write(True{}, 8n, 1n, k, rem, G.PDUSessionResourceToReleaseListHOCmd.items_write(xs, _, bits2)) : Ap.Bits()}; (%h1 : {bits == Ap.Size.write(True{}, 8n, 1n, k, rem, _) : Ap.Bits()}; s1))), (%s2 : {rem2 == G.PDUSessionResourceToReleaseListHOCmd.items_after(xs, _) : Nat}; h2))
+
+def PDUSessionResourceToReleaseListHOCmd.sx.count(+rem: Nat, +bits: Ap.Bits(), rl: Ap.Rd(Nat), +erl: {Ap.Size.read(True{}, 8n, 1n, 255n, Ap.Cur{rem, bits}) == rl : Ap.Rd(Nat)}, +xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, +rem2: Nat, +bits2: Ap.Bits(), +e: {G.PDUSessionResourceToReleaseListHOCmd.count(rl) == Done{(xs, Ap.Cur{rem2, bits2})} : Ap.Rd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>)}) -> PDUSessionResourceToReleaseListHOCmd.Sx(bits, xs, rem, rem2, bits2):
+  match rl:
+    case Fail{err}:
+      PA.Rd.absurd(List<&2, G.PDUSessionResourceToReleaseItemHOCmd>, PDUSessionResourceToReleaseListHOCmd.Sx(bits, xs, rem, rem2, bits2), err, xs, Ap.Cur{rem2, bits2}, e)
+    case Done{(+k, c1)}:
+      match c1:
+        case Ap.Cur{+r1, +b1}:
+          PDUSessionResourceToReleaseListHOCmd.sx.go(rem, bits, k, r1, b1, xs, rem2, bits2, PC.Size.sx(True{}, 8n, 1n, 255n, rem, bits, k, r1, b1, erl), PDUSessionResourceToReleaseListHOCmd.sx.items(k, r1, b1, xs, rem2, bits2, e))
+
+def GL.ngap.PDUSessionResourceToReleaseListHOCmd.suffix(rem, bits, v, rem2, bits2, e):
+  PDUSessionResourceToReleaseListHOCmd.sx.count(rem, bits, Ap.Size.read(True{}, 8n, 1n, 255n, Ap.Cur{rem, bits}), {==}, v, rem2, bits2, e)
+
 def HandoverCommand.Sx(+bits: Ap.Bits(), +v: G.HandoverCommand(), +rem: Nat, rem2: Nat, bits2: Ap.Bits()) -> Type:
   {bits == G.HandoverCommand.write(v, rem, bits2) : Ap.Bits()} & {rem2 == G.HandoverCommand.after(v, rem) : Nat}
 
@@ -29509,24 +30032,38 @@ def HandoverCancelAcknowledge.mand(+ies: List<&2, Fr.Ie>, rp: Result<&2, &2, B.E
 def GL.ngap.HandoverCancelAcknowledge.mandatory(ies, v, e):
   HandoverCancelAcknowledge.mand(ies, Fr.View.prelude(GV.HandoverCancelAcknowledge.known(), ies), {==}, v, e)
 
-def HandoverCommand.mand.v_targettosource_transparentcontainer(+ies: List<&2, Fr.Ie>, +amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), +ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), +handovertype: G.HandoverType(), +pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, m: Maybe<&2, B.Bytes()>, +em: {Fr.Ies.lookup(106, ies) == m : Maybe<&2, B.Bytes()>}, +v: GV.HandoverCommand.View, +e: {GV.HandoverCommand.v_targettosource_transparentcontainer(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, m) == Done{v} : Result<&2, &2, B.Err, GV.HandoverCommand.View>}, +nd: {Fr.Ies.no_dups(ies) == True{} : Bool}) -> {Fr.Ies.occurrences(106, ies) == 1n : Nat}:
+def HandoverCommand.mand.v_targettosource_transparentcontainer(+ies: List<&2, Fr.Ie>, +amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), +ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), +handovertype: G.HandoverType(), +pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, +pdusessionresourcetoreleaselisthocmd: Maybe<&2, G.PDUSessionResourceToReleaseListHOCmd()>, m: Maybe<&2, B.Bytes()>, +em: {Fr.Ies.lookup(106, ies) == m : Maybe<&2, B.Bytes()>}, +v: GV.HandoverCommand.View, +e: {GV.HandoverCommand.v_targettosource_transparentcontainer(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, pdusessionresourcetoreleaselisthocmd, m) == Done{v} : Result<&2, &2, B.Err, GV.HandoverCommand.View>}, +nd: {Fr.Ies.no_dups(ies) == True{} : Bool}) -> {Fr.Ies.occurrences(106, ies) == 1n : Nat}:
   match m:
     case None{}:
       PF.View.absurd(GV.HandoverCommand.View, {Fr.Ies.occurrences(106, ies) == 1n : Nat}, B.Invalid{106}, v, e)
     case Some{+bs}:
       PF.Ies.lookup_count(106, ies, bs, nd, em)
 
+def HandoverCommand.mand.d_pdusessionresourcetoreleaselisthocmd(+ies: List<&2, Fr.Ie>, +amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), +ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), +handovertype: G.HandoverType(), +pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, r: Result<&2, &2, B.Err, G.PDUSessionResourceToReleaseListHOCmd()>, +v: GV.HandoverCommand.View, +e: {GV.HandoverCommand.d_pdusessionresourcetoreleaselisthocmd(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, r) == Done{v} : Result<&2, &2, B.Err, GV.HandoverCommand.View>}, +nd: {Fr.Ies.no_dups(ies) == True{} : Bool}) -> {Fr.Ies.occurrences(106, ies) == 1n : Nat}:
+  match r:
+    case Fail{err}:
+      PF.View.absurd(GV.HandoverCommand.View, {Fr.Ies.occurrences(106, ies) == 1n : Nat}, err, v, e)
+    case Done{+pdusessionresourcetoreleaselisthocmd}:
+      HandoverCommand.mand.v_targettosource_transparentcontainer(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, Some{pdusessionresourcetoreleaselisthocmd}, Fr.Ies.lookup(106, ies), {==}, v, e, nd)
+
+def HandoverCommand.mand.v_pdusessionresourcetoreleaselisthocmd(+ies: List<&2, Fr.Ie>, +amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), +ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), +handovertype: G.HandoverType(), +pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, m: Maybe<&2, B.Bytes()>, +em: {Fr.Ies.lookup(78, ies) == m : Maybe<&2, B.Bytes()>}, +v: GV.HandoverCommand.View, +e: {GV.HandoverCommand.v_pdusessionresourcetoreleaselisthocmd(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, m) == Done{v} : Result<&2, &2, B.Err, GV.HandoverCommand.View>}, +nd: {Fr.Ies.no_dups(ies) == True{} : Bool}) -> {Fr.Ies.occurrences(106, ies) == 1n : Nat}:
+  match m:
+    case None{}:
+      HandoverCommand.mand.v_targettosource_transparentcontainer(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, None{}, Fr.Ies.lookup(106, ies), {==}, v, e, nd)
+    case Some{+bs}:
+      HandoverCommand.mand.d_pdusessionresourcetoreleaselisthocmd(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, Fr.View.exact(G.PDUSessionResourceToReleaseListHOCmd(), G.PDUSessionResourceToReleaseListHOCmd.read(Ap.Cur{0n, Ap.unpack(bs)})), v, e, nd)
+
 def HandoverCommand.mand.d_pdusessionresourcehandoverlist(+ies: List<&2, Fr.Ie>, +amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), +ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), +handovertype: G.HandoverType(), r: Result<&2, &2, B.Err, G.PDUSessionResourceHandoverList()>, +v: GV.HandoverCommand.View, +e: {GV.HandoverCommand.d_pdusessionresourcehandoverlist(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, r) == Done{v} : Result<&2, &2, B.Err, GV.HandoverCommand.View>}, +nd: {Fr.Ies.no_dups(ies) == True{} : Bool}) -> {Fr.Ies.occurrences(106, ies) == 1n : Nat}:
   match r:
     case Fail{err}:
       PF.View.absurd(GV.HandoverCommand.View, {Fr.Ies.occurrences(106, ies) == 1n : Nat}, err, v, e)
     case Done{+pdusessionresourcehandoverlist}:
-      HandoverCommand.mand.v_targettosource_transparentcontainer(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, Some{pdusessionresourcehandoverlist}, Fr.Ies.lookup(106, ies), {==}, v, e, nd)
+      HandoverCommand.mand.v_pdusessionresourcetoreleaselisthocmd(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, Some{pdusessionresourcehandoverlist}, Fr.Ies.lookup(78, ies), {==}, v, e, nd)
 
 def HandoverCommand.mand.v_pdusessionresourcehandoverlist(+ies: List<&2, Fr.Ie>, +amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), +ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), +handovertype: G.HandoverType(), m: Maybe<&2, B.Bytes()>, +em: {Fr.Ies.lookup(59, ies) == m : Maybe<&2, B.Bytes()>}, +v: GV.HandoverCommand.View, +e: {GV.HandoverCommand.v_pdusessionresourcehandoverlist(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, m) == Done{v} : Result<&2, &2, B.Err, GV.HandoverCommand.View>}, +nd: {Fr.Ies.no_dups(ies) == True{} : Bool}) -> {Fr.Ies.occurrences(106, ies) == 1n : Nat}:
   match m:
     case None{}:
-      HandoverCommand.mand.v_targettosource_transparentcontainer(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, None{}, Fr.Ies.lookup(106, ies), {==}, v, e, nd)
+      HandoverCommand.mand.v_pdusessionresourcetoreleaselisthocmd(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, None{}, Fr.Ies.lookup(78, ies), {==}, v, e, nd)
     case Some{+bs}:
       HandoverCommand.mand.d_pdusessionresourcehandoverlist(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, Fr.View.exact(G.PDUSessionResourceHandoverList(), G.PDUSessionResourceHandoverList.read(Ap.Cur{0n, Ap.unpack(bs)})), v, e, nd)
 

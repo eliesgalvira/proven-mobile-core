@@ -5277,6 +5277,98 @@ law ngap.PDUSessionResourceHandoverList.suffix:
   for +e: {G.PDUSessionResourceHandoverList.read(Ap.Cur{rem, bits}) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceHandoverList())}
   {bits == G.PDUSessionResourceHandoverList.write(v, rem, bits2) : Ap.Bits()} & {rem2 == G.PDUSessionResourceHandoverList.after(v, rem) : Nat}
 
+law ngap.HandoverPreparationUnsuccessfulTransfer.roundtrip:
+  for +v: G.HandoverPreparationUnsuccessfulTransfer
+  for +rem: Nat
+  for +rest: Ap.Bits()
+  for +ok: {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}
+  {G.HandoverPreparationUnsuccessfulTransfer.read(Ap.Cur{rem, G.HandoverPreparationUnsuccessfulTransfer.write(v, rem, rest)}) == Done{(v, Ap.Cur{G.HandoverPreparationUnsuccessfulTransfer.after(v, rem), rest})} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}
+
+law ngap.HandoverPreparationUnsuccessfulTransfer.decode_valid:
+  for +c: Ap.Cur
+  for +v: G.HandoverPreparationUnsuccessfulTransfer
+  for +c2: Ap.Cur
+  for +e: {G.HandoverPreparationUnsuccessfulTransfer.read(c) == Done{(v, c2)} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}
+  {G.HandoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}
+
+law ngap.HandoverPreparationUnsuccessfulTransfer.suffix:
+  for +rem: Nat
+  for +bits: Ap.Bits()
+  for +v: G.HandoverPreparationUnsuccessfulTransfer
+  for +rem2: Nat
+  for +bits2: Ap.Bits()
+  for +e: {G.HandoverPreparationUnsuccessfulTransfer.read(Ap.Cur{rem, bits}) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)}
+  {bits == G.HandoverPreparationUnsuccessfulTransfer.write(v, rem, bits2) : Ap.Bits()} & {rem2 == G.HandoverPreparationUnsuccessfulTransfer.after(v, rem) : Nat}
+
+law ngap.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.roundtrip:
+  for +v: G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer()
+  for +rem: Nat
+  for +rest: Ap.Bits()
+  for +ok: {G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}
+  {G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.read(Ap.Cur{rem, G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(v, rem, rest)}) == Done{(v, Ap.Cur{G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(v, rem), rest})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer())}
+
+law ngap.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.decode_valid:
+  for +c: Ap.Cur
+  for +v: G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer()
+  for +c2: Ap.Cur
+  for +e: {G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.read(c) == Done{(v, c2)} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer())}
+  {G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.valid(v) == True{} : Bool}
+
+law ngap.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.suffix:
+  for +rem: Nat
+  for +bits: Ap.Bits()
+  for +v: G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer()
+  for +rem2: Nat
+  for +bits2: Ap.Bits()
+  for +e: {G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.read(Ap.Cur{rem, bits}) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer())}
+  {bits == G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(v, rem, bits2) : Ap.Bits()} & {rem2 == G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(v, rem) : Nat}
+
+law ngap.PDUSessionResourceToReleaseItemHOCmd.roundtrip:
+  for +v: G.PDUSessionResourceToReleaseItemHOCmd
+  for +rem: Nat
+  for +rest: Ap.Bits()
+  for +ok: {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}
+  {G.PDUSessionResourceToReleaseItemHOCmd.read(Ap.Cur{rem, G.PDUSessionResourceToReleaseItemHOCmd.write(v, rem, rest)}) == Done{(v, Ap.Cur{G.PDUSessionResourceToReleaseItemHOCmd.after(v, rem), rest})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}
+
+law ngap.PDUSessionResourceToReleaseItemHOCmd.decode_valid:
+  for +c: Ap.Cur
+  for +v: G.PDUSessionResourceToReleaseItemHOCmd
+  for +c2: Ap.Cur
+  for +e: {G.PDUSessionResourceToReleaseItemHOCmd.read(c) == Done{(v, c2)} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}
+  {G.PDUSessionResourceToReleaseItemHOCmd.valid(v) == True{} : Bool}
+
+law ngap.PDUSessionResourceToReleaseItemHOCmd.suffix:
+  for +rem: Nat
+  for +bits: Ap.Bits()
+  for +v: G.PDUSessionResourceToReleaseItemHOCmd
+  for +rem2: Nat
+  for +bits2: Ap.Bits()
+  for +e: {G.PDUSessionResourceToReleaseItemHOCmd.read(Ap.Cur{rem, bits}) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)}
+  {bits == G.PDUSessionResourceToReleaseItemHOCmd.write(v, rem, bits2) : Ap.Bits()} & {rem2 == G.PDUSessionResourceToReleaseItemHOCmd.after(v, rem) : Nat}
+
+law ngap.PDUSessionResourceToReleaseListHOCmd.roundtrip:
+  for +v: G.PDUSessionResourceToReleaseListHOCmd()
+  for +rem: Nat
+  for +rest: Ap.Bits()
+  for +ok: {G.PDUSessionResourceToReleaseListHOCmd.valid(v) == True{} : Bool}
+  {G.PDUSessionResourceToReleaseListHOCmd.read(Ap.Cur{rem, G.PDUSessionResourceToReleaseListHOCmd.write(v, rem, rest)}) == Done{(v, Ap.Cur{G.PDUSessionResourceToReleaseListHOCmd.after(v, rem), rest})} : Ap.Rd(G.PDUSessionResourceToReleaseListHOCmd())}
+
+law ngap.PDUSessionResourceToReleaseListHOCmd.decode_valid:
+  for +c: Ap.Cur
+  for +v: G.PDUSessionResourceToReleaseListHOCmd()
+  for +c2: Ap.Cur
+  for +e: {G.PDUSessionResourceToReleaseListHOCmd.read(c) == Done{(v, c2)} : Ap.Rd(G.PDUSessionResourceToReleaseListHOCmd())}
+  {G.PDUSessionResourceToReleaseListHOCmd.valid(v) == True{} : Bool}
+
+law ngap.PDUSessionResourceToReleaseListHOCmd.suffix:
+  for +rem: Nat
+  for +bits: Ap.Bits()
+  for +v: G.PDUSessionResourceToReleaseListHOCmd()
+  for +rem2: Nat
+  for +bits2: Ap.Bits()
+  for +e: {G.PDUSessionResourceToReleaseListHOCmd.read(Ap.Cur{rem, bits}) == Done{(v, Ap.Cur{rem2, bits2})} : Ap.Rd(G.PDUSessionResourceToReleaseListHOCmd())}
+  {bits == G.PDUSessionResourceToReleaseListHOCmd.write(v, rem, bits2) : Ap.Bits()} & {rem2 == G.PDUSessionResourceToReleaseListHOCmd.after(v, rem) : Nat}
+
 law ngap.HandoverCommand.roundtrip:
   for +v: G.HandoverCommand()
   for +rem: Nat

@@ -67,9 +67,42 @@ def Ho.handed_ies(ts: List<&2, S.Tunnel>) -> List<&2, Fr.Ie>:
     case t <> more:
       [N.Ngap.ie(G.Id.PDUSessionResourceHandoverList(), Fr.Criticality.ignore(), G.PDUSessionResourceHandoverList.write(Ho.handed(t <> more), 0n, []))]
 
-# Handover Command (§9.2.3.2): the sessions the target admitted, its container.
-def Ho.command(key: U32, ran: B.Bytes(), ts: List<&2, S.Tunnel>, container: B.Bytes()) -> B.Bytes():
-  N.Ngap.pdu(Fr.Pdu.successful(), G.Proc.HandoverPreparation(), Fr.Criticality.reject(), List.append(&2, Fr.Ie, Ho.ids(key, ran, Fr.Criticality.reject()), N.Ngap.ie(G.Id.HandoverType(), Fr.Criticality.reject(), Ho.intra()) <> List.append(&2, Fr.Ie, Ho.handed_ies(ts), [N.Ngap.ie(G.Id.TargetToSource_TransparentContainer(), Fr.Criticality.reject(), G.TargetToSource_TransparentContainer.write(container, 0n, []))])))
+# The cause the source is given for a session the target did not set up: the
+# target's, or unspecified where its transfer does not read.
+def Ho.refusal(r: Ap.Rd(G.HandoverResourceAllocationUnsuccessfulTransfer)) -> G.Cause:
+  match r:
+    case Fail{e}:
+      Ho.radio(G.CauseRadioNetwork.unspecified())
+    case Done{(G.HandoverResourceAllocationUnsuccessfulTransfer{cause, diag, x}, c)}:
+      N.Ngap.known_cause(cause)
+
+def Ho.refused_items(items: G.PDUSessionResourceFailedToSetupListHOAck()) -> G.PDUSessionResourceToReleaseListHOCmd():
+  match items:
+    case Nil{}:
+      []
+    case G.PDUSessionResourceFailedToSetupItemHOAck{psi, transfer, x} <> more:
+      G.PDUSessionResourceToReleaseItemHOCmd{psi, Ap.pack(G.HandoverPreparationUnsuccessfulTransfer.write(G.HandoverPreparationUnsuccessfulTransfer{Ho.refusal(G.HandoverResourceAllocationUnsuccessfulTransfer.read(Ap.Cur{0n, Ap.unpack(transfer)})), None{}}, 0n, [])), None{}} <> Ho.refused_items(more)
+
+# The sessions the target's acknowledgement lists as failed to set up, as the
+# Handover Command names them to release (§8.4.1.2).
+def Ho.refused(failed: Maybe<&2, G.PDUSessionResourceFailedToSetupListHOAck()>) -> G.PDUSessionResourceToReleaseListHOCmd():
+  match failed:
+    case None{}:
+      []
+    case Some{items}:
+      Ho.refused_items(items)
+
+def Ho.refused_ies(refused: G.PDUSessionResourceToReleaseListHOCmd()) -> List<&2, Fr.Ie>:
+  match refused:
+    case Nil{}:
+      []
+    case i <> more:
+      [N.Ngap.ie(G.Id.PDUSessionResourceToReleaseListHOCmd(), Fr.Criticality.ignore(), G.PDUSessionResourceToReleaseListHOCmd.write(i <> more, 0n, []))]
+
+# Handover Command (§9.2.3.2): the sessions the target admitted, those it
+# refused, its container.
+def Ho.command(key: U32, ran: B.Bytes(), ts: List<&2, S.Tunnel>, refused: G.PDUSessionResourceToReleaseListHOCmd(), container: B.Bytes()) -> B.Bytes():
+  N.Ngap.pdu(Fr.Pdu.successful(), G.Proc.HandoverPreparation(), Fr.Criticality.reject(), List.append(&2, Fr.Ie, Ho.ids(key, ran, Fr.Criticality.reject()), N.Ngap.ie(G.Id.HandoverType(), Fr.Criticality.reject(), Ho.intra()) <> List.append(&2, Fr.Ie, Ho.handed_ies(ts), List.append(&2, Fr.Ie, Ho.refused_ies(refused), [N.Ngap.ie(G.Id.TargetToSource_TransparentContainer(), Fr.Criticality.reject(), G.TargetToSource_TransparentContainer.write(container, 0n, []))]))))
 
 # Handover Preparation Failure (§9.2.3.3) to the UE's owner, the source.
 def Ho.preparation_failure(+key: U32, +ue: S.Ue, cause: G.Cause) -> N.Act:
@@ -263,16 +296,17 @@ def Ho.back(+own: Bool, +key: U32, +ue: S.Ue, ctx: Sec.Nas.Ctx, nh: S.Nh, owed: 
   +room = N.Out.room(Gsm.Gsm.Told.ctx(paid))
   (S.Rephase{key, N.Out.left(S.Registered{Gsm.Gsm.Told.ctx(paid), nh, side}, Bool.or(Bool.not(own), room)), None{}}, List.append(&2, N.Act, before, List.append(&2, N.Act, Gsm.Gsm.Told.acts(paid), List.append(&2, N.Act, Ho.settle(key, ue, room, own), after))))
 
-# Handover Request Acknowledge: Handover Command to the source, under the
-# completion guard. One too large to relay is taken as never sent: the
+# Handover Request Acknowledge: Handover Command to the source, naming the
+# sessions the target admitted and those it refused, under the completion
+# guard. One too large to relay is taken as never sent: the
 # preparation guard ends the handover and releases the target.
-def Ho.commands(+assoc: U32, +stream: U32, +key: U32, +ue: S.Ue, +ran: B.Bytes(), +ts: List<&2, S.Tunnel>, container: B.Bytes(), ctx: Sec.Nas.Ctx, nh: S.Nh, owed: List<&2, U32>) -> N.GOut():
-  (S.Rephase{key, S.Handover{ctx, nh, S.Ue.assoc(ue), S.Acked{assoc, ran, stream, ts}, owed}, None{}}, [N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), key, Ho.command(key, S.Ue.ran_id(ue), ts, container)}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Info{}, "NGAP: Handover Request Acknowledge; Handover Command sent to the source"}])
+def Ho.commands(+assoc: U32, +stream: U32, +key: U32, +ue: S.Ue, +ran: B.Bytes(), +ts: List<&2, S.Tunnel>, refused: G.PDUSessionResourceToReleaseListHOCmd(), container: B.Bytes(), ctx: Sec.Nas.Ctx, nh: S.Nh, owed: List<&2, U32>) -> N.GOut():
+  (S.Rephase{key, S.Handover{ctx, nh, S.Ue.assoc(ue), S.Acked{assoc, ran, stream, ts}, owed}, None{}}, [N.UeSend{S.Ue.assoc(ue), S.Ue.stream(ue), key, Ho.command(key, S.Ue.ran_id(ue), ts, refused, container)}, N.TimerStart{Some{key}, key, N.Ue.guard_ms()}, N.Note{F.Info{}, "NGAP: Handover Request Acknowledge; Handover Command sent to the source"}])
 
-def Ho.ack_phase(+assoc: U32, +stream: U32, +key: U32, +ue: S.Ue, +ran: B.Bytes(), admitted: G.PDUSessionResourceAdmittedList(), container: B.Bytes(), p: S.Phase) -> N.GOut():
+def Ho.ack_phase(+assoc: U32, +stream: U32, +key: U32, +ue: S.Ue, +ran: B.Bytes(), admitted: G.PDUSessionResourceAdmittedList(), refused: G.PDUSessionResourceToReleaseListHOCmd(), container: B.Bytes(), p: S.Phase) -> N.GOut():
   match p:
     case S.Handover{ctx, nh, source, S.Asked{t}, owed}:
-      N.Out.fit(Ho.commands(assoc, stream, key, ue, ran, Sw.Sw.admitted(admitted), container, ctx, nh, owed), N.Out.warn("NGAP: Handover Request Acknowledge too large to relay"))
+      N.Out.fit(Ho.commands(assoc, stream, key, ue, ran, Sw.Sw.admitted(admitted), refused, container, ctx, nh, owed), N.Out.warn("NGAP: Handover Request Acknowledge too large to relay"))
     case _:
       (S.Keep{}, N.Ngap.unknown_ue(assoc))
 
@@ -454,7 +488,7 @@ def Ho.ack_of_view(+st: S.State, +assoc: U32, +stream: U32, r: Result<&2, &2, B.
     case Fail{e}:
       (S.Keep{}, N.Ngap.bad_view(assoc))
     case Done{V.HandoverRequestAcknowledge.View{+amf, +ran, admitted, failed, container, diag, npn}}:
-      N.Ue.found(Ho.by_target(st, assoc, amf), (S.Keep{}, N.Ngap.unknown_ue(assoc)), +key => +ue => Ho.ack_phase(assoc, stream, key, ue, ran, admitted, container, S.Ue.phase(ue)))
+      N.Ue.found(Ho.by_target(st, assoc, amf), (S.Keep{}, N.Ngap.unknown_ue(assoc)), +key => +ue => Ho.ack_phase(assoc, stream, key, ue, ran, admitted, Ho.refused(failed), container, S.Ue.phase(ue)))
 
 def Ho.failure_of_view(+st: S.State, +assoc: U32, r: Result<&2, &2, B.Err, V.HandoverFailure.View>) -> N.GOut():
   match r:

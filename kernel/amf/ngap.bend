@@ -1001,7 +1001,7 @@ def Out.warn(why: String) -> GOut():
   (S.Keep{}, [Note{F.Warn{}, why}])
 
 # An outcome that relays what one gNB gave to another, or the other outcome
-# where its actions do not fit in a frame: the edge exits on a longer one.
+# where its actions do not fit in a frame as long as an event's may be.
 def Acts.fit(acts: List<&2, Act>) -> Bool:
   Nat.is_le(List.length(&2, U32, F.Actions.write(F.Actions.make(Acts.render(acts)), [])), F.Frame.max())
 

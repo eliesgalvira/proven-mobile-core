@@ -13,9 +13,10 @@ import ./lib/handover.bend as H
 import ./vectors/capture-handover.bend as Capture
 
 # An association going down, or its NG Setup again, answers for every UE it
-# takes part in an N2 handover of in one Actions frame, of at most 262144
-# octets: what a UE is owed, up to 14 releases of sessions dropped during the
-# handover, may not go there. Each UE drains its own in a step of its own.
+# takes part in an N2 handover of in one Actions frame, of at most 65535
+# actions: what a UE is owed, up to 14 releases of sessions dropped during the
+# handover, does not go there, and 2241 such UEs still fit in 262144 octets.
+# Each UE drains its own in a step of its own.
 
 def octets(+o: N.Step()) -> Nat:
   List.length(&2, U32, F.Actions.write(F.Actions.make(K.Kernel.frames(o)), []))

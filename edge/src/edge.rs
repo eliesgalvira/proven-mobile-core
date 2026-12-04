@@ -68,9 +68,9 @@ impl Edge {
         self.step_to(event, SocketAddr::V4(self.upf))
     }
 
-    /// Steps the kernel. A PFCP response goes to `asker`, the source of the
-    /// UPF datagram being handled; a request goes to the UPF's N4 port
-    /// (TS 29.244 §7.2).
+    /// Steps the kernel. A PFCP request goes to the UPF's N4 port; anything
+    /// else answers the UPF datagram being handled and goes to `asker`, its
+    /// source (TS 29.244 §7.2).
     fn step_to(&mut self, event: &Event, asker: SocketAddr) -> Result<(), Error> {
         let actions = self.link.step(&entropy()?, event).map_err(Error::Kernel)?;
         let now = Instant::now();
@@ -90,7 +90,7 @@ impl Edge {
                     }
                 }
                 Action::PfcpSend(bytes) => {
-                    let to = if is_response(&bytes) { asker } else { SocketAddr::V4(self.upf) };
+                    let to = if is_request(&bytes) { SocketAddr::V4(self.upf) } else { asker };
                     if let Err(e) = self.udp.send_to(&bytes, to) {
                         eprintln!("edge: N4 send: {e}");
                     }
@@ -101,6 +101,13 @@ impl Edge {
             }
         }
         Ok(())
+    }
+
+    /// Whether the UPF sent the datagram. The answers to our requests come
+    /// from its N4 port, where the requests went; a request of its own comes
+    /// from any port of its address (TS 29.244 §7.2).
+    fn upf_sent(&self, pfcp: &[u8], from: SocketAddr) -> bool {
+        from == SocketAddr::V4(self.upf) || from.ip() == *self.upf.ip() && is_request(pfcp)
     }
 
     /// Runs until a socket thread reports a fatal error or the kernel fails,
@@ -139,9 +146,9 @@ impl Edge {
             Ok(Msg::Data(id, stream, bytes)) if self.assocs.contains_key(&id) => self.step(&Event::NgapData { assoc: id, stream, bytes }),
             Ok(Msg::Down(id)) if self.assocs.remove(&id).is_some() => self.step(&Event::NgapAssocDown(id)),
             Ok(Msg::Data(..)) | Ok(Msg::Down(_)) => Ok(()),
-            Ok(Msg::Pfcp(bytes, from)) if from.ip() == *self.upf.ip() => self.step_to(&Event::PfcpData(bytes), from),
+            Ok(Msg::Pfcp(bytes, from)) if self.upf_sent(&bytes, from) => self.step_to(&Event::PfcpData(bytes), from),
             Ok(Msg::Pfcp(_, from)) => {
-                eprintln!("edge: N4 datagram from {from} dropped: not the UPF");
+                eprintln!("edge: N4 datagram from {from} dropped: neither from the UPF's N4 port nor a request of the UPF's");
                 Ok(())
             }
             Ok(Msg::Fatal(why)) => Err(Error::Fatal(why)),
@@ -151,12 +158,12 @@ impl Edge {
     }
 }
 
-/// The PFCP response message types (TS 29.244 Table 7.3-1), read from the
+/// The PFCP request message types (TS 29.244 Table 7.3-1), read from the
 /// header's second octet.
-const PFCP_RESPONSES: [u8; 13] = [2, 4, 6, 8, 10, 11, 13, 15, 17, 51, 53, 55, 57];
+const PFCP_REQUESTS: [u8; 12] = [1, 3, 5, 7, 9, 12, 14, 16, 50, 52, 54, 56];
 
-fn is_response(pfcp: &[u8]) -> bool {
-    pfcp.get(1).is_some_and(|kind| PFCP_RESPONSES.contains(kind))
+fn is_request(pfcp: &[u8]) -> bool {
+    pfcp.get(1).is_some_and(|kind| PFCP_REQUESTS.contains(kind))
 }
 
 /// The first id after `last`, wrapping from u32::MAX to 1, that `live` does

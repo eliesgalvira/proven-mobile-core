@@ -5,6 +5,8 @@
 use std::fmt;
 use std::io::{self, Read, Write};
 
+/// The longest body of an event frame: the kernel refuses a longer one
+/// (`frame.max_length`), so what a peer sends is cut to fit before it goes.
 pub const MAX_BODY: usize = 262_144;
 /// The largest NGAP message that fits an NgapData event: the body less its kind, entropy, assoc, stream and length.
 pub const MAX_NGAP: usize = MAX_BODY - 1 - 32 - 4 - 2 - 4;
@@ -243,16 +245,21 @@ pub fn write_frame<W: Write>(w: &mut W, body: &[u8]) -> io::Result<()> {
     w.write_all(&frame(body))
 }
 
-/// One frame's body; `UnexpectedEof` when the peer closed between frames,
-/// `InvalidData` when the length word exceeds the limit.
-pub fn read_frame<R: Read>(r: &mut R) -> io::Result<Vec<u8>> {
+/// One frame's body of at most `max` bytes; `InvalidData` when the length
+/// word says more, `UnexpectedEof` when the peer closed before the last byte.
+/// The buffer grows with the bytes that arrive, so a length word alone
+/// reserves no more than `MAX_BODY`.
+pub fn read_frame<R: Read>(r: &mut R, max: usize) -> io::Result<Vec<u8>> {
     let mut len = [0u8; 4];
     r.read_exact(&mut len)?;
     let len = u32::from_be_bytes(len) as usize;
-    if len > MAX_BODY {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, format!("frame body of {len} bytes exceeds {MAX_BODY}")));
+    if len > max {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, format!("frame body of {len} bytes exceeds {max}")));
     }
-    let mut body = vec![0u8; len];
-    r.read_exact(&mut body)?;
+    let mut body = Vec::with_capacity(len.min(MAX_BODY));
+    r.take(len as u64).read_to_end(&mut body)?;
+    if body.len() < len {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
     Ok(body)
 }

@@ -149,6 +149,9 @@ def Id.PDUSessionResourceToBeSwitchedDLList() -> U32:
 def Id.PDUSessionResourceSwitchedList() -> U32:
   77
 
+def Id.PDUSessionResourceToReleaseListHOCmd() -> U32:
+  78
+
 def Id.PDUSessionResourceToReleaseListRelCmd() -> U32:
   79
 
@@ -15180,6 +15183,292 @@ def PDUSessionResourceHandoverList.items_after(xs: PDUSessionResourceHandoverLis
 def PDUSessionResourceHandoverList.after(+xs: PDUSessionResourceHandoverList(), +rem: Nat) -> Nat:
   PDUSessionResourceHandoverList.items_after(xs, Ap.Size.after(True{}, 8n, rem))
 
+# HandoverPreparationUnsuccessfulTransfer ::= SEQUENCE { cause Cause, iE-Extensions <ProtocolExtensionContainer (SIZE(1..65535)): 0 known rows> OPTIONAL, ... }
+type HandoverPreparationUnsuccessfulTransfer is Data:
+  HandoverPreparationUnsuccessfulTransfer{cause: Cause, iE_Extensions: Maybe<&2, List<&2, Fr.Ie>>}
+
+def HandoverPreparationUnsuccessfulTransfer.v_iE_Extensions(m: Maybe<&2, List<&2, Fr.Ie>>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{v}:
+      Fr.Exts.valid(v)
+
+def HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(m: Maybe<&2, List<&2, Fr.Ie>>, +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():
+  match m:
+    case None{}:
+      rest
+    case Some{v}:
+      Fr.Exts.write(v, rem, rest)
+
+def HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(m: Maybe<&2, List<&2, Fr.Ie>>, +rem: Nat) -> Nat:
+  match m:
+    case None{}:
+      rem
+    case Some{v}:
+      Fr.Exts.after(rem)
+
+def HandoverPreparationUnsuccessfulTransfer.s_iE_Extensions(r: Ap.Rd(List<&2, Fr.Ie>)) -> Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(v, c)}:
+      Done{(Some{v}, c)}
+
+def HandoverPreparationUnsuccessfulTransfer.o_iE_Extensions(p: Bool, c: Ap.Cur) -> Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>):
+  match p:
+    case False{}:
+      Done{(None{}, c)}
+    case True{}:
+      HandoverPreparationUnsuccessfulTransfer.s_iE_Extensions(Fr.Exts.read(c))
+
+def HandoverPreparationUnsuccessfulTransfer.valid(x: HandoverPreparationUnsuccessfulTransfer) -> Bool:
+  match x:
+    case HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}:
+      Bool.and(Cause.valid(cause), HandoverPreparationUnsuccessfulTransfer.v_iE_Extensions(iE_Extensions))
+
+def HandoverPreparationUnsuccessfulTransfer.r_iE_Extensions(cause: Cause, r: Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)) -> Ap.Rd(HandoverPreparationUnsuccessfulTransfer):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(iE_Extensions, c)}:
+      Done{(HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}, c)}
+
+def HandoverPreparationUnsuccessfulTransfer.r_cause(p_iE_Extensions: Bool, r: Ap.Rd(Cause)) -> Ap.Rd(HandoverPreparationUnsuccessfulTransfer):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(cause, c)}:
+      HandoverPreparationUnsuccessfulTransfer.r_iE_Extensions(cause, HandoverPreparationUnsuccessfulTransfer.o_iE_Extensions(p_iE_Extensions, c))
+
+def HandoverPreparationUnsuccessfulTransfer.r_bm(r: Ap.Rd(Ap.Bits())) -> Ap.Rd(HandoverPreparationUnsuccessfulTransfer):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(bm, c)}:
+      match bm:
+        case p_iE_Extensions <> Nil{}:
+          HandoverPreparationUnsuccessfulTransfer.r_cause(p_iE_Extensions, Cause.read(c))
+        case _:
+          Fail{B.Short{}}
+
+def HandoverPreparationUnsuccessfulTransfer.r_ext(r: Ap.Rd(Bool)) -> Ap.Rd(HandoverPreparationUnsuccessfulTransfer):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(ext, c)}:
+      match ext:
+        case True{}:
+          Fail{B.Unsupported{1}}
+        case False{}:
+          HandoverPreparationUnsuccessfulTransfer.r_bm(Ap.Bits.read(1n, c))
+
+def HandoverPreparationUnsuccessfulTransfer.read(c: Ap.Cur) -> Ap.Rd(HandoverPreparationUnsuccessfulTransfer):
+  HandoverPreparationUnsuccessfulTransfer.r_ext(Ap.Bit.read(c))
+
+def HandoverPreparationUnsuccessfulTransfer.write(x: HandoverPreparationUnsuccessfulTransfer, +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():
+  match x:
+    case HandoverPreparationUnsuccessfulTransfer{+cause, +iE_Extensions}:
+      +r0 = Ap.Bits.after(1n, Ap.Bit.after(rem))
+      +r1 = Cause.after(cause, r0)
+      Ap.Bit.write(False{}, rem, Ap.Bits.write([Fr.Present(List<&2, Fr.Ie>, iE_Extensions)], Ap.Bit.after(rem), Cause.write(cause, r0, HandoverPreparationUnsuccessfulTransfer.w_iE_Extensions(iE_Extensions, r1, rest))))
+
+def HandoverPreparationUnsuccessfulTransfer.after(x: HandoverPreparationUnsuccessfulTransfer, +rem: Nat) -> Nat:
+  match x:
+    case HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}:
+      +r0 = Ap.Bits.after(1n, Ap.Bit.after(rem))
+      +r1 = Cause.after(cause, r0)
+      +r2 = HandoverPreparationUnsuccessfulTransfer.a_iE_Extensions(iE_Extensions, r1)
+      r2
+
+# PDUSessionResourceToReleaseItemHOCmd-handoverPreparationUnsuccessfulTransfer ::= Open
+def PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer() -> Data:
+  B.Bytes()
+
+def PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.read(c: Ap.Cur) -> Ap.Rd(PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer()):
+  Ap.Open.read(c)
+
+def PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(+v: PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():
+  Ap.Open.write(v, rem, rest)
+
+def PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(+v: PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer(), +rem: Nat) -> Nat:
+  Ap.Open.after(rem)
+
+def PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.valid(+v: PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer()) -> Bool:
+  Ap.Open.valid(v)
+
+# PDUSessionResourceToReleaseItemHOCmd ::= SEQUENCE { pDUSessionID PDUSessionID, handoverPreparationUnsuccessfulTransfer OCTET STRING (CONTAINING HandoverPreparationUnsuccessfulTransfer), iE-Extensions <ProtocolExtensionContainer (SIZE(1..65535)): 0 known rows> OPTIONAL, ... }
+type PDUSessionResourceToReleaseItemHOCmd is Data:
+  PDUSessionResourceToReleaseItemHOCmd{pDUSessionID: PDUSessionID(), handoverPreparationUnsuccessfulTransfer: PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer(), iE_Extensions: Maybe<&2, List<&2, Fr.Ie>>}
+
+def PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(m: Maybe<&2, List<&2, Fr.Ie>>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{v}:
+      Fr.Exts.valid(v)
+
+def PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(m: Maybe<&2, List<&2, Fr.Ie>>, +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():
+  match m:
+    case None{}:
+      rest
+    case Some{v}:
+      Fr.Exts.write(v, rem, rest)
+
+def PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(m: Maybe<&2, List<&2, Fr.Ie>>, +rem: Nat) -> Nat:
+  match m:
+    case None{}:
+      rem
+    case Some{v}:
+      Fr.Exts.after(rem)
+
+def PDUSessionResourceToReleaseItemHOCmd.s_iE_Extensions(r: Ap.Rd(List<&2, Fr.Ie>)) -> Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(v, c)}:
+      Done{(Some{v}, c)}
+
+def PDUSessionResourceToReleaseItemHOCmd.o_iE_Extensions(p: Bool, c: Ap.Cur) -> Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>):
+  match p:
+    case False{}:
+      Done{(None{}, c)}
+    case True{}:
+      PDUSessionResourceToReleaseItemHOCmd.s_iE_Extensions(Fr.Exts.read(c))
+
+def PDUSessionResourceToReleaseItemHOCmd.valid(x: PDUSessionResourceToReleaseItemHOCmd) -> Bool:
+  match x:
+    case PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}:
+      Bool.and(PDUSessionID.valid(pDUSessionID), Bool.and(PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.valid(handoverPreparationUnsuccessfulTransfer), PDUSessionResourceToReleaseItemHOCmd.v_iE_Extensions(iE_Extensions)))
+
+def PDUSessionResourceToReleaseItemHOCmd.r_iE_Extensions(pDUSessionID: PDUSessionID(), handoverPreparationUnsuccessfulTransfer: PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer(), r: Ap.Rd(Maybe<&2, List<&2, Fr.Ie>>)) -> Ap.Rd(PDUSessionResourceToReleaseItemHOCmd):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(iE_Extensions, c)}:
+      Done{(PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}, c)}
+
+def PDUSessionResourceToReleaseItemHOCmd.r_handoverPreparationUnsuccessfulTransfer(p_iE_Extensions: Bool, pDUSessionID: PDUSessionID(), r: Ap.Rd(PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer())) -> Ap.Rd(PDUSessionResourceToReleaseItemHOCmd):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(handoverPreparationUnsuccessfulTransfer, c)}:
+      PDUSessionResourceToReleaseItemHOCmd.r_iE_Extensions(pDUSessionID, handoverPreparationUnsuccessfulTransfer, PDUSessionResourceToReleaseItemHOCmd.o_iE_Extensions(p_iE_Extensions, c))
+
+def PDUSessionResourceToReleaseItemHOCmd.r_pDUSessionID(p_iE_Extensions: Bool, r: Ap.Rd(PDUSessionID())) -> Ap.Rd(PDUSessionResourceToReleaseItemHOCmd):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(pDUSessionID, c)}:
+      PDUSessionResourceToReleaseItemHOCmd.r_handoverPreparationUnsuccessfulTransfer(p_iE_Extensions, pDUSessionID, PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.read(c))
+
+def PDUSessionResourceToReleaseItemHOCmd.r_bm(r: Ap.Rd(Ap.Bits())) -> Ap.Rd(PDUSessionResourceToReleaseItemHOCmd):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(bm, c)}:
+      match bm:
+        case p_iE_Extensions <> Nil{}:
+          PDUSessionResourceToReleaseItemHOCmd.r_pDUSessionID(p_iE_Extensions, PDUSessionID.read(c))
+        case _:
+          Fail{B.Short{}}
+
+def PDUSessionResourceToReleaseItemHOCmd.r_ext(r: Ap.Rd(Bool)) -> Ap.Rd(PDUSessionResourceToReleaseItemHOCmd):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(ext, c)}:
+      match ext:
+        case True{}:
+          Fail{B.Unsupported{1}}
+        case False{}:
+          PDUSessionResourceToReleaseItemHOCmd.r_bm(Ap.Bits.read(1n, c))
+
+def PDUSessionResourceToReleaseItemHOCmd.read(c: Ap.Cur) -> Ap.Rd(PDUSessionResourceToReleaseItemHOCmd):
+  PDUSessionResourceToReleaseItemHOCmd.r_ext(Ap.Bit.read(c))
+
+def PDUSessionResourceToReleaseItemHOCmd.write(x: PDUSessionResourceToReleaseItemHOCmd, +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():
+  match x:
+    case PDUSessionResourceToReleaseItemHOCmd{+pDUSessionID, +handoverPreparationUnsuccessfulTransfer, +iE_Extensions}:
+      +r0 = Ap.Bits.after(1n, Ap.Bit.after(rem))
+      +r1 = PDUSessionID.after(pDUSessionID, r0)
+      +r2 = PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, r1)
+      Ap.Bit.write(False{}, rem, Ap.Bits.write([Fr.Present(List<&2, Fr.Ie>, iE_Extensions)], Ap.Bit.after(rem), PDUSessionID.write(pDUSessionID, r0, PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.write(handoverPreparationUnsuccessfulTransfer, r1, PDUSessionResourceToReleaseItemHOCmd.w_iE_Extensions(iE_Extensions, r2, rest)))))
+
+def PDUSessionResourceToReleaseItemHOCmd.after(x: PDUSessionResourceToReleaseItemHOCmd, +rem: Nat) -> Nat:
+  match x:
+    case PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}:
+      +r0 = Ap.Bits.after(1n, Ap.Bit.after(rem))
+      +r1 = PDUSessionID.after(pDUSessionID, r0)
+      +r2 = PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.after(handoverPreparationUnsuccessfulTransfer, r1)
+      +r3 = PDUSessionResourceToReleaseItemHOCmd.a_iE_Extensions(iE_Extensions, r2)
+      r3
+
+# PDUSessionResourceToReleaseListHOCmd ::= SEQUENCE (SIZE(1..256)) OF PDUSessionResourceToReleaseItemHOCmd
+def PDUSessionResourceToReleaseListHOCmd() -> Data:
+  List<&2, PDUSessionResourceToReleaseItemHOCmd>
+
+def PDUSessionResourceToReleaseListHOCmd.all_valid(xs: PDUSessionResourceToReleaseListHOCmd()) -> Bool:
+  match xs:
+    case Nil{}:
+      True{}
+    case x <> more:
+      Bool.and(PDUSessionResourceToReleaseItemHOCmd.valid(x), PDUSessionResourceToReleaseListHOCmd.all_valid(more))
+
+def PDUSessionResourceToReleaseListHOCmd.valid(+xs: PDUSessionResourceToReleaseListHOCmd()) -> Bool:
+  Bool.and(Ap.Size.valid(1n, 255n, List.length(&2, PDUSessionResourceToReleaseItemHOCmd, xs)), PDUSessionResourceToReleaseListHOCmd.all_valid(xs))
+
+def PDUSessionResourceToReleaseListHOCmd.cons(x: PDUSessionResourceToReleaseItemHOCmd, r: Ap.Rd(PDUSessionResourceToReleaseListHOCmd())) -> Ap.Rd(PDUSessionResourceToReleaseListHOCmd()):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(xs, c)}:
+      Done{(x <> xs, c)}
+
+def PDUSessionResourceToReleaseListHOCmd.next(r: Ap.Rd(PDUSessionResourceToReleaseItemHOCmd), more: Ap.Cur -> Ap.Rd(PDUSessionResourceToReleaseListHOCmd())) -> Ap.Rd(PDUSessionResourceToReleaseListHOCmd()):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(x, c)}:
+      PDUSessionResourceToReleaseListHOCmd.cons(x, more(c))
+
+def PDUSessionResourceToReleaseListHOCmd.items(n: Nat, c: Ap.Cur) -> Ap.Rd(PDUSessionResourceToReleaseListHOCmd()):
+  match n:
+    case 0n:
+      Done{([], c)}
+    case 1n+p:
+      PDUSessionResourceToReleaseListHOCmd.next(PDUSessionResourceToReleaseItemHOCmd.read(c), c2 => PDUSessionResourceToReleaseListHOCmd.items(p, c2))
+
+def PDUSessionResourceToReleaseListHOCmd.count(r: Ap.Rd(Nat)) -> Ap.Rd(PDUSessionResourceToReleaseListHOCmd()):
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{(n, c)}:
+      PDUSessionResourceToReleaseListHOCmd.items(n, c)
+
+def PDUSessionResourceToReleaseListHOCmd.read(c: Ap.Cur) -> Ap.Rd(PDUSessionResourceToReleaseListHOCmd()):
+  PDUSessionResourceToReleaseListHOCmd.count(Ap.Size.read(True{}, 8n, 1n, 255n, c))
+
+def PDUSessionResourceToReleaseListHOCmd.items_write(xs: PDUSessionResourceToReleaseListHOCmd(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():
+  match xs:
+    case Nil{}:
+      rest
+    case +x <> more:
+      PDUSessionResourceToReleaseItemHOCmd.write(x, rem, PDUSessionResourceToReleaseListHOCmd.items_write(more, PDUSessionResourceToReleaseItemHOCmd.after(x, rem), rest))
+
+def PDUSessionResourceToReleaseListHOCmd.write(+xs: PDUSessionResourceToReleaseListHOCmd(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():
+  Ap.Size.write(True{}, 8n, 1n, List.length(&2, PDUSessionResourceToReleaseItemHOCmd, xs), rem, PDUSessionResourceToReleaseListHOCmd.items_write(xs, Ap.Size.after(True{}, 8n, rem), rest))
+
+def PDUSessionResourceToReleaseListHOCmd.items_after(xs: PDUSessionResourceToReleaseListHOCmd(), +rem: Nat) -> Nat:
+  match xs:
+    case Nil{}:
+      rem
+    case x <> more:
+      PDUSessionResourceToReleaseListHOCmd.items_after(more, PDUSessionResourceToReleaseItemHOCmd.after(x, rem))
+
+def PDUSessionResourceToReleaseListHOCmd.after(+xs: PDUSessionResourceToReleaseListHOCmd(), +rem: Nat) -> Nat:
+  PDUSessionResourceToReleaseListHOCmd.items_after(xs, Ap.Size.after(True{}, 8n, rem))
+
 # HandoverCommand: a protocol IE container (TS 38.413 §9.2).
 def HandoverCommand() -> Data:
   List<&2, Fr.Ie>
@@ -17290,6 +17579,8 @@ def HandoverCommand.ie_check(id: Nat, +value: B.Bytes()) -> Maybe<&2, Bool>:
       Some{Ie.roundtrips(HandoverType(), HandoverType.read, v => HandoverType.valid(v), v => HandoverType.write(v, 0n, []), value)}
     case 59n:
       Some{Ie.roundtrips(PDUSessionResourceHandoverList(), PDUSessionResourceHandoverList.read, v => PDUSessionResourceHandoverList.valid(v), v => PDUSessionResourceHandoverList.write(v, 0n, []), value)}
+    case 78n:
+      Some{Ie.roundtrips(PDUSessionResourceToReleaseListHOCmd(), PDUSessionResourceToReleaseListHOCmd.read, v => PDUSessionResourceToReleaseListHOCmd.valid(v), v => PDUSessionResourceToReleaseListHOCmd.write(v, 0n, []), value)}
     case 106n:
       Some{Ie.roundtrips(TargetToSource_TransparentContainer(), TargetToSource_TransparentContainer.read, v => TargetToSource_TransparentContainer.valid(v), v => TargetToSource_TransparentContainer.write(v, 0n, []), value)}
     case 19n:

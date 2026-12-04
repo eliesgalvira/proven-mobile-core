@@ -35,7 +35,7 @@ pub fn flag(b: bool) -> &'static str {
     if b { "True{}" } else { "False{}" }
 }
 
-/// A constrained length or count: aligned, bits, lower bound, range.
+/// A constrained length, count or whole number: aligned, bits, lower bound, range.
 #[derive(Clone, Copy, Debug)]
 pub struct Size {
     pub al: bool,
@@ -45,18 +45,26 @@ pub struct Size {
 }
 
 impl Size {
-    fn new(lb: i128, ub: i128) -> Result<Size> {
+    /// The field of a whole number in `lb..ub`, a range of at most 64K values (X.691 §10.5.7).
+    fn new(lb: i128, ub: i128) -> Size {
         let diff = ub - lb;
         let (al, n) = if diff < 255 {
             (false, bitlen(diff))
         } else if diff == 255 {
             (true, 8)
-        } else if diff < 65536 {
-            (true, 16)
         } else {
-            return Err(format!("size range {lb}..{ub} needs an unconstrained length"));
+            (true, 16)
         };
-        Ok(Size { al, n, lo: lb, diff })
+        Size { al, n, lo: lb, diff }
+    }
+
+    /// A length or count in `lb..ub`: constrained only while `ub` is below 64K, however
+    /// narrow the range (§11.9.3.3); from there on it is a length in fragments.
+    fn length(lb: i128, ub: i128) -> Result<Size> {
+        if ub >= 65536 {
+            return Err(format!("size range {lb}..{ub} needs an unconstrained length"));
+        }
+        Ok(Size::new(lb, ub))
     }
 
     /// `al, nn, lon, diffn`, as the sized primitives take them.
@@ -397,7 +405,7 @@ impl Gen {
                 let (lb, ub, ext) = self.model.range(&b)?;
                 let diff = ub - lb;
                 let (prim, data) = if diff < 65536 {
-                    let s = Size::new(lb, ub)?;
+                    let s = Size::new(lb, ub);
                     if ext { (Prim::XInt { al: s.al, n: s.n, diff }, "Ap.XInt") } else { (Prim::Int { aligned: s.al, n: s.n, diff }, "U32") }
                 } else {
                     if lb != 0 {
@@ -431,9 +439,9 @@ impl Gen {
                             }
                             Prim::XBits { n: lb }
                         }
-                        (lb, ub, _) if lb == ub => Prim::Fixed { name: if lb <= 16 { "Bits" } else { "ABits" }, n: lb },
                         (lb, ub, false) if ub >= 65536 => Prim::WBitStr { lo: lb, diff: ub - lb },
-                        (lb, ub, ext) => Prim::Sized { name: if ext { "XBitStr" } else { "BitStr" }, size: Size::new(lb, ub)? },
+                        (lb, ub, false) if lb == ub => Prim::Fixed { name: if lb <= 16 { "Bits" } else { "ABits" }, n: lb },
+                        (lb, ub, ext) => Prim::Sized { name: if ext { "XBitStr" } else { "BitStr" }, size: Size::length(lb, ub)? },
                     },
                 },
                 "Ap.Bits()",
@@ -449,8 +457,10 @@ impl Gen {
                         None => Prim::Unsized { name: "Open" },
                         Some(b) => match self.model.range(&b)? {
                             (_, _, true) => return Err(format!("{name}: extensible octet string size")),
-                            (lb, ub, _) if lb == ub => Prim::Fixed { name: if lb <= 2 { "Octets" } else { "AOctets" }, n: lb },
-                            (lb, ub, _) => Prim::Sized { name: "OctStr", size: Size::new(lb, ub)? },
+                            (lb, ub, _) => match Size::length(lb, ub)? {
+                                size if lb < ub => Prim::Sized { name: "OctStr", size },
+                                _ => Prim::Fixed { name: if lb <= 2 { "Octets" } else { "AOctets" }, n: lb },
+                            },
                         },
                     },
                     "B.Bytes()",
@@ -461,7 +471,7 @@ impl Gen {
                     None => Prim::Unsized { name: "UStr" },
                     Some(b) => {
                         let (lb, ub, ext) = self.model.range(&b)?;
-                        Prim::Sized { name: if ext { "XStr" } else { "Str" }, size: Size::new(lb, ub)? }
+                        Prim::Sized { name: if ext { "XStr" } else { "Str" }, size: Size::length(lb, ub)? }
                     }
                 },
                 "B.Bytes()",
@@ -498,7 +508,7 @@ impl Gen {
                 }
                 let item = self.type_of(item, &format!("{name}-Item"))?;
                 self.types[i].deps.push(item);
-                K::List { item, size: Size::new(lb, ub)? }
+                K::List { item, size: Size::length(lb, ub)? }
             }
             _ => return Err(format!("{name}: unsupported kind {}", super::model::type_name(&obj))),
         };

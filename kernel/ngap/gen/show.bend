@@ -6426,6 +6426,107 @@ def PDUSessionResourceHandoverList.show_rd(r: Ap.Rd(G.PDUSessionResourceHandover
         case Ap.Cur{rem, bits}:
           PDUSessionResourceHandoverList.show_end(v, Ap.Tail.zero(bits))
 
+def HandoverPreparationUnsuccessfulTransfer.m_iE_Extensions(m: Maybe<&2, List<&2, Fr.Ie>>) -> String:
+  match m:
+    case None{}:
+      "-"
+    case Some{v}:
+      Exts.show(v)
+
+def HandoverPreparationUnsuccessfulTransfer.show(x: G.HandoverPreparationUnsuccessfulTransfer) -> String:
+  match x:
+    case G.HandoverPreparationUnsuccessfulTransfer{cause, iE_Extensions}:
+      "{" ++ Cause.show(cause) ++ "," ++ HandoverPreparationUnsuccessfulTransfer.m_iE_Extensions(iE_Extensions) ++ "}"
+
+def HandoverPreparationUnsuccessfulTransfer.show_end(+v: G.HandoverPreparationUnsuccessfulTransfer, ok: Bool) -> String:
+  match ok:
+    case True{}:
+      HandoverPreparationUnsuccessfulTransfer.show(v)
+    case False{}:
+      "!"
+
+def HandoverPreparationUnsuccessfulTransfer.show_rd(r: Ap.Rd(G.HandoverPreparationUnsuccessfulTransfer)) -> String:
+  match r:
+    case Fail{e}:
+      "!"
+    case Done{(v, c)}:
+      match c:
+        case Ap.Cur{rem, bits}:
+          HandoverPreparationUnsuccessfulTransfer.show_end(v, Ap.Tail.zero(bits))
+
+def PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.show(v: G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer()) -> String:
+  HandoverPreparationUnsuccessfulTransfer.show_rd(G.HandoverPreparationUnsuccessfulTransfer.read(Ap.Cur{0n, Ap.unpack(v)}))
+
+def PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.show_end(+v: G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer(), ok: Bool) -> String:
+  match ok:
+    case True{}:
+      PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.show(v)
+    case False{}:
+      "!"
+
+def PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.show_rd(r: Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer())) -> String:
+  match r:
+    case Fail{e}:
+      "!"
+    case Done{(v, c)}:
+      match c:
+        case Ap.Cur{rem, bits}:
+          PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.show_end(v, Ap.Tail.zero(bits))
+
+def PDUSessionResourceToReleaseItemHOCmd.m_iE_Extensions(m: Maybe<&2, List<&2, Fr.Ie>>) -> String:
+  match m:
+    case None{}:
+      "-"
+    case Some{v}:
+      Exts.show(v)
+
+def PDUSessionResourceToReleaseItemHOCmd.show(x: G.PDUSessionResourceToReleaseItemHOCmd) -> String:
+  match x:
+    case G.PDUSessionResourceToReleaseItemHOCmd{pDUSessionID, handoverPreparationUnsuccessfulTransfer, iE_Extensions}:
+      "{" ++ PDUSessionID.show(pDUSessionID) ++ "," ++ PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.show(handoverPreparationUnsuccessfulTransfer) ++ "," ++ PDUSessionResourceToReleaseItemHOCmd.m_iE_Extensions(iE_Extensions) ++ "}"
+
+def PDUSessionResourceToReleaseItemHOCmd.show_end(+v: G.PDUSessionResourceToReleaseItemHOCmd, ok: Bool) -> String:
+  match ok:
+    case True{}:
+      PDUSessionResourceToReleaseItemHOCmd.show(v)
+    case False{}:
+      "!"
+
+def PDUSessionResourceToReleaseItemHOCmd.show_rd(r: Ap.Rd(G.PDUSessionResourceToReleaseItemHOCmd)) -> String:
+  match r:
+    case Fail{e}:
+      "!"
+    case Done{(v, c)}:
+      match c:
+        case Ap.Cur{rem, bits}:
+          PDUSessionResourceToReleaseItemHOCmd.show_end(v, Ap.Tail.zero(bits))
+
+def PDUSessionResourceToReleaseListHOCmd.show_items(xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>) -> String:
+  match xs:
+    case Nil{}:
+      ""
+    case x <> more:
+      "," ++ PDUSessionResourceToReleaseItemHOCmd.show(x) ++ PDUSessionResourceToReleaseListHOCmd.show_items(more)
+
+def PDUSessionResourceToReleaseListHOCmd.show(xs: List<&2, G.PDUSessionResourceToReleaseItemHOCmd>) -> String:
+  "[" ++ PDUSessionResourceToReleaseListHOCmd.show_items(xs) ++ "]"
+
+def PDUSessionResourceToReleaseListHOCmd.show_end(+v: G.PDUSessionResourceToReleaseListHOCmd(), ok: Bool) -> String:
+  match ok:
+    case True{}:
+      PDUSessionResourceToReleaseListHOCmd.show(v)
+    case False{}:
+      "!"
+
+def PDUSessionResourceToReleaseListHOCmd.show_rd(r: Ap.Rd(G.PDUSessionResourceToReleaseListHOCmd())) -> String:
+  match r:
+    case Fail{e}:
+      "!"
+    case Done{(v, c)}:
+      match c:
+        case Ap.Cur{rem, bits}:
+          PDUSessionResourceToReleaseListHOCmd.show_end(v, Ap.Tail.zero(bits))
+
 def HandoverCommand.show_ie(id: Nat, +value: B.Bytes()) -> String:
   match id:
     case 10n:
@@ -6436,6 +6537,8 @@ def HandoverCommand.show_ie(id: Nat, +value: B.Bytes()) -> String:
       HandoverType.show_rd(G.HandoverType.read(Ap.Cur{0n, Ap.unpack(value)}))
     case 59n:
       PDUSessionResourceHandoverList.show_rd(G.PDUSessionResourceHandoverList.read(Ap.Cur{0n, Ap.unpack(value)}))
+    case 78n:
+      PDUSessionResourceToReleaseListHOCmd.show_rd(G.PDUSessionResourceToReleaseListHOCmd.read(Ap.Cur{0n, Ap.unpack(value)}))
     case 106n:
       TargetToSource_TransparentContainer.show_rd(G.TargetToSource_TransparentContainer.read(Ap.Cur{0n, Ap.unpack(value)}))
     case 19n:

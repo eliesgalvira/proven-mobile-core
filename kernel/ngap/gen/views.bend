@@ -377,50 +377,64 @@ def HandoverCancelAcknowledge.view(ies: List<&2, Fr.Ie>) -> Result<&2, &2, B.Err
 
 # HandoverCommand
 type HandoverCommand.View is Data:
-  HandoverCommand.View{amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, targettosource_transparentcontainer: G.TargetToSource_TransparentContainer(), criticalitydiagnostics: Maybe<&2, G.CriticalityDiagnostics>}
+  HandoverCommand.View{amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, pdusessionresourcetoreleaselisthocmd: Maybe<&2, G.PDUSessionResourceToReleaseListHOCmd()>, targettosource_transparentcontainer: G.TargetToSource_TransparentContainer(), criticalitydiagnostics: Maybe<&2, G.CriticalityDiagnostics>}
 
 def HandoverCommand.known() -> List<&2, U32>:
-  [10, 85, 29, 59, 106, 19]
+  [10, 85, 29, 59, 78, 106, 19]
 
-def HandoverCommand.d_criticalitydiagnostics(+ies: List<&2, Fr.Ie>, amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, targettosource_transparentcontainer: G.TargetToSource_TransparentContainer(), r: Result<&2, &2, B.Err, G.CriticalityDiagnostics>) -> Result<&2, &2, B.Err, HandoverCommand.View>:
+def HandoverCommand.d_criticalitydiagnostics(+ies: List<&2, Fr.Ie>, amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, pdusessionresourcetoreleaselisthocmd: Maybe<&2, G.PDUSessionResourceToReleaseListHOCmd()>, targettosource_transparentcontainer: G.TargetToSource_TransparentContainer(), r: Result<&2, &2, B.Err, G.CriticalityDiagnostics>) -> Result<&2, &2, B.Err, HandoverCommand.View>:
   match r:
     case Fail{e}:
       Fail{e}
     case Done{criticalitydiagnostics}:
-      Done{HandoverCommand.View{amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, targettosource_transparentcontainer, Some{criticalitydiagnostics}}}
+      Done{HandoverCommand.View{amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, pdusessionresourcetoreleaselisthocmd, targettosource_transparentcontainer, Some{criticalitydiagnostics}}}
 
-def HandoverCommand.v_criticalitydiagnostics(+ies: List<&2, Fr.Ie>, amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, targettosource_transparentcontainer: G.TargetToSource_TransparentContainer(), m: Maybe<&2, B.Bytes()>) -> Result<&2, &2, B.Err, HandoverCommand.View>:
+def HandoverCommand.v_criticalitydiagnostics(+ies: List<&2, Fr.Ie>, amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, pdusessionresourcetoreleaselisthocmd: Maybe<&2, G.PDUSessionResourceToReleaseListHOCmd()>, targettosource_transparentcontainer: G.TargetToSource_TransparentContainer(), m: Maybe<&2, B.Bytes()>) -> Result<&2, &2, B.Err, HandoverCommand.View>:
   match m:
     case None{}:
-      Done{HandoverCommand.View{amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, targettosource_transparentcontainer, None{}}}
+      Done{HandoverCommand.View{amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, pdusessionresourcetoreleaselisthocmd, targettosource_transparentcontainer, None{}}}
     case Some{bs}:
-      HandoverCommand.d_criticalitydiagnostics(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, targettosource_transparentcontainer, Fr.View.exact(G.CriticalityDiagnostics, G.CriticalityDiagnostics.read(Ap.Cur{0n, Ap.unpack(bs)})))
+      HandoverCommand.d_criticalitydiagnostics(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, pdusessionresourcetoreleaselisthocmd, targettosource_transparentcontainer, Fr.View.exact(G.CriticalityDiagnostics, G.CriticalityDiagnostics.read(Ap.Cur{0n, Ap.unpack(bs)})))
 
-def HandoverCommand.d_targettosource_transparentcontainer(+ies: List<&2, Fr.Ie>, amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, r: Result<&2, &2, B.Err, G.TargetToSource_TransparentContainer()>) -> Result<&2, &2, B.Err, HandoverCommand.View>:
+def HandoverCommand.d_targettosource_transparentcontainer(+ies: List<&2, Fr.Ie>, amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, pdusessionresourcetoreleaselisthocmd: Maybe<&2, G.PDUSessionResourceToReleaseListHOCmd()>, r: Result<&2, &2, B.Err, G.TargetToSource_TransparentContainer()>) -> Result<&2, &2, B.Err, HandoverCommand.View>:
   match r:
     case Fail{e}:
       Fail{e}
     case Done{targettosource_transparentcontainer}:
-      HandoverCommand.v_criticalitydiagnostics(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, targettosource_transparentcontainer, Fr.Ies.lookup(19, ies))
+      HandoverCommand.v_criticalitydiagnostics(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, pdusessionresourcetoreleaselisthocmd, targettosource_transparentcontainer, Fr.Ies.lookup(19, ies))
 
-def HandoverCommand.v_targettosource_transparentcontainer(+ies: List<&2, Fr.Ie>, amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, m: Maybe<&2, B.Bytes()>) -> Result<&2, &2, B.Err, HandoverCommand.View>:
+def HandoverCommand.v_targettosource_transparentcontainer(+ies: List<&2, Fr.Ie>, amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, pdusessionresourcetoreleaselisthocmd: Maybe<&2, G.PDUSessionResourceToReleaseListHOCmd()>, m: Maybe<&2, B.Bytes()>) -> Result<&2, &2, B.Err, HandoverCommand.View>:
   match m:
     case None{}:
       Fail{B.Invalid{106}}
     case Some{bs}:
-      HandoverCommand.d_targettosource_transparentcontainer(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, Fr.View.exact(G.TargetToSource_TransparentContainer(), G.TargetToSource_TransparentContainer.read(Ap.Cur{0n, Ap.unpack(bs)})))
+      HandoverCommand.d_targettosource_transparentcontainer(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, pdusessionresourcetoreleaselisthocmd, Fr.View.exact(G.TargetToSource_TransparentContainer(), G.TargetToSource_TransparentContainer.read(Ap.Cur{0n, Ap.unpack(bs)})))
+
+def HandoverCommand.d_pdusessionresourcetoreleaselisthocmd(+ies: List<&2, Fr.Ie>, amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, r: Result<&2, &2, B.Err, G.PDUSessionResourceToReleaseListHOCmd()>) -> Result<&2, &2, B.Err, HandoverCommand.View>:
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{pdusessionresourcetoreleaselisthocmd}:
+      HandoverCommand.v_targettosource_transparentcontainer(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, Some{pdusessionresourcetoreleaselisthocmd}, Fr.Ies.lookup(106, ies))
+
+def HandoverCommand.v_pdusessionresourcetoreleaselisthocmd(+ies: List<&2, Fr.Ie>, amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), pdusessionresourcehandoverlist: Maybe<&2, G.PDUSessionResourceHandoverList()>, m: Maybe<&2, B.Bytes()>) -> Result<&2, &2, B.Err, HandoverCommand.View>:
+  match m:
+    case None{}:
+      HandoverCommand.v_targettosource_transparentcontainer(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, None{}, Fr.Ies.lookup(106, ies))
+    case Some{bs}:
+      HandoverCommand.d_pdusessionresourcetoreleaselisthocmd(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, pdusessionresourcehandoverlist, Fr.View.exact(G.PDUSessionResourceToReleaseListHOCmd(), G.PDUSessionResourceToReleaseListHOCmd.read(Ap.Cur{0n, Ap.unpack(bs)})))
 
 def HandoverCommand.d_pdusessionresourcehandoverlist(+ies: List<&2, Fr.Ie>, amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), r: Result<&2, &2, B.Err, G.PDUSessionResourceHandoverList()>) -> Result<&2, &2, B.Err, HandoverCommand.View>:
   match r:
     case Fail{e}:
       Fail{e}
     case Done{pdusessionresourcehandoverlist}:
-      HandoverCommand.v_targettosource_transparentcontainer(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, Some{pdusessionresourcehandoverlist}, Fr.Ies.lookup(106, ies))
+      HandoverCommand.v_pdusessionresourcetoreleaselisthocmd(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, Some{pdusessionresourcehandoverlist}, Fr.Ies.lookup(78, ies))
 
 def HandoverCommand.v_pdusessionresourcehandoverlist(+ies: List<&2, Fr.Ie>, amf_ue_ngap_id: G.AMF_UE_NGAP_ID(), ran_ue_ngap_id: G.RAN_UE_NGAP_ID(), handovertype: G.HandoverType(), m: Maybe<&2, B.Bytes()>) -> Result<&2, &2, B.Err, HandoverCommand.View>:
   match m:
     case None{}:
-      HandoverCommand.v_targettosource_transparentcontainer(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, None{}, Fr.Ies.lookup(106, ies))
+      HandoverCommand.v_pdusessionresourcetoreleaselisthocmd(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, None{}, Fr.Ies.lookup(78, ies))
     case Some{bs}:
       HandoverCommand.d_pdusessionresourcehandoverlist(ies, amf_ue_ngap_id, ran_ue_ngap_id, handovertype, Fr.View.exact(G.PDUSessionResourceHandoverList(), G.PDUSessionResourceHandoverList.read(Ap.Cur{0n, Ap.unpack(bs)})))
 
