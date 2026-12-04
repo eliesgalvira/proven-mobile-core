@@ -3401,9 +3401,8 @@ law amf.handover.owner_only:
     & ({Fr.Pdu.read(bytes) == Done{Fr.Pdu{2, 13, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {GV.HandoverFailure.view(ies) == Done{GV.HandoverFailure.View{amf, cause, diag}} : Result<&2, &2, B.Err, GV.HandoverFailure.View>} -> {Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : St.State})
     & ({Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 11, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {GV.HandoverNotify.view(ies) == Done{GV.HandoverNotify.View{amf, ran, uli}} : Result<&2, &2, B.Err, GV.HandoverNotify.View>} -> {Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == st : St.State}))
 
-# The edge takes an Actions frame of at most 262144 octets (frame.max_length)
-# and exits on a longer one, so nothing a gNB sends may go on to another gNB
-# larger than that:
+# Nothing a gNB sends goes on to another gNB in an Actions frame of more than
+# 262144 octets, the most the frame it came in holds (frame.max_length):
 # - a Handover Required, a Handover Request Acknowledge or an Uplink RAN Status
 #   Transfer, the messages whose container the AMF relays, has an NGAP message
 #   sent to another gNB only by a step whose actions fit in a frame. An answer to
@@ -3849,9 +3848,8 @@ law amf.handover.quiet:
   {Ng.Acts.nas(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy))) == [] : List<&2, B.Bytes()>}
 
 # An association going down, or its NG Setup again, ends the wait of every UE in
-# N2 handover to or from it in one step, and the edge takes the step's actions in
-# one frame of at most 262144 octets (frame.max_length). So what a UE is owed
-# does not go there:
+# N2 handover to or from it in one step, whose actions go in one frame with a
+# count word of 16 bits. So what a UE is owed does not go there:
 # - no step of the two sends a UE a security protected NAS message;
 # - its actions are at most one, two for each context and three for each session
 #   held, however much the contexts are owed;

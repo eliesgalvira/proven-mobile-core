@@ -1,6 +1,8 @@
 //! The frame codec against test-vectors/frames.json, the bytes the kernel's
 //! tests read too.
 
+use std::io::ErrorKind;
+
 use edge::frame::{self, Action, Event, Tlv};
 use serde_json::Value;
 
@@ -76,9 +78,32 @@ fn malformed_frames_are_refused() {
     assert_eq!(frame::parse_actions(&[0x80, 0, 2, 0x82, 0, 0, 0, 3]), Err(frame::Error::Short));
     assert_eq!(frame::parse_actions(&[0x80, 0, 0, 9]), Err(frame::Error::Trailing));
     assert_eq!(frame::parse_actions(&[0x80, 0, 1, 0x90]), Err(frame::Error::UnknownKind(0x90)));
-    let mut over = (frame::MAX_BODY as u32 + 1).to_be_bytes().to_vec();
-    over.extend([0u8; 8]);
-    assert_eq!(frame::read_frame(&mut over.as_slice()).unwrap_err().kind(), std::io::ErrorKind::InvalidData);
-    assert_eq!(frame::read_frame(&mut [0u8, 0, 0, 3, 1, 2].as_slice()).unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
-    assert_eq!(frame::read_frame(&mut [0u8, 0, 0, 3, 1, 2, 3, 4].as_slice()).unwrap(), vec![1, 2, 3]);
+    let one_more_than_the_count_word_holds = vec![Action::TimerCancel(1); 65_536];
+    assert_eq!(frame::parse_actions(&frame::actions_body(&one_more_than_the_count_word_holds)), Err(frame::Error::Trailing));
+}
+
+fn read(bytes: &[u8], max: usize) -> Result<Vec<u8>, ErrorKind> {
+    frame::read_frame(&mut &*bytes, max).map_err(|e| e.kind())
+}
+
+#[test]
+fn a_frame_is_read_whole_or_not_at_all() {
+    assert_eq!(read(&[0, 0, 0, 3, 1, 2, 3, 4], frame::MAX_BODY), Ok(vec![1, 2, 3]));
+    assert_eq!(read(&[0, 0, 0, 3, 1, 2], frame::MAX_BODY), Err(ErrorKind::UnexpectedEof));
+    assert_eq!(read(&[0, 0, 0, 3, 1, 2, 3], 2), Err(ErrorKind::InvalidData));
+    assert_eq!(read(&[0xFF, 0xFF, 0xFF, 0xFF, 0x80, 0, 0], usize::MAX), Err(ErrorKind::UnexpectedEof), "4 GiB declared, three octets sent");
+}
+
+#[test]
+fn an_event_frame_ends_at_the_limit_and_an_actions_frame_does_not() {
+    let event = frame::event_body(&[0u8; 32], &Event::NgapData { assoc: 1, stream: 0, bytes: vec![0; frame::MAX_NGAP] });
+    assert_eq!(event.len(), frame::MAX_BODY);
+    assert_eq!(read(&frame::frame(&event), frame::MAX_BODY), Ok(event));
+    let deletion = Action::PfcpSend(vec![0x21, 0x36, 0x00, 0x0C, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0]);
+    let actions: Vec<Action> = (1..=10_000).flat_map(|timer| [deletion.clone(), Action::TimerStart { timer, ms: 3000 }]).collect();
+    let framed = frame::frame(&frame::actions_body(&actions));
+    assert_eq!(framed.len(), 4 + 300_003);
+    assert_eq!(read(&framed, frame::MAX_BODY), Err(ErrorKind::InvalidData));
+    assert_eq!(read(&framed, usize::MAX).map(|body| frame::parse_actions(&body)), Ok(Ok(actions)));
+    assert_eq!(read(&framed[..framed.len() - 1], usize::MAX), Err(ErrorKind::UnexpectedEof));
 }

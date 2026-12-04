@@ -15,11 +15,10 @@ import ./lib/handover.bend as H
 import ./vectors/capture-handover.bend as Capture
 import ./vectors/hand-ngap-handover.bend as Hand
 
-# The edge takes an Actions frame of at most 262144 octets and exits on a
-# longer one, so what the kernel relays from one gNB to another must fit in
-# one, whatever the gNB sends: the three relays of the N2 handover and the causes
-# passed on, at the largest message an NgapData event holds, 262101
-# octets.
+# What the kernel relays from one gNB to another fits in an Actions frame of
+# 262144 octets, the most an event's frame holds, whatever the gNB sends: the
+# three relays of the N2 handover and the causes passed on, at the largest
+# message an NgapData event holds, 262101 octets.
 
 def octets(+bs: B.Bytes()) -> Nat:
   List.length(&2, U32, bs)

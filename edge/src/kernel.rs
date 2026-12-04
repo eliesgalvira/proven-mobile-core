@@ -52,9 +52,12 @@ impl Link {
         }
     }
 
+    /// The answer is as long as the kernel says. `MAX_BODY` bounds what the
+    /// peers have the edge send; the kernel is the edge's own child, and one
+    /// step of it gives up every UE context of an association.
     pub fn step(&mut self, entropy: &Entropy, event: &Event) -> Result<Vec<Action>, Error> {
         frame::write_frame(&mut self.stream, &frame::event_body(entropy, event))?;
-        let body = frame::read_frame(&mut self.stream)?;
+        let body = frame::read_frame(&mut self.stream, usize::MAX)?;
         frame::parse_actions(&body).map_err(Error::Frame)
     }
 }

@@ -2,21 +2,20 @@
 
 One entry per blocker: ticket, what was tried, smallest reproduction, what would unblock it.
 
-## The edge ends on an Actions frame larger than 262144 octets, and one NGAP association going down can make one
+## The edge ends on a step that answers with more than 65535 actions, and one NGAP association going down can make one (needs-human)
 
-- **What:** every step that gives up the UE contexts of one association answers for all of them in one Actions frame: the association going down, and its NG Setup again (`R.Route.reset`). The edge takes at most 262144 octets and ends on more, so every other association and the UPF's go with it.
-- **Measured**, the Actions body for n UEs, each with its own identities, on this branch and on `main` (b0c74a9); the first that does not fit is the first UE, or session, that makes the frame too large:
+- **What:** the Actions frame counts its actions in 16 bits (`docs/spec/milestone-1.md` § The frame protocol). Every step that gives up the UE contexts of one association answers for all of them in one frame: the association going down, and its NG Setup again (`R.Route.reset`). `F.Actions.make` takes the count from the list and `B.write_u16` writes its low 16 bits, so from 65536 actions on the count is short of the list. The edge then reads fewer actions than the body holds, refuses the frame whole and ends, running none of them; every other association and the UPF's go with it.
+- **Where it starts:** `amf.reset.bounded` gives at most one action, two for each context and three for each session the state holds, so a state of U contexts and S sessions with 2U + 3S ≤ 65534 is never affected. By the steps `kernel/tests/reset_size.bend` runs, each action the step returns being one of the frame's (`N.Act.render`):
 
-  | The step | Octets on `main` | Octets here | Does not fit on `main` | Does not fit here |
-  |---|---|---|---|---|
-  | the gNB of registered UEs goes down, or sends NG Setup again | 30 per session | 30 per session | 8736th session | 8736th session |
-  | the source of N2 handovers does, not yet acknowledged | 30 per UE and 30 per session | the same | 4299th UE, with one session each | the same |
-  | the same, acknowledged | 63 per UE with one session | the same | 4162nd UE, with one session each | the same |
-  | the target of N2 handovers does, not yet acknowledged | 118 per UE | 43 per UE | 2225th UE | 6104th UE |
-  | the same, each UE owed the release of 14 sessions dropped meanwhile | 118 per UE, the releases never sent | 47 per UE, the releases sent in a step of each UE's own 2 ms later, 1021 octets | 2225th UE | 5585th UE |
+  | The step | Actions | The first that does not fit |
+  |---|---|---|
+  | the gNB of registered UEs goes down, or sends NG Setup again | 2 per session, 30 octets: its Session Deletion Request and its guard | 32768th session |
+  | the target of N2 handovers does, not yet acknowledged | 2 per UE (4483 for 2241 UEs) | 32768th UE |
+  | the source of N2 handovers does, not yet acknowledged | 1 per UE (2242 for 2241 UEs) and 2 per session | 21845th UE, with one session each |
 
-  The 16-bit action count is never the first limit, and a renewal or a Path Switch in progress adds nothing. It takes as many real UEs on one gNB; no message of a gNB without them does it. So the limit was there on `main`, and nothing on this branch lowers it.
-- **What a UE is owed is not in it:** for a time this branch sent each UE its owed releases in that step, 1037 octets each for 14, so the 253rd such UE made the frame too large: with 260 UEs taken there message by message it was 268881 octets, and is 11903 now. `amf.reset.bounded` says it cannot come back: the step sends no UE a protected NAS message, has at most two actions per context and three per session, and is the same octet by octet whatever the contexts are owed.
+  The 2 per session is read off the 30 octets a session takes, not counted; no step was run at these sizes.
+- **Was:** the edge took an Actions frame of at most 262144 octets, so the limit was the 8736th session. It reads any length now (`loop/decisions.md`), which leaves this one.
+- **Reproduction:** in the edge, `frame::parse_actions(&frame::actions_body(&vec![Action::TimerCancel(1); 65_536]))` is `Err(Trailing)` (`edge/tests/frames.rs`). In the kernel by reading alone: `F.Actions.valid` asks that the count fit 16 bits, and nothing asks it of what `Kernel.frames` returns.
 - **Not affected:** what an association with the UPF leaves behind goes one session per step (`smf.upf.sessions_lost`), and every other step answers for one UE, its relayed octets checked against the frame (`amf.relay.fits`).
-- **Why not in the kernel:** `amf.assoc_down.releases_all`, which `main` has, says that after the step no context is owned by the association. Giving them up over several steps, as the UPF's sessions are, would need that law weakened and contexts kept whose gNB is gone.
-- **What would unblock it:** either one is enough, in `edge/` and the frame's specification, which this branch does not touch: the edge takes a step's answer as several Actions frames, the last one marked, and runs them in order as one; or the frame from the kernel to the edge has no limit, as the 262144 octets protect the edge from nothing there: the kernel is its own child and the bound on what the peers send is the one the other way.
+- **Why not in the kernel:** `amf.assoc_down.releases_all` says that after the step no context is owned by the association. Giving them up over several steps, as the UPF's sessions are, would need that law weakened and contexts kept whose gNB is gone.
+- **What would unblock it:** the frame's specification, which is the owner's (`docs/spec/milestone-1.md`, `test-vectors/frames.json`, `frame.actions.roundtrip`): a count of 32 bits, or a step's answer in several Actions frames, the last one marked, run in order as one.
