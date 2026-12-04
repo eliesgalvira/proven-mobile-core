@@ -10,6 +10,10 @@ re-encode each message to its octets, and a hand-made message's octets must be
 pycrate's encoding of its `jer` value. Messages no vector holds, which
 oracle.bend builds with the kernel's encoder and prints in hex after the
 vectors, are compared the same way.
+pycrate 0.8.1 gets a value in fragments (X.691 §11.9.3.8) wrong both ways, so
+`defragment` and `fragment` below take the place of its two functions: what
+agrees at 16384 bits and beyond is the value and everything around the
+fragments, laid out by pycrate, and the fragments as laid out here.
 pycrate stays the reference until a Rust APER codec independent of the
 generator decodes this ASN.1 faithfully: docs/research/ngap-oracle-in-rust.md.
 Run with python -I from the repository root; exits 1 on any difference.
@@ -22,6 +26,7 @@ import tempfile
 
 from pycrate_asn1c.asnproc import compile_text, generate_modules
 from pycrate_asn1c.generator import PycrateGenerator
+from pycrate_asn1rt import codecs
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ASN = ROOT / "tools/ngap-gen/asn"
@@ -29,6 +34,43 @@ VECTORS = ["test-vectors/capture/vectors.json", "test-vectors/capture/handover.j
 CRIT = {"reject": 0, "ignore": 1, "notify": 2}
 KIND = {"initiatingMessage": 0, "successfulOutcome": 1, "unsuccessfulOutcome": 2}
 BITS = {"Bits", "ABits", "XBits", "BitStr", "XBitStr", "UBitStr", "WBitStr"}
+FRAGMENT = 16384
+
+
+def defragment(cla, char, ldet, bits=False):
+    """The items of a value in fragments, `ldet` its first length, and how
+    many they are. pycrate's `decode_fragbytes` leaves the first fragment out
+    of the count and has the last length in it twice: 16384 bits read as 0."""
+    unit = 1 if bits else 8
+    parts, total = [], 0
+    while True:
+        parts.append(char.get_bytes(unit * ldet))
+        cla._off[-1] += unit * ldet
+        total += ldet
+        if ldet % FRAGMENT or not ldet:
+            return b"".join(parts), total
+        ldet = cla.decode_count(char)
+
+
+def fragment(cla, buf, bits=None):
+    """The lengths and items of a value in fragments: the most of one to four
+    times 16K items under each length, then the rest under its own. pycrate's
+    `encode_fragbytes` slices a bit string's second fragment `buf[off:off+fs>>3]`,
+    the shift taken last: 131072 bits come out as 9254 octets."""
+    unit = 1 if bits else 8
+    out, at, left = cla.encode_pad() if cla._off[-1] % 8 else [], 0, bits or len(buf)
+    while True:
+        whole = min(left // FRAGMENT, 4) * FRAGMENT
+        n = whole or left
+        out += cla.encode_count(n) + [(codecs.T_BYTES, buf[at // 8:(at + unit * n + 7) // 8], unit * n)]
+        cla._off[-1] += unit * n
+        at, left = at + unit * n, left - n
+        if not whole:
+            return out
+
+
+codecs.ASN1CodecPER.decode_fragbytes = classmethod(defragment)
+codecs.ASN1CodecPER.encode_fragbytes = classmethod(fragment)
 
 
 def schema():
