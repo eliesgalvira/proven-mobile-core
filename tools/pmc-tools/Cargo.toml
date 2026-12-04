@@ -15,10 +15,12 @@ hex = "0.4.3"
 hmac = "0.13.0"
 indexmap = "2.14.2"
 lzma-rust2 = { version = "0.25.0", default-features = false, features = ["std", "xz"] }
+nix = { version = "0.32.0", features = ["signal"] }
 quick-xml = "0.42.0"
 regex = "1.13.2"
 serde = "1.0.229"
 serde_json = { version = "1.0.154", features = ["arbitrary_precision", "preserve_order"] }
 sha2 = "0.11.3"
+signal-hook = "0.4.6"
 x25519-dalek = { version = "3.0.0", features = ["static_secrets"] }
 zip = { version = "9.9.0", default-features = false, features = ["bzip2", "deflate-flate2-zlib-rs", "lzma"] }

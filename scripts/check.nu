@@ -44,8 +44,10 @@ def main [--strict] {
   step "cargo test (edge)"
   do { cd edge; ^timeout 1500 cargo test --quiet }
 
-  step "ngap: generated code is current and agrees with pycrate on the NGAP vectors"
+  step "cargo test (pmc-tools)"
   do { cd tools/pmc-tools; ^timeout 1500 cargo test --quiet --release }
+
+  step "ngap: generated code is current and agrees with pycrate on the NGAP vectors"
   pmc-tools ngap check tools/ngap-gen/asn kernel/ngap/gen
   ^python3 -I tools/ngap-gen/oracle.py
 

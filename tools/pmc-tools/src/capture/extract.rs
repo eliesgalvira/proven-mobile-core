@@ -610,12 +610,12 @@ pub fn vectors(name: &str, file_name: &str, capture: &[u8], tshark: &[u8], setup
     Ok((String::from_utf8(text).expect("JSON is UTF-8"), summary))
 }
 
-/// `pmc-tools capture extract`.
-pub fn run(scenario: &str, capture: &Path, setup: &Path, out: &Path) -> Result<String> {
+/// `pmc-tools capture extract`, with this tshark.
+pub fn run(tshark: &Path, scenario: &str, capture: &Path, setup: &Path, out: &Path) -> Result<String> {
     let failed = |e: String| format!("capture extract: CHECK FAILED: {e}");
     let bytes = std::fs::read(capture).map_err(|e| format!("{}: {e}", capture.display()))?;
     let file_name = capture.file_name().unwrap_or_default().to_string_lossy();
-    let (text, summary) = vectors(scenario, &file_name, &bytes, &tshark::read(capture)?, setup).map_err(failed)?;
+    let (text, summary) = vectors(scenario, &file_name, &bytes, &tshark::read(tshark, capture)?, setup).map_err(failed)?;
     std::fs::write(out, text).map_err(|e| format!("{}: {e}", out.display()))?;
     Ok(summary)
 }

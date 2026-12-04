@@ -4,6 +4,7 @@ use pmc_tools::{acceptance, capture, frame_client, gen_vectors, ngap, privacy, r
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 const USAGE: &str = "usage:
   pmc-tools ngap gen ASN_DIR OUT_DIR        emit kernel/ngap/gen/ from the pinned ASN.1
@@ -19,8 +20,14 @@ const USAGE: &str = "usage:
   pmc-tools frame-client                    build/kernel answers the captured NG Setup Request as Open5GS did
   pmc-tools privacy-check REMOTE            what a push adds publishes nothing private; ref lines on stdin, as in a pre-push hook
   pmc-tools privacy-check --all             the same for every object, message and ref in the repository
+  pmc-tools capture run registration|handover OUT_DIR [--keep-up]  a new capture and its vectors; needs docker and nix
   pmc-tools capture extract registration|handover PCAPNG SETUP_DIR OUT_JSON  a capture's vectors; needs tshark
   pmc-tools capture pfcp-probe PCAP         what eUPF does with odd PFCP, as JSON; runs in the SMF's network namespace";
+
+fn capture_run(scenario: &str, out: &str, keep_up: bool) -> Result<bool, String> {
+    let host = capture::run::Host { path: std::env::var_os("PATH").unwrap_or_default(), second: Duration::from_secs(1) };
+    capture::run::run(&host, &repo::root()?.join("test-vectors/capture/setup"), scenario, Path::new(out), keep_up).map(|()| true)
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -54,7 +61,9 @@ fn main() -> ExitCode {
         ["acceptance", args @ ..] => repo::root().and_then(|root| acceptance::run(&root, args)),
         ["frame-client"] => repo::root().and_then(|root| frame_client::run(&root)),
         ["privacy-check", remote, ..] => privacy::run(Path::new("."), remote, std::io::stdin().lock()),
-        ["capture", "extract", scenario, pcapng, setup, out] => capture::extract::run(scenario, Path::new(pcapng), Path::new(setup), Path::new(out)).map(|summary| {
+        ["capture", "run", scenario, out] => capture_run(scenario, out, false),
+        ["capture", "run", scenario, out, "--keep-up"] => capture_run(scenario, out, true),
+        ["capture", "extract", scenario, pcapng, setup, out] => capture::extract::run(Path::new("tshark"), scenario, Path::new(pcapng), Path::new(setup), Path::new(out)).map(|summary| {
             println!("{summary}");
             true
         }),

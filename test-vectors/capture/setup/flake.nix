@@ -19,12 +19,8 @@
           extraCommands = "mkdir -m 1777 tmp";
         };
 
-        # Host-side tools for capture.py: tshark to filter the capture, Python with
-        # `cryptography` for extract.py.
-        extract-tools = pkgs.buildEnv {
-          name = "speck5g-extract-tools";
-          paths = [ pkgs.wireshark-cli (pkgs.python3.withPackages (p: [ p.cryptography ])) ];
-        };
+        # tshark, with which `pmc-tools capture run` filters and names what it captured.
+        inherit (pkgs) wireshark-cli;
 
         # PacketRusher v2.0.0 runs the two gNBs and the UE of the handover capture.
         packetrusher = pkgs.callPackage ../../../nix/packetrusher.nix { };

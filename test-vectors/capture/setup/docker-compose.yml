@@ -30,8 +30,8 @@ services:
     volumes:
       - ./subscriber.js:/subscriber.js:ro
 
-  # Packet capture helper on the host network namespace. capture.py execs tcpdump in
-  # it and streams the pcap to stdout, so the file on the host belongs to the
+  # Packet capture helper on the host network namespace. `pmc-tools capture run` execs
+  # tcpdump in it and streams the pcap to stdout, so the file on the host belongs to the
   # invoking user rather than root.
   capture:
     image: nicolaka/netshoot:v0.14@sha256:7f08c4aff13ff61a35d30e30c5c1ea8396eac6ab4ce19fd02d5a4b3b5d0d09a2
@@ -81,8 +81,8 @@ services:
     devices: [/dev/net/tun]
     entrypoint: ["nr-ue", "-c", "/cfg/ue.yaml"]
 
-  # Profile `handover` (capture.py handover): PacketRusher runs both gNBs and the UE in one
-  # container. capture.py adds the second gNB's address, 10.33.0.31, and starts
+  # Profile `handover` (`pmc-tools capture run handover`): PacketRusher runs both gNBs and the
+  # UE in one container. The tool adds the second gNB's address, 10.33.0.31, and starts
   # PacketRusher with `docker compose exec`.
   ran:
     image: speck5g-packetrusher:2.0.0

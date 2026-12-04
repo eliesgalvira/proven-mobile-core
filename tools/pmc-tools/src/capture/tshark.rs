@@ -10,13 +10,13 @@ use std::slice;
 type Result<T> = std::result::Result<T, String>;
 
 /// tshark's JSON for a capture.
-pub fn read(capture: &Path) -> Result<Vec<u8>> {
-    let out = Command::new("tshark")
+pub fn read(tshark: &Path, capture: &Path) -> Result<Vec<u8>> {
+    let out = Command::new(tshark)
         .arg("-r")
         .arg(capture)
         .args(["-o", "nas-5gs.null_decipher:TRUE", "-T", "json", "-x", "--no-duplicate-keys"])
         .output()
-        .map_err(|e| format!("tshark: {e}"))?;
+        .map_err(|e| format!("{}: {e}", tshark.display()))?;
     if out.status.success() {
         Ok(out.stdout)
     } else {
