@@ -1,8 +1,8 @@
 //! `pmc-tools`: the repository's tools, one subcommand each.
 
-use pmc_tools::{acceptance, frame_client, gen_vectors, ngap, repo};
+use pmc_tools::{acceptance, frame_client, gen_vectors, ngap, privacy, repo};
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage:
@@ -16,7 +16,9 @@ const USAGE: &str = "usage:
   pmc-tools acceptance [--strict] [--base REF]  the advisories' laws are stated and proven, and none changed meaning unlisted since REF
   pmc-tools acceptance --self-test          the same checker on synthetic trees
   pmc-tools acceptance --deps LAW           the definitions a law means, each with its hash
-  pmc-tools frame-client                    build/kernel answers the captured NG Setup Request as Open5GS did";
+  pmc-tools frame-client                    build/kernel answers the captured NG Setup Request as Open5GS did
+  pmc-tools privacy-check REMOTE            what a push adds publishes nothing private; ref lines on stdin, as in a pre-push hook
+  pmc-tools privacy-check --all             the same for every object, message and ref in the repository";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -49,6 +51,7 @@ fn main() -> ExitCode {
         ["acceptance", "--self-test"] => acceptance::self_test(),
         ["acceptance", args @ ..] => repo::root().and_then(|root| acceptance::run(&root, args)),
         ["frame-client"] => repo::root().and_then(|root| frame_client::run(&root)),
+        ["privacy-check", remote, ..] => privacy::run(Path::new("."), remote, std::io::stdin().lock()),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

@@ -88,17 +88,18 @@
       # The pinned NGAP ASN.1, the generator's input.
       asn = lib.fileset.fileFilter (f: f.hasExt "asn") ./tools/ngap-gen/asn;
 
-      # The repository's tools; its tests read the pinned NGAP ASN.1.
+      # The repository's tools; its tests read the pinned NGAP ASN.1 and run the git hooks.
       pmc-tools = pkgs.rustPlatform.buildRustPackage {
         pname = "pmc-tools";
         version = "0.1.0";
         src = lib.fileset.toSource {
           root = ./.;
-          fileset = lib.fileset.unions [ ./tools/pmc-tools/Cargo.toml ./tools/pmc-tools/Cargo.lock ./tools/pmc-tools/src ./tools/pmc-tools/tests asn ];
+          fileset = lib.fileset.unions [ ./tools/pmc-tools/Cargo.toml ./tools/pmc-tools/Cargo.lock ./tools/pmc-tools/src ./tools/pmc-tools/tests ./.githooks asn ];
         };
         buildAndTestSubdir = "tools/pmc-tools";
         cargoRoot = "tools/pmc-tools";
         cargoLock.lockFile = ./tools/pmc-tools/Cargo.lock;
+        nativeCheckInputs = [ pkgs.git ];
       };
 
       packetrusher = pkgs.callPackage ./nix/packetrusher.nix { };

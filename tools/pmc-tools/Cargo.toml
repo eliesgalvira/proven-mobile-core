@@ -6,10 +6,14 @@ license = "0BSD"
 description = "The repository's tools: generators, the gate's checks and the capture extractor"
 
 [dependencies]
+base64 = "0.23.1"
+bzip2 = "0.6.1"
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 hex = "0.4.3"
 indexmap = "2.14.2"
+lzma-rust2 = { version = "0.25.0", default-features = false, features = ["std", "xz"] }
 quick-xml = "0.42.0"
 regex = "1.13.2"
 serde_json = { version = "1.0.154", features = ["arbitrary_precision", "preserve_order"] }
 sha2 = "0.11.3"
-zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.9.0", default-features = false, features = ["bzip2", "deflate-flate2-zlib-rs", "lzma"] }

@@ -6,5 +6,7 @@ pub mod asn1;
 pub mod frame_client;
 pub mod gen_vectors;
 pub mod ngap;
+pub mod pcapng;
+pub mod privacy;
 pub mod pyfmt;
 pub mod repo;
