@@ -45,7 +45,7 @@ pub struct Size {
 }
 
 impl Size {
-    /// The field of a whole number in `lb..ub`, a range of at most 64K values (X.691 §10.5.7).
+    /// The field of a whole number in `lb..ub`, a range of at most 64K values (X.691 §11.5.7).
     fn new(lb: i128, ub: i128) -> Size {
         let diff = ub - lb;
         let (al, n) = if diff < 255 {
@@ -471,6 +471,9 @@ impl Gen {
                     None => Prim::Unsized { name: "UStr" },
                     Some(b) => {
                         let (lb, ub, ext) = self.model.range(&b)?;
+                        if (lb == ub && ub <= 2) || (lb < ub && ub < 2) {
+                            return Err(format!("{name}: unaligned short PrintableString size {lb}..{ub}"));
+                        }
                         Prim::Sized { name: if ext { "XStr" } else { "Str" }, size: Size::length(lb, ub)? }
                     }
                 },

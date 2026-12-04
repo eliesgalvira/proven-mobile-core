@@ -244,9 +244,13 @@ impl Bench<'_> {
         let args = ["run", "--rm", "--network", "container:speck5g-smf-1", "-v", "/nix/store:/nix/store:ro", "-v", &mounts[0], "-v", &mounts[1]];
         let mut docker = self.command("docker", &args);
         docker.args(["--entrypoint", "/pmc-tools", NETSHOOT, "capture", "pfcp-probe", "/raw.pcap"]).stdout(create(&self.out.join("probe.json"))?);
-        if let Err(e) = self.run(&mut docker) {
-            self.not_interrupted()?;
-            eprintln!("the probes failed: {e}");
+        let status = self.start(&mut docker)?.wait().map_err(|e| format!("{docker:?}: {e}"))?;
+        self.not_interrupted()?;
+        if matches!(status.code(), Some(125..=127)) {
+            return Err(format!("the probe container could not start ({status})"));
+        }
+        if !status.success() {
+            eprintln!("the probes failed: {docker:?}: {status}");
         }
         Ok(())
     }

@@ -146,6 +146,9 @@ impl Tree {
         let Some(text) = read(path)? else {
             return Ok(());
         };
+        if text.char_indices().any(|(i, c)| matches!(c, '\u{2028}' | '\u{2029}') || (c.is_control() && c != '\n' && c != '\t' && !(c == '\r' && text.as_bytes().get(i + 1) == Some(&b'\n')))) {
+            return Err(format!("{path}: unexpected control character or line separator"));
+        }
         let file = File::parse(path, &text);
         let imports: Vec<String> = file.imports.values().cloned().collect();
         self.files.insert(path.into(), file);

@@ -1,7 +1,7 @@
 //! The front end and the generator on the pinned TS 38.413 V17.15.0 modules. That the output
 //! is kernel/ngap/gen/ byte for byte is `pmc-tools ngap check`, run by the gate and the flake.
 
-use pmc_tools::ngap::gen::{bitlen, Gen, Prim, K};
+use pmc_tools::ngap::gen::{Gen, Prim, K};
 use pmc_tools::ngap::model::{Model, MESSAGES, TRANSFERS};
 use std::path::Path;
 
@@ -150,11 +150,18 @@ fn coding(old: &str, new: &str, name: &str) -> Result<(&'static str, bool, u32, 
     })
 }
 
-/// X.691 §10.5.7: a constrained whole number of range `diff + 1` goes in the fewest bits up to
-/// 255 values, in one aligned octet for 256 and in two for up to 64K.
+/// X.691 §11.5.7: literal expected (aligned, bits) independent of the production `bitlen`.
 fn width(diff: i128) -> (bool, u32) {
     match diff {
-        0..=254 => (false, bitlen(diff)),
+        0 => (false, 0),
+        1 => (false, 1),
+        2..=3 => (false, 2),
+        4..=7 => (false, 3),
+        8..=15 => (false, 4),
+        16..=31 => (false, 5),
+        32..=63 => (false, 6),
+        64..=127 => (false, 7),
+        128..=254 => (false, 8),
         255 => (true, 8),
         _ => (true, 16),
     }
@@ -234,5 +241,16 @@ fn the_pdcp_receive_statuses_end_on_either_side_of_64k() {
     assert!(types.contains("def DRBStatusUL18_receiveStatusOfUL_PDCP_SDUs.write(+v: DRBStatusUL18_receiveStatusOfUL_PDCP_SDUs(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():\n  Ap.UBitStr.write(v, rem, rest)\n"));
     let schema = pmc_tools::ngap::schema::schema(&g);
     assert!(schema.contains("\"DRBStatusUL18-receiveStatusOfUL-PDCP-SDUs\": {\"kind\": \"alias\", \"prim\": \"WBitStr\""), "the oracle prints it as a bit string");
+}
+
+#[test]
+fn a_printable_string_refuses_unaligned_short_and_64k_sizes() {
+    let old = "AMFName ::= PrintableString (SIZE(1..150, ...))";
+    for (lb, ub) in [(0, 0), (1, 1), (2, 2), (0, 1), (1, 65536), (0, 65536), (65536, 65536)] {
+        assert!(coding(old, &format!("AMFName ::= PrintableString (SIZE({lb}..{ub}))"), "AMFName").is_err(), "SIZE({lb}..{ub})");
+    }
+    assert_eq!(coding(old, "AMFName ::= PrintableString (SIZE(0..2))", "AMFName"), Ok(("Str", false, 2, 0, 2)));
+    assert_eq!(coding(old, "AMFName ::= PrintableString (SIZE(3..3))", "AMFName"), Ok(("Str", false, 0, 3, 0)));
+    assert_eq!(coding(old, "AMFName ::= PrintableString (SIZE(1..65535, ...))", "AMFName"), Ok(("XStr", true, 16, 1, 65534)));
 }
 

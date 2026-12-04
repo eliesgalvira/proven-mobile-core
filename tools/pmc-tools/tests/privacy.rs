@@ -258,3 +258,8 @@ fn all_reads_every_commit_and_ref() {
 fn without_arguments_it_explains_itself_and_fails() {
     assert_eq!(check(&repository("privacy-usage"), &[], "").0, Some(2));
 }
+
+#[test]
+fn a_malformed_glob_in_the_pattern_file_is_an_error_not_a_panic() {
+    assert!(Private::parse(r#"{"words": ["x"], "except": {"x": ["[z-a]"]}}"#).is_err());
+}

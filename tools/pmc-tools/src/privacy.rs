@@ -79,7 +79,7 @@ fn rule(pattern: &str) -> Regex {
 }
 
 /// A shell glob whose `*` also crosses `/`.
-fn glob(pattern: &str) -> Regex {
+fn glob(pattern: &str) -> Result<Regex> {
     let mut out = String::new();
     let mut rest = pattern;
     while let Some(c) = rest.chars().next() {
@@ -97,11 +97,11 @@ fn glob(pattern: &str) -> Regex {
             _ => out.push_str(&regex::escape(&c.to_string())),
         }
     }
-    rx(&format!(r"(?s)\A(?:{out})\z"))
+    Regex::new(&format!(r"(?s)\A(?:{out})\z")).map_err(|e| format!("glob {pattern:?}: {e}"))
 }
 
 fn matches<S: AsRef<str>>(globs: &[S], path: &str) -> bool {
-    globs.iter().any(|g| glob(g.as_ref()).is_match(path))
+    globs.iter().any(|g| glob(g.as_ref()).expect("a valid static glob").is_match(path))
 }
 
 /// Bits per character.
@@ -158,7 +158,7 @@ pub struct Private {
     /// Each word by its lower case.
     words: HashMap<String, String>,
     phrases: Vec<(String, Regex)>,
-    exceptions: HashMap<String, Vec<String>>,
+    exceptions: HashMap<String, Vec<Regex>>,
 }
 
 impl Private {
@@ -170,7 +170,12 @@ impl Private {
         };
         let except = match file.get("except") {
             None => HashMap::new(),
-            Some(v) => v.as_object().ok_or("except: not an object")?.iter().map(|(k, v)| Ok((k.clone(), list(k, Some(v))?))).collect::<Result<_>>()?,
+            Some(v) => v
+                .as_object()
+                .ok_or("except: not an object")?
+                .iter()
+                .map(|(k, v)| Ok((k.clone(), list(k, Some(v))?.iter().map(|p| glob(p)).collect::<Result<Vec<_>>>()?)))
+                .collect::<Result<_>>()?,
         };
         Ok(Private {
             words: list("words", file.get("words"))?.into_iter().map(|w| (w.to_lowercase(), w)).collect(),
@@ -191,8 +196,21 @@ impl Private {
     }
 
     fn allows(&self, literal: &str, path: Option<&str>) -> bool {
-        path.is_some_and(|path| self.exceptions.get(literal).is_some_and(|globs| matches(globs, path)))
+        path.is_some_and(|path| self.exceptions.get(literal).is_some_and(|globs| globs.iter().any(|g| g.is_match(path))))
     }
+}
+
+/// Cap on total decompressed bytes per archive unpack, preventing archive bombs from exhausting memory.
+const MAX_DECOMPRESSED: u64 = 64 * 1024 * 1024;
+const XZ_MEM_LIMIT: u32 = 64 * 1024 * 1024;
+
+fn read_capped(reader: &mut impl Read, out: &mut Vec<u8>, remaining: u64) -> std::io::Result<()> {
+    let start = out.len();
+    reader.take(remaining.saturating_add(1)).read_to_end(out)?;
+    if (out.len() - start) as u64 > remaining {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "decompressed archive exceeds 64 MiB limit"));
+    }
+    Ok(())
 }
 
 /// What an archive holds: a label for each member, and its bytes.
@@ -205,9 +223,11 @@ fn streams<'a, R: Read>(mut data: &'a [u8], magic: &[u8], corrupt: &str, decoder
     while !data.is_empty() && magic.iter().zip(data).all(|(a, b)| a == b) {
         let mut stream = decoder(data);
         let mut decoded = Vec::new();
-        match stream.read_to_end(&mut decoded) {
-            Ok(_) => out.append(&mut decoded),
+        let remaining = MAX_DECOMPRESSED.saturating_sub(out.len() as u64);
+        match read_capped(&mut stream, &mut decoded, remaining) {
+            Ok(()) => out.append(&mut decoded),
             Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Err("Compressed data ended before the end-of-stream marker was reached".into()),
+            Err(e) if e.to_string().contains("64 MiB limit") => return Err(e.to_string()),
             Err(_) if data.len() < whole => break,
             Err(_) => return Err(corrupt.into()),
         }
@@ -224,7 +244,8 @@ fn gunzip(mut data: &[u8]) -> Result<Vec<u8>> {
             return Err(format!("Not a gzipped file ({})", bytes_repr(&data[..data.len().min(2)])));
         }
         let mut member = flate2::bufread::GzDecoder::new(data);
-        member.read_to_end(&mut out).map_err(|e| match e.kind() {
+        let remaining = MAX_DECOMPRESSED.saturating_sub(out.len() as u64);
+        read_capped(&mut member, &mut out, remaining).map_err(|e| match e.kind() {
             std::io::ErrorKind::UnexpectedEof => "Compressed file ended before the end-of-stream marker was reached".into(),
             _ => e.to_string(),
         })?;
@@ -234,16 +255,20 @@ fn gunzip(mut data: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn unzip(data: &[u8]) -> zip::result::ZipResult<Members> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(data))?;
-    let count = archive.len();
-    let member = |i| {
-        let mut file = archive.by_index(i)?;
+fn unzip(data: &[u8]) -> Result<Members> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(data)).map_err(|e| e.to_string())?;
+    let mut total: u64 = 0;
+    let mut out = Vec::with_capacity(archive.len());
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
         let mut content = Vec::new();
-        file.read_to_end(&mut content)?;
-        Ok((file.name()?.into_owned(), content))
-    };
-    (0..count).map(member).collect()
+        let remaining = MAX_DECOMPRESSED.saturating_sub(total);
+        read_capped(&mut file, &mut content, remaining).map_err(|e| e.to_string())?;
+        total = total.saturating_add(content.len() as u64);
+        let name = file.name().map_err(|e| e.to_string())?.into_owned();
+        out.push((name, content));
+    }
+    Ok(out)
 }
 
 const GZIP: &[u8] = b"\x1f\x8b";
@@ -259,9 +284,9 @@ fn unpack(data: &[u8]) -> Result<Members> {
     } else if data.starts_with(BZIP2) {
         one("bzip2", streams(data, BZIP2, "Invalid data stream", bzip2::bufread::BzDecoder::new, |d| d.into_inner()))
     } else if data.starts_with(XZ) {
-        one("xz", streams(data, XZ, "Corrupt input data", |d| lzma_rust2::XzReader::new(d, false), |d| d.into_inner()))
+        one("xz", streams(data, XZ, "Corrupt input data", |d| lzma_rust2::XzReader::new_mem_limit(d, false, XZ_MEM_LIMIT), |d| d.into_inner()))
     } else if data.starts_with(ZIP) {
-        unzip(data).map_err(|e| e.to_string())
+        unzip(data)
     } else {
         Ok(Vec::new())
     }

@@ -1,14 +1,15 @@
 #!/bin/sh
-# Checks what a push would publish (AGENTS.md § Publishing). The dev shell has pmc-tools; elsewhere
-# the first push builds the working tree's.
+# Checks what a push would publish (AGENTS.md § Publishing). Prefers the working tree's
+# privacy-check when present so a stale dev-shell binary cannot miss newer rules; on older
+# branches without src/privacy.rs, falls back to pmc-tools on PATH.
+root=$(git rev-parse --show-toplevel) || exit 1
+if [ -f "$root/tools/pmc-tools/src/privacy.rs" ] && command -v cargo >/dev/null; then
+  exec cargo run --quiet --release --manifest-path "$root/tools/pmc-tools/Cargo.toml" -- privacy-check "$@"
+fi
 if command -v pmc-tools >/dev/null; then
   exec pmc-tools privacy-check "$@"
 fi
-root=$(git rev-parse --show-toplevel) || exit 1
-if command -v cargo >/dev/null; then
-  exec cargo run --quiet --release --manifest-path "$root/tools/pmc-tools/Cargo.toml" -- privacy-check "$@"
-fi
-if command -v nix >/dev/null; then
+if [ -f "$root/tools/pmc-tools/src/privacy.rs" ] && command -v nix >/dev/null; then
   exec nix --extra-experimental-features 'nix-command flakes' run "$root#pmc-tools" -- privacy-check "$@"
 fi
 echo "pre-push: nothing was pushed: the privacy check needs pmc-tools, cargo or nix on PATH" >&2

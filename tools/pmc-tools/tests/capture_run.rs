@@ -168,4 +168,6 @@ fn a_ue_on_the_wrong_gnb_or_failing_probes_are_told_apart() {
     assert_eq!(wrong.result, Err("UE ended on gNB \"00000002\"".into()));
     let probes = capture("capture-probes-fail", "registration", r#"*"run --rm"*) exit 1 ;;"#, false);
     assert_eq!(probes.result, Ok(()), "what was captured before them is kept");
+    let unstartable = capture("capture-probes-unstartable", "registration", r#"*"run --rm"*) exit 127 ;;"#, false);
+    assert!(unstartable.result.as_ref().unwrap_err().contains("could not start"), "{:?}", unstartable.result);
 }

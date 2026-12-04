@@ -108,8 +108,12 @@ fn exchange(socket: &mut TcpStream, frame: &[u8]) -> Result<Vec<Action>> {
     let mut header = [0; 4];
     let mut body = Vec::new();
     let received = socket.write_all(frame).and_then(|()| socket.read_exact(&mut header)).and_then(|()| {
-        body.resize(u32::from_be_bytes(header) as usize, 0);
-        socket.read_exact(&mut body)
+        let len = u32::from_be_bytes(header) as usize;
+        body.reserve(len.min(262_144));
+        if socket.take(len as u64).read_to_end(&mut body)? < len {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "truncated Actions frame"));
+        }
+        Ok(())
     });
     received.map_err(|e| format!("kernel connection: {e}"))?;
     actions(&body)
