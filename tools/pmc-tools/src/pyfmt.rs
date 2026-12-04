@@ -1,9 +1,10 @@
 //! Python's text forms, which the committed vectors and the tools' messages are written in.
 
+use crate::rx;
 use regex::Regex;
 use std::sync::LazyLock;
 
-static UNPRINTABLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{C}\p{Z}]").expect("a valid pattern"));
+static UNPRINTABLE: LazyLock<Regex> = LazyLock::new(|| rx(r"[\p{C}\p{Z}]"));
 
 /// `repr` of a float: the shortest digits that round-trip, the even ones of two equally near
 /// (Rust's own take the upper), with an exponent below 1e-4 and from 1e16 up.

@@ -18,9 +18,9 @@ use super::wire::{self, gtpu, nas_optional, ngap, pfcp, pfcp_ies, segments, Ngap
 use crate::cursor::Cursor;
 use crate::pyfmt::float_repr;
 use crate::repo::read;
+use crate::rx;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use regex::Regex;
 use serde::Serialize;
 use serde_json::{json, Map, Number, Value};
 use sha2::{Digest, Sha256};
@@ -342,6 +342,10 @@ fn messages<'a>(capture: &'a [u8], layers: &[&Value], gnbs: &[Ipv4Addr]) -> Resu
     Ok(out)
 }
 
+/// What precedes the key in an X25519 private key (RFC 8410): version 0, algorithm id-X25519 and
+/// the heads of two nested OCTET STRINGs.
+const X25519_KEY: &[u8] = b"\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x6e\x04\x22\x04\x20";
+
 /// The subscriber and the home network, as the bench was configured.
 struct Configured {
     k: Block,
@@ -360,15 +364,14 @@ impl Configured {
     fn read(setup: &Path) -> Result<Configured> {
         let subscriber = read(&setup.join("subscriber.js"))?;
         let field = |key: &str| {
-            let pattern = Regex::new(&format!(r"{key}: (?:NumberLong\()?'?([0-9A-Fa-f]+)")).expect("a valid pattern");
+            let pattern = rx(&format!(r"{key}: (?:NumberLong\()?'?([0-9A-Fa-f]+)"));
             pattern.captures(&subscriber).map(|c| c[1].to_string()).ok_or_else(|| format!("subscriber.js has no {key}"))
         };
         let bytes = |key: &str| hex::decode(field(key)?).map_err(|e| format!("subscriber.js {key}: {e}"));
         let pem = read(&setup.join("hnet/curve25519-1.key"))?;
         let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
         let der = STANDARD.decode(body).map_err(|e| format!("curve25519-1.key: {e}"))?;
-        // RFC 8410: version 0, algorithm id-X25519 and the key, an OCTET STRING inside another.
-        let key = der.strip_prefix(b"\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x6e\x04\x22\x04\x20").ok_or("curve25519-1.key is not an X25519 private key")?;
+        let key = der.strip_prefix(X25519_KEY).ok_or("curve25519-1.key is not an X25519 private key")?;
         Ok(Configured {
             k: array(&bytes("k")?)?,
             opc: array(&bytes("opc")?)?,

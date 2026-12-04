@@ -16,6 +16,7 @@
 use crate::pcapng::{blocks, u16_at, Packet, ETHERNET, INTERFACE, PACKET, SECTION, STATISTICS};
 use crate::pyfmt::{bytes_repr, str_repr};
 use crate::repo::{git, Objects};
+use crate::rx;
 use base64::alphabet::STANDARD;
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
 use base64::Engine;
@@ -70,10 +71,6 @@ static TOKEN: LazyLock<Regex> = LazyLock::new(|| rx(r"[\p{L}\p{N}]+"));
 static DIGIT: LazyLock<Regex> = LazyLock::new(|| rx(r"\d"));
 static BASE64_RUN: LazyLock<bytes::Regex> = LazyLock::new(|| bytes::Regex::new(r"[A-Za-z0-9+/]{40,}={0,2}").expect("a valid pattern"));
 const BASE64: GeneralPurpose = GeneralPurpose::new(&STANDARD, GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true));
-
-fn rx(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("a valid pattern")
-}
 
 /// A rule's pattern, with Python's `\w` and `\s`, and an ASCII `\b`: a secret that another
 /// script's letter touches is still one.

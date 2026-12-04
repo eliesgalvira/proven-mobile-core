@@ -18,6 +18,7 @@
 //! `--self-test` runs the checker on synthetic trees; `--deps LAW` prints what a law means.
 
 use crate::repo::{git, read, Objects};
+use crate::rx;
 use indexmap::{IndexMap, IndexSet};
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -36,10 +37,6 @@ const PROOF_ROOT: &str = "kernel/PROOF.bend";
 const KERNEL_ROOT: &str = "kernel/main.bend";
 const LEDGER: &str = "loop/law-changes.md";
 const ADVISORIES: &str = "docs/security/open5gs-advisories-2026.md";
-
-fn rx(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("a valid pattern")
-}
 
 static LAW: LazyLock<Regex> = LazyLock::new(|| rx(r"`([a-z0-9_]+(?:\.[a-z0-9_]+)+)`"));
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| rx(r#""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#.*|[A-Za-z_][\w.]*|\d\w*|\S"#));
@@ -311,11 +308,12 @@ fn changed_laws(old_tree: &Tree, new_tree: &Tree, old_ledger: &str, new_ledger: 
     failures
 }
 
+/// With `strict`, also the laws without a proof: `bend --verdict` fails on those too, in minutes
+/// and not in seconds.
 fn law_failures(tree: &Tree, strict: bool) -> Vec<String> {
     let (stated, dups) = tree.laws();
     let mut failures: Vec<String> = dups.iter().map(|name| format!("{name}: stated more than once")).collect();
     failures.extend(tree.files.iter().flat_map(|(path, f)| f.stray.iter().map(move |line| format!("{path}: a line outside any definition: {line}"))));
-    // bend --verdict fails on an unproven law too; this fails in seconds, not minutes.
     if strict {
         let done = tree.proven();
         failures.extend(stated.keys().filter(|n| !done.contains(*n)).map(|name| format!("{name}: no proof reachable from {PROOF_ROOT}")));

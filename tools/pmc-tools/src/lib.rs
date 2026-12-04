@@ -12,3 +12,8 @@ pub mod pcapng;
 pub mod privacy;
 pub mod pyfmt;
 pub mod repo;
+
+/// A pattern from this crate's own source.
+fn rx(pattern: &str) -> regex::Regex {
+    regex::Regex::new(pattern).expect("a valid pattern")
+}

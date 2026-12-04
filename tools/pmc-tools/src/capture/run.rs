@@ -18,9 +18,9 @@
 
 use super::extract;
 use crate::repo::read;
+use crate::rx;
 use nix::sys::signal::{kill, Signal};
 use nix::unistd::Pid;
-use regex::Regex;
 use serde_json::Value;
 use std::ffi::OsString;
 use std::fs::File;
@@ -228,7 +228,7 @@ impl Bench<'_> {
 
     fn save_logs(&self, services: &[&str]) -> Result<()> {
         println!("== logs ==");
-        let colour = Regex::new(r"\x1b\[[0-9;]*m").expect("a valid pattern");
+        let colour = rx(r"\x1b\[[0-9;]*m");
         for service in services {
             let log = self.output(&mut self.compose(&["logs", "--no-color", service]))?;
             write(&self.log(&format!("{service}.log")), &colour.replace_all(&log, ""))?;
@@ -276,7 +276,7 @@ impl Bench<'_> {
     fn handovers(&self, log: &Path) -> Result<()> {
         self.until("the control socket", 30, || Ok(self.try_output(&mut self.exec("ran", &["test", "-S", SOCKET]))?.status.success()))?;
         self.control("wait", None)?;
-        let address = Regex::new(r"PDU session 1 address: (\S+)").expect("a valid pattern");
+        let address = rx(r"PDU session 1 address: (\S+)");
         let address = address.captures(&read(log)?).map(|c| c[1].to_string()).ok_or("PacketRusher logged no PDU session address")?;
         let mut pings = create(&self.log("ping.log"))?;
         self.ping_ue(&address, &mut pings)?;
