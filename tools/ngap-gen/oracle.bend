@@ -6,6 +6,8 @@ import ../../kernel/tests/lib/vec.bend as V
 import ../../kernel/tests/lib/ngap_vectors.bend as N
 import ../../kernel/ngap/gen/types.bend as G
 import ../../kernel/amf/ngap.bend as Ng
+import ../../kernel/amf/handover.bend as Ho
+import ../../kernel/state.bend as St
 import ../../kernel/tests/lib/amf.bend as A
 
 # Prints one line per NGAP message of the vectors, in order: the message
@@ -49,8 +51,15 @@ def run(msgs: List<&2, V.Vec>) -> IO(Unit):
 def built(name: String, +bytes: B.Bytes()) -> IO(Unit):
   IO.print(name ++ " " ++ S.Hex.bytes(bytes) ++ ": " ++ pdu(F.Pdu.read(bytes)))
 
+# A Handover Command for an acknowledgement that admitted session 1 and failed
+# two: session 2 with radio-resources-not-available, session 3 with a transfer
+# that does not read.
+def command() -> B.Bytes():
+  Ho.Ho.command(1, [1], [St.Tunnel{1, 3, [10, 33, 0, 30]}], Ho.Ho.refused(Some{[G.PDUSessionResourceFailedToSetupItemHOAck{2, [0, 176], None{}}, G.PDUSessionResourceFailedToSetupItemHOAck{3, [255], None{}}]}), [0, 0, 17])
+
 def main() -> IO(Unit):
   do IO<Unit>:
     run(N.Ngap.vectors())
     built("PDUSessionResourceReleaseCommand", Ng.Ngap.pdu_release(1, [1], 1, [126, 0, 104, 1, 0, 5, 46, 1, 0, 211, 26, 18, 1], Ng.Ngap.misc(G.CauseMisc.unspecified())))
     built("PDUSessionResourceReleaseResponse", A.pdu_release_response([1], [1], 1))
+    built("HandoverCommand", command())

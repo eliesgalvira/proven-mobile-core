@@ -66,7 +66,7 @@ fn tiers_grow_and_reach_the_transfers_through_containing() {
     let m = model();
     let roots: Vec<&str> = MESSAGES.iter().chain(TRANSFERS.iter()).copied().collect();
     let sizes: Vec<usize> = "MROX".chars().map(|t| m.closure(&roots, t).unwrap().len()).collect();
-    assert_eq!(sizes, [223, 234, 412, 590]);
+    assert_eq!(sizes, [226, 237, 412, 590]);
     let m_only = m.closure(&["PDUSessionResourceSetupRequest"], 'M').unwrap();
     assert!(m_only.iter().any(|n| n == "PDUSessionResourceSetupRequestTransfer"));
 }
@@ -92,9 +92,39 @@ fn a_named_containing_type_brings_in_what_it_holds() {
 #[test]
 fn the_generator_describes_every_reached_type() {
     let mut g = Gen::build(asn()).unwrap();
-    assert_eq!((g.topo.len(), g.messages.len()), (263, 32));
+    assert_eq!((g.topo.len(), g.messages.len()), (267, 32));
     assert!(g.topo.iter().all(|&t| !matches!(g.types[t].kind, K::Pending | K::Pseudo { .. })));
     let files = g.files().unwrap();
     assert_eq!(files.iter().map(|f| f.0).collect::<Vec<_>>(), ["types.bend", "views.bend", "laws.bend", "proofs.bend", "show.bend"]);
     assert!(files.iter().all(|(_, text)| text.ends_with('\n') && !text.ends_with("\n\n")));
 }
+
+#[test]
+fn the_handover_command_names_the_sessions_to_release() {
+    let m = model();
+    assert_eq!(m.constants("ProtocolIE-ID").unwrap()[&78], "id-PDUSessionResourceToReleaseListHOCmd");
+    let row = m.message_ies("HandoverCommand").unwrap().into_iter().find(|r| r.id == 78).unwrap();
+    assert_eq!((row.criticality.as_str(), row.presence.as_str()), ("ignore", "optional"));
+    assert_eq!(render(&m, "PDUSessionResourceToReleaseListHOCmd"), "SEQUENCE (SIZE(1..256)) OF PDUSessionResourceToReleaseItemHOCmd");
+    let item = render(&m, "PDUSessionResourceToReleaseItemHOCmd");
+    assert!(item.contains("handoverPreparationUnsuccessfulTransfer OCTET STRING (CONTAINING HandoverPreparationUnsuccessfulTransfer)"), "{item}");
+    let generated = ["PDUSessionResourceToReleaseListHOCmd", "PDUSessionResourceToReleaseItemHOCmd", "HandoverPreparationUnsuccessfulTransfer"];
+    let reached = m.closure(&["HandoverCommand"], 'M').unwrap();
+    assert!(generated.iter().all(|t| reached.iter().any(|n| n == t)), "an optional IE the milestones need is reached from its message alone");
+
+    let mut g = Gen::build(asn()).unwrap();
+    assert_eq!(g.view_rows("HandoverCommand").iter().map(|r| (r.0, r.3)).collect::<Vec<_>>(), [(10, true), (85, true), (29, true), (59, false), (78, false), (106, true), (19, false)]);
+    let transfer = g.ty("PDUSessionResourceToReleaseItemHOCmd-handoverPreparationUnsuccessfulTransfer").unwrap();
+    assert_eq!(transfer.contains.as_deref(), Some("HandoverPreparationUnsuccessfulTransfer"));
+    let files: std::collections::HashMap<_, _> = g.files().unwrap().into_iter().collect();
+    assert!(files["types.bend"].contains("def Id.PDUSessionResourceToReleaseListHOCmd() -> U32:\n  78\n"));
+    assert!(files["views.bend"].contains("pdusessionresourcetoreleaselisthocmd: Maybe<&2, G.PDUSessionResourceToReleaseListHOCmd()>"));
+    assert!(files["show.bend"].contains("def PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer.show(v: G.PDUSessionResourceToReleaseItemHOCmd_handoverPreparationUnsuccessfulTransfer()) -> String:\n  HandoverPreparationUnsuccessfulTransfer.show_rd("));
+    for t in generated {
+        for law in ["roundtrip", "decode_valid", "suffix"] {
+            assert!(files["laws.bend"].contains(&format!("law ngap.{t}.{law}:\n")), "{t}.{law} is stated");
+            assert!(files["proofs.bend"].contains(&format!("def GL.ngap.{t}.{law}(")), "{t}.{law} is proven");
+        }
+    }
+}
+

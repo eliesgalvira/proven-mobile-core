@@ -23,11 +23,11 @@ pub const MESSAGES: [&str; 31] = [
     "UplinkRANStatusTransfer", "DownlinkRANStatusTransfer",
     "PDUSessionResourceReleaseCommand", "PDUSessionResourceReleaseResponse",
 ];
-pub const TRANSFERS: [&str; 12] = [
+pub const TRANSFERS: [&str; 13] = [
     "PDUSessionResourceSetupRequestTransfer", "PDUSessionResourceSetupResponseTransfer",
     "PathSwitchRequestTransfer", "PathSwitchRequestAcknowledgeTransfer",
     "PathSwitchRequestUnsuccessfulTransfer", "PathSwitchRequestSetupFailedTransfer",
-    "HandoverRequiredTransfer", "HandoverCommandTransfer",
+    "HandoverRequiredTransfer", "HandoverCommandTransfer", "HandoverPreparationUnsuccessfulTransfer",
     "HandoverRequestAcknowledgeTransfer", "HandoverResourceAllocationUnsuccessfulTransfer",
     "PDUSessionResourceReleaseCommandTransfer", "PDUSessionResourceReleaseResponseTransfer",
 ];
@@ -45,8 +45,9 @@ pub const INBOUND: [&str; 24] = [
 /// Optional IEs the milestones need beyond the tiers: the PDU session setup results (75, 58)
 /// the SMF receives and the aggregate bit rates (110, 130) it sends; the handover session
 /// lists that carry a transfer: the sessions a Path Switch could not set up (57) or released
-/// (68), the target's failed sessions (56) and the Handover Command's sessions (59).
-const EXTRA_IES: [i128; 8] = [56, 57, 58, 59, 68, 75, 110, 130];
+/// (68), the target's failed sessions (56) and the Handover Command's sessions, handed over
+/// (59) and to release (78).
+const EXTRA_IES: [i128; 9] = [56, 57, 58, 59, 68, 75, 78, 110, 130];
 /// TS 38.413 spells eleven of its iE-Extensions fields "iE-Extension".
 const EXT_CONTAINERS: [&str; 3] = ["iE-Extensions", "iE-Extension", "choice-Extensions"];
 const CONTAINER_TYPES: [&str; 5] = ["ProtocolExtensionContainer", "ProtocolExtensionField", "ProtocolIE-Container", "ProtocolIE-Field", "ProtocolIE-SingleContainer"];

@@ -89,6 +89,16 @@ def releases_on(+assoc: U32, actions: List<&2, F.Action>) -> Nat:
     case x <> more:
       releases_on(assoc, more)
 
+# A Handover Command's list of sessions to release (IE 78): one session, with
+# a radio network cause.
+def to_release(psi: U32, cause: U32) -> B.Bytes():
+  Ap.pack(G.PDUSessionResourceToReleaseListHOCmd.write([G.PDUSessionResourceToReleaseItemHOCmd{psi, Ap.pack(G.HandoverPreparationUnsuccessfulTransfer.write(G.HandoverPreparationUnsuccessfulTransfer{N.Ngap.radio_cause(cause), None{}}, 0n, [])), None{}}], 0n, []))
+
+# An acknowledgement's list of sessions failed to set up (IE 56): one session,
+# its transfer one that does not read.
+def failed_unread(psi: U32) -> Ap.Bits():
+  G.PDUSessionResourceFailedToSetupListHOAck.write([G.PDUSessionResourceFailedToSetupItemHOAck{psi, [255], None{}}], 0n, [])
+
 # The hand-built Handover Request Acknowledge names target RAN-UE-NGAP-ID 3.
 def hand_ran() -> B.Bytes():
   [3]
@@ -239,6 +249,8 @@ def main() -> IO(Unit):
     +o_hack : N.Step() = H.step(st1, H.on(1, H.hand("HandoverRequestAcknowledge", hands)))
     +st_hack : S.State = K.Kernel.state(o_hack)
     C.Check.report("the hand-built acknowledgement, one session admitted and one failed: Handover Command naming the admitted session", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_hack)), 1, 12), A.same_ie(59, H.sent_on(2, K.Kernel.frames(o_hack)), H.hex(msgs, 62n))))
+    C.Check.report("and naming the failed session to release, with the target's cause", B.bytes_eq(H.ie(78, H.sent_on(2, K.Kernel.frames(o_hack))), to_release(2, G.CauseRadioNetwork.radio_resources_not_available())))
+    C.Check.report("a failed session whose transfer does not read: named to release, cause unspecified", B.bytes_eq(H.ie(78, H.sent_on(2, K.Kernel.frames(H.step(st1, H.on(1, H.with_ie(56, failed_unread(2), H.hand("HandoverRequestAcknowledge", hands))))))), to_release(2, G.CauseRadioNetwork.unspecified())))
     +o_up : N.Step() = H.step(st_hack, H.on(2, H.hand("UplinkRANStatusTransfer", hands)))
     C.Check.report("the hand-built Uplink RAN Status Transfer from gNB 2: the hand-built Downlink RAN Status Transfer to gNB 1 byte for byte, nothing changed", Bool.and(B.bytes_eq(H.sent_on(1, K.Kernel.frames(o_up)), H.hand("DownlinkRANStatusTransfer", hands)), H.unchanged(st_hack, o_up)))
     C.Check.report("the hand-built Uplink RAN Status Transfer before the acknowledgement: nothing sent, nothing changed", Bool.and(Nat.is_eq(sends(H.step(st1, H.on(2, H.hand("UplinkRANStatusTransfer", hands)))), 0n), H.unchanged(st1, H.step(st1, H.on(2, H.hand("UplinkRANStatusTransfer", hands))))))

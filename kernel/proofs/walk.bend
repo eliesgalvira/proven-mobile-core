@@ -960,18 +960,18 @@ def Hw.status(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +r: Result<&2, &2
 
 # Handover Request Acknowledge to a target asked: Handover Command.
 
-def Hw.AGo(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +admitted: G.PDUSessionResourceAdmittedList(), +container: B.Bytes()) -> Type:
-  @key:U32 -> @ue:S.Ue -> @ctx:Sec.Nas.Ctx -> @nh:S.Nh -> @source:U32 -> @owed:List<&2, U32> -> @t:U32 -> {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>} -> {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>} -> {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Asked{t}, owed} : S.Phase} -> {N.Acts.fit(N.Out.acts(Ho.Ho.commands(assoc, stream, key, ue, ran, Sw.Sw.admitted(admitted), container, ctx, nh, owed))) == True{} : Bool} -> Q(Ho.Ho.commands(assoc, stream, key, ue, ran, Sw.Sw.admitted(admitted), container, ctx, nh, owed))
+def Hw.AGo(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +admitted: G.PDUSessionResourceAdmittedList(), +refused: G.PDUSessionResourceToReleaseListHOCmd(), +container: B.Bytes()) -> Type:
+  @key:U32 -> @ue:S.Ue -> @ctx:Sec.Nas.Ctx -> @nh:S.Nh -> @source:U32 -> @owed:List<&2, U32> -> @t:U32 -> {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>} -> {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>} -> {S.Ue.phase(ue) == S.Handover{ctx, nh, source, S.Asked{t}, owed} : S.Phase} -> {N.Acts.fit(N.Out.acts(Ho.Ho.commands(assoc, stream, key, ue, ran, Sw.Sw.admitted(admitted), refused, container, ctx, nh, owed))) == True{} : Bool} -> Q(Ho.Ho.commands(assoc, stream, key, ue, ran, Sw.Sw.admitted(admitted), refused, container, ctx, nh, owed))
 
 def Hw.ALarge(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +amf: B.Bytes()) -> Type:
   @key:U32 -> @ue:S.Ue -> {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>} -> {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>} -> Q(N.Out.warn("NGAP: Handover Request Acknowledge too large to relay"))
 
-def Hw.ack_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +admitted: G.PDUSessionResourceAdmittedList(), +container: B.Bytes(), +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +ep: {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == p : S.Phase}, none: Hw.Unknown(Q, assoc), large: Hw.ALarge(Q, st, assoc, amf), go: Hw.AGo(Q, st, assoc, stream, amf, ran, admitted, container)) -> Q(Ho.Ho.ack_phase(assoc, stream, key, ue, ran, admitted, container, p)):
+def Hw.ack_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +admitted: G.PDUSessionResourceAdmittedList(), +refused: G.PDUSessionResourceToReleaseListHOCmd(), +container: B.Bytes(), +key: U32, +ue: S.Ue, +p: S.Phase, +ek: {N.Ngap.ue_key(amf) == Some{key} : Maybe<&2, U32>}, +ep: {Ho.Ho.pending(Tb.Table.get(S.Ue, key, S.State.ues(st)), assoc) == Some{ue} : Maybe<&2, S.Ue>}, +eph: {S.Ue.phase(ue) == p : S.Phase}, none: Hw.Unknown(Q, assoc), large: Hw.ALarge(Q, st, assoc, amf), go: Hw.AGo(Q, st, assoc, stream, amf, ran, admitted, refused, container)) -> Q(Ho.Ho.ack_phase(assoc, stream, key, ue, ran, admitted, refused, container, p)):
   match p:
     case S.Handover{+ctx, +nh, +source, leg, +owed}:
       match leg:
         case S.Asked{+t}:
-          +o = Ho.Ho.commands(assoc, stream, key, ue, ran, Sw.Sw.admitted(admitted), container, ctx, nh, owed)
+          +o = Ho.Ho.commands(assoc, stream, key, ue, ran, Sw.Sw.admitted(admitted), refused, container, ctx, nh, owed)
           Hw.fit(Q, o, N.Out.warn("NGAP: Handover Request Acknowledge too large to relay"), N.Acts.fit(N.Out.acts(o)), {==}, ef => go(key, ue, ctx, nh, source, owed, t, ek, ep, eph, ef), large(key, ue, ek, ep))
         case S.Acked{t, r, s, ts}:
           none
@@ -996,15 +996,15 @@ def Hw.ack_phase(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, 
     case S.Releasing{guard}:
       none
 
-def Hw.ack_found(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +admitted: G.PDUSessionResourceAdmittedList(), +container: B.Bytes(), none: Hw.Unknown(Q, assoc), large: Hw.ALarge(Q, st, assoc, amf), go: Hw.AGo(Q, st, assoc, stream, amf, ran, admitted, container)) -> Q(N.Ue.found(Ho.Ho.by_target(st, assoc, amf), (S.Keep{}, N.Ngap.unknown_ue(assoc)), +key => +ue => Ho.Ho.ack_phase(assoc, stream, key, ue, ran, admitted, container, S.Ue.phase(ue)))):
-  Walk.keyed(Q, Hw.Unknown(Q, assoc), N.Ngap.ue_key(amf), k => Ho.Ho.pending(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc), (S.Keep{}, N.Ngap.unknown_ue(assoc)), +key => +ue => Ho.Ho.ack_phase(assoc, stream, key, ue, ran, admitted, container, S.Ue.phase(ue)), none, n => n, n => +key => +ue => ek => ep => Hw.ack_phase(Q, st, assoc, stream, amf, ran, admitted, container, key, ue, S.Ue.phase(ue), ek, ep, {==}, n, large, go))
+def Hw.ack_found(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +amf: B.Bytes(), +ran: B.Bytes(), +admitted: G.PDUSessionResourceAdmittedList(), +refused: G.PDUSessionResourceToReleaseListHOCmd(), +container: B.Bytes(), none: Hw.Unknown(Q, assoc), large: Hw.ALarge(Q, st, assoc, amf), go: Hw.AGo(Q, st, assoc, stream, amf, ran, admitted, refused, container)) -> Q(N.Ue.found(Ho.Ho.by_target(st, assoc, amf), (S.Keep{}, N.Ngap.unknown_ue(assoc)), +key => +ue => Ho.Ho.ack_phase(assoc, stream, key, ue, ran, admitted, refused, container, S.Ue.phase(ue)))):
+  Walk.keyed(Q, Hw.Unknown(Q, assoc), N.Ngap.ue_key(amf), k => Ho.Ho.pending(Tb.Table.get(S.Ue, k, S.State.ues(st)), assoc), (S.Keep{}, N.Ngap.unknown_ue(assoc)), +key => +ue => Ho.Ho.ack_phase(assoc, stream, key, ue, ran, admitted, refused, container, S.Ue.phase(ue)), none, n => n, n => +key => +ue => ek => ep => Hw.ack_phase(Q, st, assoc, stream, amf, ran, admitted, refused, container, key, ue, S.Ue.phase(ue), ek, ep, {==}, n, large, go))
 
-def Hw.ack(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +r: Result<&2, &2, B.Err, V.HandoverRequestAcknowledge.View>, bad: Hw.Bad(Q, assoc), none: Hw.Unknown(Q, assoc), large: @amf:B.Bytes() -> Hw.ALarge(Q, st, assoc, amf), go: @amf:B.Bytes() -> @ran:B.Bytes() -> @admitted:G.PDUSessionResourceAdmittedList() -> @container:B.Bytes() -> Hw.AGo(Q, st, assoc, stream, amf, ran, admitted, container)) -> Q(Ho.Ho.ack_of_view(st, assoc, stream, r)):
+def Hw.ack(-Q: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +r: Result<&2, &2, B.Err, V.HandoverRequestAcknowledge.View>, bad: Hw.Bad(Q, assoc), none: Hw.Unknown(Q, assoc), large: @amf:B.Bytes() -> Hw.ALarge(Q, st, assoc, amf), go: @amf:B.Bytes() -> @ran:B.Bytes() -> @admitted:G.PDUSessionResourceAdmittedList() -> @refused:G.PDUSessionResourceToReleaseListHOCmd() -> @container:B.Bytes() -> Hw.AGo(Q, st, assoc, stream, amf, ran, admitted, refused, container)) -> Q(Ho.Ho.ack_of_view(st, assoc, stream, r)):
   match r:
     case Fail{e}:
       bad
-    case Done{V.HandoverRequestAcknowledge.View{+amf, +ran, +admitted, failed, +container, diag, npn}}:
-      Hw.ack_found(Q, st, assoc, stream, amf, ran, admitted, container, none, large(amf), go(amf, ran, admitted, container))
+    case Done{V.HandoverRequestAcknowledge.View{+amf, +ran, +admitted, +failed, +container, diag, npn}}:
+      Hw.ack_found(Q, st, assoc, stream, amf, ran, admitted, Ho.Ho.refused(failed), container, none, large(amf), go(amf, ran, admitted, Ho.Ho.refused(failed), container))
 
 # Handover Failure from a target asked: Handover Preparation Failure.
 
