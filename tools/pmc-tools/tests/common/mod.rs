@@ -1,4 +1,5 @@
-//! Scratch directories and git repositories for the tests.
+//! Scratch directories and git repositories for the tests, each of which uses some of it.
+#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,7 +19,6 @@ pub fn write(root: &Path, path: &str, content: impl AsRef<[u8]>) {
 }
 
 /// git in `dir`, as the identity the published history carries and with no user configuration.
-#[allow(dead_code)]
 pub fn git(dir: &Path, args: &[&str]) -> String {
     let who = ["Elies", "68759092+eliesgalvira@users.noreply.github.com"];
     let out = Command::new("git")
@@ -33,7 +33,6 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 /// An empty repository of this name with branch main.
-#[allow(dead_code)]
 pub fn repository(name: &str) -> PathBuf {
     let dir = scratch(name);
     git(&dir, &["init", "-q", "-b", "main"]);

@@ -3,6 +3,7 @@
 
 pub mod acceptance;
 pub mod asn1;
+pub mod frame_client;
 pub mod gen_vectors;
 pub mod ngap;
 pub mod pyfmt;
