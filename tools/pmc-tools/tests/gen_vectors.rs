@@ -1,8 +1,11 @@
 //! `pmc-tools gen-vectors` on a small tree. That the committed modules are current is
 //! `pmc-tools gen-vectors --check`, run by the gate.
 
+mod common;
+
+use common::{scratch, write};
 use pmc_tools::gen_vectors::run;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const DOC: &str = r#"{
   "a": [1, 4294967295, 4294967296, -1, 1.50, 0.00001, 1e2, 123456789012345678901234567890],
@@ -35,11 +38,9 @@ def data() -> V.Vec:
 "#;
 
 fn tree(name: &str) -> PathBuf {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join("test-vectors/deep/er")).unwrap();
-    std::fs::write(root.join("test-vectors/deep/er/one.two.json"), DOC).unwrap();
-    std::fs::write(root.join("test-vectors/deep/NOTES.md"), "not a vector").unwrap();
+    let root = scratch(name);
+    write(&root, "test-vectors/deep/er/one.two.json", DOC);
+    write(&root, "test-vectors/deep/NOTES.md", "not a vector");
     root
 }
 

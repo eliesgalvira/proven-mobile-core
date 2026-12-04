@@ -29,8 +29,8 @@ def main [--strict] {
   }
 
   step "acceptance list, and laws whose meaning changed since main"
-  ^python3 -I scripts/acceptance.py --self-test
-  ^python3 -I scripts/acceptance.py --base origin/main ...(if $strict { [--strict] } else { [] })
+  pmc-tools acceptance --self-test
+  pmc-tools acceptance --base origin/main ...(if $strict { [--strict] } else { [] })
 
   step "kernel/tests/vectors/ is current"
   pmc-tools gen-vectors --check

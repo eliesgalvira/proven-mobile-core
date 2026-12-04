@@ -1,6 +1,6 @@
 //! `pmc-tools`: the repository's tools, one subcommand each.
 
-use pmc_tools::{gen_vectors, ngap, repo};
+use pmc_tools::{acceptance, gen_vectors, ngap, repo};
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -12,7 +12,10 @@ const USAGE: &str = "usage:
   pmc-tools ngap closure ASN_DIR            type closure of the milestone message set, by tier
   pmc-tools ngap schema ASN_DIR             the generated types as JSON, for the pycrate oracle
   pmc-tools ngap extract ZIP_OR_DOCX OUT_DIR  the ASN.1 modules of TS 38.413, one file each
-  pmc-tools gen-vectors [--check]           kernel/tests/vectors/ from test-vectors/**/*.json, or whether it is current";
+  pmc-tools gen-vectors [--check]           kernel/tests/vectors/ from test-vectors/**/*.json, or whether it is current
+  pmc-tools acceptance [--strict] [--base REF]  the advisories' laws are stated and proven, and none changed meaning unlisted since REF
+  pmc-tools acceptance --self-test          the same checker on synthetic trees
+  pmc-tools acceptance --deps LAW           the definitions a law means, each with its hash";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -42,6 +45,8 @@ fn main() -> ExitCode {
         }),
         ["gen-vectors"] => repo::root().and_then(|root| gen_vectors::run(&root, false)),
         ["gen-vectors", "--check"] => repo::root().and_then(|root| gen_vectors::run(&root, true)),
+        ["acceptance", "--self-test"] => acceptance::self_test(),
+        ["acceptance", args @ ..] => repo::root().and_then(|root| acceptance::run(&root, args)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

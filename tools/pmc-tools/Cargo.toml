@@ -6,6 +6,10 @@ license = "0BSD"
 description = "The repository's tools: generators, the gate's checks and the capture extractor"
 
 [dependencies]
+hex = "0.4.3"
+indexmap = "2.14.2"
 quick-xml = "0.42.0"
+regex = "1.13.2"
 serde_json = { version = "1.0.154", features = ["arbitrary_precision", "preserve_order"] }
+sha2 = "0.11.3"
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
