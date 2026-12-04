@@ -1,6 +1,6 @@
 //! `pmc-tools`: the repository's tools, one subcommand each.
 
-use pmc_tools::ngap;
+use pmc_tools::{gen_vectors, ngap, repo};
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -11,7 +11,8 @@ const USAGE: &str = "usage:
   pmc-tools ngap ies ASN_DIR MESSAGE...     IEs of each message and the named types they reach
   pmc-tools ngap closure ASN_DIR            type closure of the milestone message set, by tier
   pmc-tools ngap schema ASN_DIR             the generated types as JSON, for the pycrate oracle
-  pmc-tools ngap extract ZIP_OR_DOCX OUT_DIR  the ASN.1 modules of TS 38.413, one file each";
+  pmc-tools ngap extract ZIP_OR_DOCX OUT_DIR  the ASN.1 modules of TS 38.413, one file each
+  pmc-tools gen-vectors [--check]           kernel/tests/vectors/ from test-vectors/**/*.json, or whether it is current";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -39,6 +40,8 @@ fn main() -> ExitCode {
             }
             true
         }),
+        ["gen-vectors"] => repo::root().and_then(|root| gen_vectors::run(&root, false)),
+        ["gen-vectors", "--check"] => repo::root().and_then(|root| gen_vectors::run(&root, true)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

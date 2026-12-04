@@ -9,6 +9,11 @@ def step [name: string] {
   print $"\n== ($name)"
 }
 
+# The working tree's pmc-tools: the dev shell's is as old as the shell.
+def --wrapped pmc-tools [...args] {
+  ^timeout 1500 cargo run --quiet --release --manifest-path tools/pmc-tools/Cargo.toml -- ...$args
+}
+
 def main [--strict] {
   cd ($env.FILE_PWD | path dirname)
 
@@ -27,6 +32,9 @@ def main [--strict] {
   ^python3 -I scripts/acceptance.py --self-test
   ^python3 -I scripts/acceptance.py --base origin/main ...(if $strict { [--strict] } else { [] })
 
+  step "kernel/tests/vectors/ is current"
+  pmc-tools gen-vectors --check
+
   step "bend kernel/PROOF.bend --verdict"
   ^timeout 1500 bend kernel/PROOF.bend --verdict
 
@@ -37,7 +45,8 @@ def main [--strict] {
   do { cd edge; ^timeout 1500 cargo test --quiet }
 
   step "ngap: generated code is current and agrees with pycrate on the NGAP vectors"
-  do { cd tools/pmc-tools; ^timeout 1500 cargo test --quiet --release; ^timeout 600 cargo run --quiet --release -- ngap check ../ngap-gen/asn ../../kernel/ngap/gen }
+  do { cd tools/pmc-tools; ^timeout 1500 cargo test --quiet --release }
+  pmc-tools ngap check tools/ngap-gen/asn kernel/ngap/gen
   ^python3 -I tools/ngap-gen/oracle.py
 
   print "\nCHECK OK"

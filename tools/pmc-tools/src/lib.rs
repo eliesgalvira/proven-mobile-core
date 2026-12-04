@@ -1,5 +1,8 @@
-//! The repository's tools. `ngap` generates the Bend NGAP codec in kernel/ngap/gen/ from
-//! TS 38.413's ASN.1, which `asn1` parses.
+//! The repository's tools, one module per `pmc-tools` subcommand. `ngap` generates the Bend
+//! NGAP codec in kernel/ngap/gen/ from TS 38.413's ASN.1, which `asn1` parses.
 
 pub mod asn1;
+pub mod gen_vectors;
 pub mod ngap;
+pub mod pyfmt;
+pub mod repo;
