@@ -52,11 +52,10 @@ def run(msgs: List<&2, V.Vec>) -> IO(Unit):
 def built(name: String, +bytes: B.Bytes()) -> IO(Unit):
   IO.print(name ++ " " ++ S.Hex.bytes(bytes) ++ ": " ++ pdu(F.Pdu.read(bytes)))
 
-# A Handover Command for an acknowledgement that admitted session 1 and failed
-# two: session 2 with radio-resources-not-available, session 3 with a transfer
-# that does not read.
+# A Handover Command handing over session 1 and naming two to release: session
+# 2 with radio-resources-not-available, session 3 with unspecified.
 def command() -> B.Bytes():
-  Ho.Ho.command(1, [1], [St.Tunnel{1, 3, [10, 33, 0, 30]}], Ho.Ho.refused(Some{[G.PDUSessionResourceFailedToSetupItemHOAck{2, [0, 176], None{}}, G.PDUSessionResourceFailedToSetupItemHOAck{3, [255], None{}}]}), [0, 0, 17])
+  Ho.Ho.command(1, [1], [St.Tunnel{1, 3, [10, 33, 0, 30]}], Ho.Ho.dropped(2, Fail{Ng.Ngap.radio_cause(G.CauseRadioNetwork.radio_resources_not_available())}, Ho.Ho.dropped(3, Fail{Ng.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())}, [])), [0, 0, 17])
 
 # n bits, set and clear by turns.
 def bitmap(n: Nat, +b: Bool) -> Ap.Bits():

@@ -3612,6 +3612,86 @@ law amf.handover.notify_releases:
   & ({N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)))) == True{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Ng.Out.join(Sw.Sw.sessions(ts, St.Sessions.of_ue(k, St.State.sessions(st)), St.State.pfcp_seq(st)), (St.Put{k, St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})}, [])), Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), Ho.Ho.radio(G.CauseRadioNetwork.successful_handover())} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), [Ng.TimerCancel{k}, Ng.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}]))) : Ng.Step()})
   & ({N.Nas.Count.room(N.Nas.Ctx.dl(Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)))) == False{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ng.Out.also(Ng.Out.join(Sw.Sw.sessions(ts, St.Sessions.of_ue(k, St.State.sessions(st)), St.State.pfcp_seq(st)), (St.Put{k, St.Ue.moved(ue, assoc, ran, s, St.Registered{Gs.Gsm.Told.ctx(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), nh, Some{St.Side{St.Ue.assoc(ue), Some{St.Ue.ran_id(ue)}}}})}, [])), Ng.Release{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), Ho.Ho.radio(G.CauseRadioNetwork.successful_handover())} <> List.append(&2, Ng.Act, Gs.Gsm.Told.acts(Gs.Gsm.releases_held(k, assoc, s, ran, Some{Sw.Sw.psis(ts)}, St.Owed.add_all(Sw.Sw.released(ts, St.Sessions.of_ue(k, St.State.sessions(st))), owed), ctx)), [Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}, Ng.Note{F.Info{}, "NGAP: Handover Notify; the UE moved to the target"}]))) : Ng.Step()})
 
+# TS 38.413 §8.4.1.2, §9.2.3.2: a Handover Request Acknowledge from the target
+# of the handover pending, whose Handover Command fits in a frame
+# (amf.relay.fits), gets exactly Ho.Ho.commands: the context acknowledged,
+# holding the tunnels of the sessions handed over, and the Handover Command to
+# the source under the completion guard. The Command names each PDU session
+# row of the UE once, in the rows' order, by what the target says of that
+# session alone, and names nothing else:
+# - handed over (Ho.Ho.handed_over, IE 59) where the target does not list it
+#   as failed and gives it a tunnel: the session active, admitted with an IPv4
+#   tunnel that reads (Sw.Sw.tunnel_for, by which Handover Notify repoints,
+#   amf.handover.notify_releases);
+# - to release (Ho.Ho.to_release, IE 78) with the target's cause where the
+#   target lists it as failed (Ho.Ho.failure: the first time it does, admitted
+#   as well or not), unspecified where that transfer does not read or its
+#   cause is a choice extension, the only causes with no bound
+#   (amf.relay.fits);
+# - to release, cause unspecified, where the target lists it nowhere, or
+#   admits it with no such tunnel.
+# So a session the UE does not have is named to the source neither way,
+# however often the target lists it, and none of the UE's is left out or named
+# both ways.
+law amf.handover.command_partitions:
+  for +st: St.State
+  for +entropy: B.Bytes()
+  for +assoc: U32
+  for +stream: U32
+  for +len: U32
+  for +bytes: B.Bytes()
+  for +crit: U32
+  for +value: B.Bytes()
+  for +ies: List<&2, Fr.Ie>
+  for +c: Ap.Cur
+  for +amf: B.Bytes()
+  for +ran: B.Bytes()
+  for +admitted: G.PDUSessionResourceAdmittedList()
+  for +failed: Maybe<&2, G.PDUSessionResourceFailedToSetupListHOAck()>
+  for +back: B.Bytes()
+  for +diag: Maybe<&2, G.CriticalityDiagnostics>
+  for +npn: Maybe<&2, G.NPN_AccessInformation>
+  for +k: U32
+  for +ue: St.Ue
+  for +ctx: N.Nas.Ctx
+  for +nh: St.Nh
+  for +source: U32
+  for +owed: List<&2, U32>
+  for +sp: B.Digits()
+  for +ts: List<&2, St.Tunnel>
+  for +rel: G.PDUSessionResourceToReleaseListHOCmd()
+  for +fs: G.PDUSessionResourceFailedToSetupListHOAck()
+  for +skey: U32
+  for +s: St.Session
+  for +more: Tb.Table(St.Session)
+  for +teid: U32
+  for +addr: B.Bytes()
+  for +cause: G.Cause
+  for +psi: U32
+  for +p: U32
+  for +transfer: B.Bytes()
+  for +x: Maybe<&2, List<&2, Fr.Ie>>
+  for +e: B.Err
+  for +cd: Maybe<&2, G.CriticalityDiagnostics>
+  for +cx: Maybe<&2, List<&2, Fr.Ie>>
+  for +cur: Ap.Cur
+  for +ie: Fr.Ie
+  ({Fr.Pdu.read(bytes) == Done{Fr.Pdu{1, 13, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)} -> {GV.HandoverRequestAcknowledge.view(ies) == Done{GV.HandoverRequestAcknowledge.View{amf, ran, admitted, failed, back, diag, npn}} : Result<&2, &2, B.Err, GV.HandoverRequestAcknowledge.View>} -> {Ng.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>} -> {Tb.Table.get(St.Ue, k, St.State.ues(st)) == Some{ue} : Maybe<&2, St.Ue>} -> {St.Ue.phase(ue) == St.Handover{ctx, nh, source, St.Asked{assoc}, owed} : St.Phase} -> {St.Ue.supi(ue) == Some{sp} : Maybe<&2, B.Digits()>} -> {U32.is_eq(St.Ue.assoc(ue), assoc) == False{} : Bool} -> {St.Assocs.has(assoc, St.State.assocs(st)) == True{} : Bool} -> {Ng.Acts.fit(Ng.Out.acts(Ho.Ho.commands(assoc, stream, k, ue, ran, Ho.Ho.handed_over(Sw.Sw.admitted(admitted), Ho.Ho.failed_items(failed), St.Sessions.of_ue(k, St.State.sessions(st))), Ho.Ho.to_release(Sw.Sw.admitted(admitted), Ho.Ho.failed_items(failed), St.Sessions.of_ue(k, St.State.sessions(st))), back, ctx, nh, owed))) == True{} : Bool} -> {Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == Ng.Step.of(st, Ho.Ho.commands(assoc, stream, k, ue, ran, Ho.Ho.handed_over(Sw.Sw.admitted(admitted), Ho.Ho.failed_items(failed), St.Sessions.of_ue(k, St.State.sessions(st))), Ho.Ho.to_release(Sw.Sw.admitted(admitted), Ho.Ho.failed_items(failed), St.Sessions.of_ue(k, St.State.sessions(st))), back, ctx, nh, owed)) : Ng.Step()})
+  & {Ho.Ho.commands(assoc, stream, k, ue, ran, ts, rel, back, ctx, nh, owed) == (St.Rephase{k, St.Handover{ctx, nh, St.Ue.assoc(ue), St.Acked{assoc, ran, stream, ts}, owed}, None{}}, [Ng.UeSend{St.Ue.assoc(ue), St.Ue.stream(ue), k, Ho.Ho.command(k, St.Ue.ran_id(ue), ts, rel, back)}, Ng.TimerStart{Some{k}, k, Ng.Ue.guard_ms()}, Ng.Note{F.Info{}, "NGAP: Handover Request Acknowledge; Handover Command sent to the source"}]) : Ng.GOut()}
+  & {Ho.Ho.handed_over(ts, fs, []) == [] : List<&2, St.Tunnel>}
+  & {Ho.Ho.to_release(ts, fs, []) == [] : G.PDUSessionResourceToReleaseListHOCmd()}
+  & ({Ho.Ho.failure(St.Session.psi(s), fs) == None{} : Maybe<&2, G.Cause>} -> {Sw.Sw.tunnel_for(ts, s) == Some{(teid, addr)} : Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>} -> {Ho.Ho.handed_over(ts, fs, (skey, s) <> more) == St.Tunnel{St.Session.psi(s), teid, addr} <> Ho.Ho.handed_over(ts, fs, more) : List<&2, St.Tunnel>} & {Ho.Ho.to_release(ts, fs, (skey, s) <> more) == Ho.Ho.to_release(ts, fs, more) : G.PDUSessionResourceToReleaseListHOCmd()})
+  & ({Ho.Ho.failure(St.Session.psi(s), fs) == Some{cause} : Maybe<&2, G.Cause>} -> {Ho.Ho.handed_over(ts, fs, (skey, s) <> more) == Ho.Ho.handed_over(ts, fs, more) : List<&2, St.Tunnel>} & {Ho.Ho.to_release(ts, fs, (skey, s) <> more) == G.PDUSessionResourceToReleaseItemHOCmd{St.Session.psi(s), Ap.pack(G.HandoverPreparationUnsuccessfulTransfer.write(G.HandoverPreparationUnsuccessfulTransfer{cause, None{}}, 0n, [])), None{}} <> Ho.Ho.to_release(ts, fs, more) : G.PDUSessionResourceToReleaseListHOCmd()})
+  & ({Ho.Ho.failure(St.Session.psi(s), fs) == None{} : Maybe<&2, G.Cause>} -> {Sw.Sw.tunnel_for(ts, s) == None{} : Maybe<&2, Sigma<&2, &2, U32, _ => B.Bytes()>>} -> {Ho.Ho.handed_over(ts, fs, (skey, s) <> more) == Ho.Ho.handed_over(ts, fs, more) : List<&2, St.Tunnel>} & {Ho.Ho.to_release(ts, fs, (skey, s) <> more) == G.PDUSessionResourceToReleaseItemHOCmd{St.Session.psi(s), Ap.pack(G.HandoverPreparationUnsuccessfulTransfer.write(G.HandoverPreparationUnsuccessfulTransfer{G.Cause_radioNetwork{Ap.Root{G.CauseRadioNetwork.unspecified()}}, None{}}, 0n, [])), None{}} <> Ho.Ho.to_release(ts, fs, more) : G.PDUSessionResourceToReleaseListHOCmd()})
+  & {Ho.Ho.failed_items(None{}) == [] : G.PDUSessionResourceFailedToSetupListHOAck()}
+  & {Ho.Ho.failed_items(Some{fs}) == fs : G.PDUSessionResourceFailedToSetupListHOAck()}
+  & {Ho.Ho.failure(psi, []) == None{} : Maybe<&2, G.Cause>}
+  & ({U32.is_eq(p, psi) == True{} : Bool} -> {Ho.Ho.failure(psi, G.PDUSessionResourceFailedToSetupItemHOAck{p, transfer, x} <> fs) == Some{Ho.Ho.refusal(G.HandoverResourceAllocationUnsuccessfulTransfer.read(Ap.Cur{0n, Ap.unpack(transfer)}))} : Maybe<&2, G.Cause>})
+  & ({U32.is_eq(p, psi) == False{} : Bool} -> {Ho.Ho.failure(psi, G.PDUSessionResourceFailedToSetupItemHOAck{p, transfer, x} <> fs) == Ho.Ho.failure(psi, fs) : Maybe<&2, G.Cause>})
+  & {Ho.Ho.refusal(Fail{e}) == G.Cause_radioNetwork{Ap.Root{G.CauseRadioNetwork.unspecified()}} : G.Cause}
+  & {Ho.Ho.refusal(Done{(G.HandoverResourceAllocationUnsuccessfulTransfer{cause, cd, cx}, cur)}) == Ng.Ngap.known_cause(cause) : G.Cause}
+  & {Ho.Ho.refusal(Done{(G.HandoverResourceAllocationUnsuccessfulTransfer{G.Cause_choice_Extensions{ie}, cd, cx}, cur)}) == G.Cause_radioNetwork{Ap.Root{G.CauseRadioNetwork.unspecified()}} : G.Cause}
+
 # TS 24.501 §6.3.3.2: the network tells the UE of a PDU session it releases.
 # A release that cannot go at once, as the UE is in N2 handover or its
 # renewal's Security Mode is pending, is owed (St.Phase.owed). Where keys name

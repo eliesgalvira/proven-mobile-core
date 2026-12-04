@@ -94,10 +94,28 @@ def releases_on(+assoc: U32, actions: List<&2, F.Action>) -> Nat:
 def to_release(psi: U32, cause: U32) -> B.Bytes():
   Ap.pack(G.PDUSessionResourceToReleaseListHOCmd.write([G.PDUSessionResourceToReleaseItemHOCmd{psi, Ap.pack(G.HandoverPreparationUnsuccessfulTransfer.write(G.HandoverPreparationUnsuccessfulTransfer{N.Ngap.radio_cause(cause), None{}}, 0n, [])), None{}}], 0n, []))
 
-# An acknowledgement's list of sessions failed to set up (IE 56): one session,
-# its transfer one that does not read.
-def failed_unread(psi: U32) -> Ap.Bits():
-  G.PDUSessionResourceFailedToSetupListHOAck.write([G.PDUSessionResourceFailedToSetupItemHOAck{psi, [255], None{}}], 0n, [])
+# An acknowledgement's list of sessions failed to set up (IE 56), and one of
+# its items with the target's cause.
+def failing(items: G.PDUSessionResourceFailedToSetupListHOAck()) -> Ap.Bits():
+  G.PDUSessionResourceFailedToSetupListHOAck.write(items, 0n, [])
+
+def failed(psi: U32, cause: G.Cause) -> G.PDUSessionResourceFailedToSetupItemHOAck:
+  G.PDUSessionResourceFailedToSetupItemHOAck{psi, Ap.pack(G.HandoverResourceAllocationUnsuccessfulTransfer.write(G.HandoverResourceAllocationUnsuccessfulTransfer{cause, None{}, None{}}, 0n, [])), None{}}
+
+# The sessions an acknowledgement admits (IE 53).
+def admitted_of(r: Result<&2, &2, B.Err, W.HandoverRequestAcknowledge.View>) -> G.PDUSessionResourceAdmittedList():
+  match r:
+    case Done{W.HandoverRequestAcknowledge.View{amf, ran, admitted, failed, back, diag, npn}}:
+      admitted
+    case _:
+      []
+
+# The Handover Command gNB 2, the source, gets for gNB 1's acknowledgement.
+def command(st: S.State, +ack: B.Bytes()) -> B.Bytes():
+  H.sent_on(2, K.Kernel.frames(H.step(st, H.on(1, ack))))
+
+def absent(+id: U32, +pdu: B.Bytes()) -> Bool:
+  Bool.not(Tb.Table.present(B.Bytes(), Fr.Ies.lookup(id, A.ies_of(Fr.Pdu.read(pdu)))))
 
 # The hand-built Handover Request Acknowledge names target RAN-UE-NGAP-ID 3.
 def hand_ran() -> B.Bytes():
@@ -172,6 +190,32 @@ def reset_sides(+msgs: List<&2, V.Vec>, +st1: S.State) -> IO(Unit):
     +st_exp : S.State = H.after(st1, F.TimerFired{1})
     +st_exp_set : S.State = H.after(st_exp, H.on(1, setup))
     C.Check.report("the preparation guard fires while gNB 1 is asked, then gNB 1's NG Setup: the side forgotten, gNB 1 takes a Handover Required", Bool.and(S.Maybe.same_u32(side_on(A.ue1(st_exp)), Some{1}), Bool.and(no_side(A.ue1(st_exp_set)), asks(H.step(st_exp_set, H.on(2, req))))))
+
+# The Handover Command names each PDU session of the UE once, handed over
+# (IE 59) or to release (IE 78), whatever the target lists
+# (amf.handover.command_partitions). st1 is the UE in handover with session 1,
+# gNB 1 asked; ack admits session 1 and lists session 2 as failed,
+# radio-resources-not-available; the capture's Handover Command hands over
+# session 1.
+def released_named(+st1: S.State, +ack: B.Bytes(), +msgs: List<&2, V.Vec>) -> IO(Unit):
+  do IO<Unit>:
+    +two : S.State = H.with_session(st1, 2)
+    +scarce : G.Cause = N.Ngap.radio_cause(G.CauseRadioNetwork.radio_resources_not_available())
+    +tunnels : G.PDUSessionResourceAdmittedList() = admitted_of(W.HandoverRequestAcknowledge.view(A.ies_of(Fr.Pdu.read(ack))))
+    C.Check.report("the UE has the session listed as failed: session 1 handed over, session 2 to release with the target's cause", Bool.and(A.same_ie(59, command(two, ack), H.hex(msgs, 62n)), B.bytes_eq(H.ie(78, command(two, ack)), to_release(2, G.CauseRadioNetwork.radio_resources_not_available()))))
+    C.Check.report("a failed session whose transfer does not read: to release, cause unspecified", B.bytes_eq(H.ie(78, command(two, H.with_ie(56, failing([G.PDUSessionResourceFailedToSetupItemHOAck{2, [255], None{}}]), ack))), to_release(2, G.CauseRadioNetwork.unspecified())))
+    C.Check.report("a failed session whose cause is a choice extension: to release, cause unspecified", B.bytes_eq(H.ie(78, command(two, H.with_ie(56, failing([failed(2, G.Cause_choice_Extensions{Fr.Ie{1, 1, [1, 2, 3]}})]), ack))), to_release(2, G.CauseRadioNetwork.unspecified())))
+    C.Check.report("a session the target lists nowhere: session 1 handed over, session 2 to release, cause unspecified", Bool.and(A.same_ie(59, command(two, H.without_ie(56, ack)), H.hex(msgs, 62n)), B.bytes_eq(H.ie(78, command(two, H.without_ie(56, ack))), to_release(2, G.CauseRadioNetwork.unspecified()))))
+    C.Check.report("a session listed as failed twice, with two causes, and one that is none of the UE's: session 2 to release once, with the first cause", B.bytes_eq(H.ie(78, command(two, H.with_ie(56, failing([failed(2, scarce), failed(2, N.Ngap.radio_cause(G.CauseRadioNetwork.unspecified())), failed(7, scarce)]), ack))), to_release(2, G.CauseRadioNetwork.radio_resources_not_available())))
+    +twice : B.Bytes() = command(st1, H.with_ie(53, G.PDUSessionResourceAdmittedList.write(List.append(&2, G.PDUSessionResourceAdmittedItem, tunnels, tunnels), 0n, []), ack))
+    C.Check.report("a session admitted twice: handed over once", Bool.and(A.same_ie(59, twice, H.hex(msgs, 62n)), absent(78, twice)))
+    +unread : B.Bytes() = command(st1, H.with_ie(53, G.PDUSessionResourceAdmittedList.write([G.PDUSessionResourceAdmittedItem{1, [255], None{}}], 0n, []), ack))
+    C.Check.report("a session admitted with a transfer that does not read: not handed over, to release, cause unspecified", Bool.and(absent(59, unread), B.bytes_eq(H.ie(78, unread), to_release(1, G.CauseRadioNetwork.unspecified()))))
+    +o_both : N.Step() = H.step(st1, H.on(1, H.with_ie(56, failing([failed(1, scarce)]), ack)))
+    +both : B.Bytes() = H.sent_on(2, K.Kernel.frames(o_both))
+    C.Check.report("a session both admitted and listed as failed: not handed over, to release with the target's cause", Bool.and(absent(59, both), B.bytes_eq(H.ie(78, both), to_release(1, G.CauseRadioNetwork.radio_resources_not_available()))))
+    +o_gone : N.Step() = H.step(K.Kernel.state(o_both), H.on(1, H.with_ie(85, G.RAN_UE_NGAP_ID.write(hand_ran(), 0n, []), ours(H.hex(msgs, 77n)))))
+    C.Check.report("Handover Notify after it: the UE on gNB 1, the session deleted at the UPF, not repointed", Bool.and(U32.is_eq(H.ue_on(K.Kernel.state(o_gone)), 1), Bool.and(Nat.is_eq(pfcps(o_gone), 1n), U32.is_eq(Pc.pfcp_kind(Pc.first_pfcp(K.Kernel.frames(o_gone))), 54))))
 
 def main() -> IO(Unit):
   do IO<Unit>:
@@ -249,8 +293,8 @@ def main() -> IO(Unit):
     +o_hack : N.Step() = H.step(st1, H.on(1, H.hand("HandoverRequestAcknowledge", hands)))
     +st_hack : S.State = K.Kernel.state(o_hack)
     C.Check.report("the hand-built acknowledgement, one session admitted and one failed: Handover Command naming the admitted session", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o_hack)), 1, 12), A.same_ie(59, H.sent_on(2, K.Kernel.frames(o_hack)), H.hex(msgs, 62n))))
-    C.Check.report("and naming the failed session to release, with the target's cause", B.bytes_eq(H.ie(78, H.sent_on(2, K.Kernel.frames(o_hack))), to_release(2, G.CauseRadioNetwork.radio_resources_not_available())))
-    C.Check.report("a failed session whose transfer does not read: named to release, cause unspecified", B.bytes_eq(H.ie(78, H.sent_on(2, K.Kernel.frames(H.step(st1, H.on(1, H.with_ie(56, failed_unread(2), H.hand("HandoverRequestAcknowledge", hands))))))), to_release(2, G.CauseRadioNetwork.unspecified())))
+    C.Check.report("the session it lists as failed is none of the UE's: not named to the source", absent(78, H.sent_on(2, K.Kernel.frames(o_hack))))
+    released_named(st1, H.hand("HandoverRequestAcknowledge", hands), msgs)
     +o_up : N.Step() = H.step(st_hack, H.on(2, H.hand("UplinkRANStatusTransfer", hands)))
     C.Check.report("the hand-built Uplink RAN Status Transfer from gNB 2: the hand-built Downlink RAN Status Transfer to gNB 1 byte for byte, nothing changed", Bool.and(B.bytes_eq(H.sent_on(1, K.Kernel.frames(o_up)), H.hand("DownlinkRANStatusTransfer", hands)), H.unchanged(st_hack, o_up)))
     C.Check.report("the hand-built Uplink RAN Status Transfer before the acknowledgement: nothing sent, nothing changed", Bool.and(Nat.is_eq(sends(H.step(st1, H.on(2, H.hand("UplinkRANStatusTransfer", hands)))), 0n), H.unchanged(st1, H.step(st1, H.on(2, H.hand("UplinkRANStatusTransfer", hands))))))
