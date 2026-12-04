@@ -100,6 +100,8 @@
             ./tools/pmc-tools/src
             ./tools/pmc-tools/tests
             ./.githooks
+            ./test-vectors/capture/eupf-probes.json
+            ./test-vectors/capture/eupf-probes.pcapng
             ./test-vectors/capture/registration-pdu.pcapng
             ./test-vectors/capture/vectors.json
             ./test-vectors/capture/handover.pcapng

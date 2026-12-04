@@ -19,7 +19,8 @@ const USAGE: &str = "usage:
   pmc-tools frame-client                    build/kernel answers the captured NG Setup Request as Open5GS did
   pmc-tools privacy-check REMOTE            what a push adds publishes nothing private; ref lines on stdin, as in a pre-push hook
   pmc-tools privacy-check --all             the same for every object, message and ref in the repository
-  pmc-tools capture extract registration|handover PCAPNG SETUP_DIR OUT_JSON  a capture's vectors; needs tshark";
+  pmc-tools capture extract registration|handover PCAPNG SETUP_DIR OUT_JSON  a capture's vectors; needs tshark
+  pmc-tools capture pfcp-probe PCAP         what eUPF does with odd PFCP, as JSON; runs in the SMF's network namespace";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -55,6 +56,10 @@ fn main() -> ExitCode {
         ["privacy-check", remote, ..] => privacy::run(Path::new("."), remote, std::io::stdin().lock()),
         ["capture", "extract", scenario, pcapng, setup, out] => capture::extract::run(scenario, Path::new(pcapng), Path::new(setup), Path::new(out)).map(|summary| {
             println!("{summary}");
+            true
+        }),
+        ["capture", "pfcp-probe", pcap] => capture::pfcp_probe::run(Path::new(pcap)).map(|report| {
+            println!("{report}");
             true
         }),
         _ => {

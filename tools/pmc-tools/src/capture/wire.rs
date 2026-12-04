@@ -1,7 +1,7 @@
 //! The layers of a captured frame, down to the messages' top-level fields.
 
 use crate::cursor::Cursor;
-use crate::pcapng::{blocks, u16_at, Packet, ETHERNET, INTERFACE, PACKET};
+use crate::pcapng::{blocks, u16_at, u32_at, Packet, ETHERNET, INTERFACE, PACKET};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
@@ -11,8 +11,14 @@ type Result<T> = std::result::Result<T, String>;
 pub const PFCP_PORT: u16 = 8805;
 pub const GTPU_PORT: u16 = 2152;
 
-/// Each packet of a capture on Ethernet: its time in microseconds and its bytes.
+/// The first bytes of a pcap file with microsecond times, as tcpdump writes it here.
+const PCAP: &[u8] = &[0xd4, 0xc3, 0xb2, 0xa1];
+
+/// Each packet of a capture on Ethernet, pcap or pcapng: its time in microseconds and its bytes.
 pub fn packets(capture: &[u8]) -> Result<Vec<(u64, &[u8])>> {
+    if capture.starts_with(PCAP) {
+        return pcap(capture).ok_or_else(|| "not a whole pcap file on Ethernet".into());
+    }
     let mut out = Vec::new();
     for block in blocks(capture) {
         let block = block.map_err(|offset| format!("malformed pcapng block at {offset}"))?;
@@ -26,6 +32,18 @@ pub fn packets(capture: &[u8]) -> Result<Vec<(u64, &[u8])>> {
         }
     }
     Ok(out)
+}
+
+fn pcap(capture: &[u8]) -> Option<Vec<(u64, &[u8])>> {
+    let mut rest = capture.get(24..).filter(|_| u16_at(capture, 20) == Some(ETHERNET))?;
+    let mut out = Vec::new();
+    while !rest.is_empty() {
+        let time = u64::from(u32_at(rest, 0)?) * 1_000_000 + u64::from(u32_at(rest, 4)?);
+        let end = 16 + u32_at(rest, 8)? as usize;
+        out.push((time, rest.get(16..end)?));
+        rest = &rest[end..];
+    }
+    Some(out)
 }
 
 pub fn ipv4(cursor: &mut Cursor) -> Result<Ipv4Addr> {
