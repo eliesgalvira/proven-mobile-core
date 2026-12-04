@@ -5,6 +5,7 @@
 //! one NgapSend carrying the captured NG Setup Response. Prints PASS or FAIL and always kills
 //! the kernel.
 
+use crate::cursor::Cursor;
 use crate::repo::read;
 use serde_json::Value;
 use std::io::{Read, Write};
@@ -69,28 +70,18 @@ fn ngap_data(association: u32, stream: u16, pdu: &[u8]) -> Vec<u8> {
     event(NGAP_DATA, &[&association.to_be_bytes()[..], &stream.to_be_bytes(), &sized(pdu)].concat())
 }
 
-fn take<'a>(rest: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
-    let (taken, left) = rest.split_at_checked(n).ok_or("the Actions frame ends inside an action")?;
-    *rest = left;
-    Ok(taken)
-}
-
-fn length(field: &[u8]) -> usize {
-    field.iter().fold(0, |n, &b| n << 8 | usize::from(b))
-}
-
 /// An action: its kind, its fixed fields without the payload's length, and the payload.
 type Action = (u8, Vec<u8>, Vec<u8>);
 
 fn actions(body: &[u8]) -> Result<Vec<Action>> {
-    let mut rest = body;
-    if take(&mut rest, 1)? != [ACTIONS] {
-        return Err(format!("not an Actions frame: {}", hex::encode(&body[..1])));
+    let mut body = Cursor(body);
+    let frame = body.u8()?;
+    if frame != ACTIONS {
+        return Err(format!("not an Actions frame: {frame:02x}"));
     }
-    let count = length(take(&mut rest, 2)?);
     let mut out = Vec::new();
-    for _ in 0..count {
-        let kind = take(&mut rest, 1)?[0];
+    for _ in 0..body.u16()? {
+        let kind = body.u8()?;
         let (fixed, has_payload) = match kind {
             NGAP_SEND => (6, true),
             0x82 | 0x85 => (4, false),
@@ -99,15 +90,14 @@ fn actions(body: &[u8]) -> Result<Vec<Action>> {
             LOG => (1, true),
             _ => return Err(format!("unknown action kind {kind:#x}")),
         };
-        let fields = take(&mut rest, fixed)?;
-        let size = if has_payload { length(take(&mut rest, 4)?) } else { 0 };
-        let payload = take(&mut rest, size)?;
+        let fields = body.take(fixed)?;
+        let payload = if has_payload { body.sized(4)? } else { &[] };
         if kind == LOG {
             std::str::from_utf8(payload).map_err(|e| format!("Log text: {e}"))?;
         }
         out.push((kind, fields.to_vec(), payload.to_vec()));
     }
-    if rest.is_empty() {
+    if body.0.is_empty() {
         Ok(out)
     } else {
         Err("trailing bytes in the Actions frame".into())
@@ -118,7 +108,7 @@ fn exchange(socket: &mut TcpStream, frame: &[u8]) -> Result<Vec<Action>> {
     let mut header = [0; 4];
     let mut body = Vec::new();
     let received = socket.write_all(frame).and_then(|()| socket.read_exact(&mut header)).and_then(|()| {
-        body.resize(length(&header), 0);
+        body.resize(u32::from_be_bytes(header) as usize, 0);
         socket.read_exact(&mut body)
     });
     received.map_err(|e| format!("kernel connection: {e}"))?;

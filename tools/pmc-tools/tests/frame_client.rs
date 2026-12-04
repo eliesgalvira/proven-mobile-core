@@ -107,7 +107,7 @@ fn a_malformed_frame_is_an_error() {
         (framed(&[1, 0, 0]), "not an Actions frame: 01"),
         (framed(&[0x80, 0, 1, 0x99]), "unknown action kind 0x99"),
         (framed(&[0x80, 0, 0, 0]), "trailing bytes in the Actions frame"),
-        (framed(&[0x80, 0, 1, 0x83, 0, 0, 0, 9, 1]), "the Actions frame ends inside an action"),
+        (framed(&[0x80, 0, 1, 0x83, 0, 0, 0, 9, 1]), "9 bytes expected where 1 are left"),
         (actions(&[&[0x86, 1, 0, 0, 0, 1, 0xff]]), "Log text: invalid utf-8 sequence of 1 bytes from index 0"),
     ] {
         assert_eq!(run("frame-client-malformed", "", vec![reply]).0, Err(why.into()));
