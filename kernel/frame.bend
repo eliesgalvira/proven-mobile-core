@@ -521,7 +521,7 @@ def Items.valid(items: List<&2, Action>) -> Bool:
 def Actions.valid(as: Actions) -> Bool:
   match as:
     case Actions{+count, +items}:
-      Bool.and(B.fits16(count), Bool.and(Nat.is_eq(U32.to_nat(count), List.length(&2, Action, items)), Items.valid(items)))
+      Bool.and(Nat.is_eq(U32.to_nat(count), List.length(&2, Action, items)), Items.valid(items))
 
 def Action.Res() -> Data:
   B.Read(Action)
@@ -712,7 +712,7 @@ def Actions.of_count(r: B.Read(U32)) -> B.Read(Actions):
 def Actions.of_kind(+kind: U32, rest: B.Bytes(), ok: Bool) -> B.Read(Actions):
   match ok:
     case True{}:
-      Actions.of_count(B.u16(rest))
+      Actions.of_count(B.u32(rest))
     case False{}:
       Fail{B.Unsupported{kind}}
 
@@ -729,7 +729,7 @@ def Actions.read(bs: B.Bytes()) -> B.Read(Actions):
 def Actions.write(as: Actions, rest: B.Bytes()) -> B.Bytes():
   match as:
     case Actions{count, items}:
-      B.write_u8(128, B.write_u16(count, Items.write(items, rest)))
+      B.write_u8(128, B.write_u32(count, Items.write(items, rest)))
 
 def Action.send_make(assoc: U32, stream: U32, +bytes: B.Bytes()) -> Action:
   NgapSend{assoc, stream, U32.from_nat(List.length(&2, U32, bytes)), bytes}

@@ -80,7 +80,7 @@ fn actions(body: &[u8]) -> Result<Vec<Action>> {
         return Err(format!("not an Actions frame: {frame:02x}"));
     }
     let mut out = Vec::new();
-    for _ in 0..body.u16()? {
+    for _ in 0..body.u32()? {
         let kind = body.u8()?;
         let (fixed, has_payload) = match kind {
             NGAP_SEND => (6, true),

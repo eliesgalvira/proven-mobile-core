@@ -25,6 +25,10 @@ impl<'a> Cursor<'a> {
         self.number(2).map(|n| n as u16)
     }
 
+    pub fn u32(&mut self) -> Result<u32> {
+        self.number(4).map(|n| n as u32)
+    }
+
     /// Bytes after their length, a number of `n` bytes.
     pub fn sized(&mut self, n: usize) -> Result<&'a [u8]> {
         let length = self.number(n)?;

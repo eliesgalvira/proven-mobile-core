@@ -171,7 +171,8 @@ pub fn parse_event(body: &[u8]) -> Result<(Entropy, Event), Error> {
 
 pub fn actions_body(actions: &[Action]) -> Vec<u8> {
     let mut out = vec![0x80];
-    out.extend_from_slice(&(actions.len() as u16).to_be_bytes());
+    let count = u32::try_from(actions.len()).expect("actions count fits u32");
+    out.extend_from_slice(&count.to_be_bytes());
     for a in actions {
         match a {
             Action::NgapSend { assoc, stream, bytes } => {
@@ -212,8 +213,9 @@ pub fn parse_actions(body: &[u8]) -> Result<Vec<Action>, Error> {
     if c.u8()? != 0x80 {
         return Err(Error::Invalid("not an Actions body"));
     }
-    let count = c.u16()?;
-    let mut actions = Vec::with_capacity(count as usize);
+    let count = c.u32()?;
+    // Every encoded action takes at least 5 bytes (kind + u32), so a bogus count cannot pre-allocate.
+    let mut actions = Vec::with_capacity((count as usize).min(c.bytes.len() / 5));
     for _ in 0..count {
         actions.push(match c.u8()? {
             0x81 => Action::NgapSend { assoc: c.u32()?, stream: c.u16()?, bytes: c.sized()? },

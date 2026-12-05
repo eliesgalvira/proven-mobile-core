@@ -32,7 +32,7 @@ fn framed(body: &[u8]) -> Vec<u8> {
 }
 
 fn actions(actions: Actions) -> Vec<u8> {
-    framed(&[&[0x80, 0, actions.len() as u8], &actions.concat()[..]].concat())
+    framed(&[&[0x80], &(actions.len() as u32).to_be_bytes()[..], &actions.concat()[..]].concat())
 }
 
 fn ngap_send(stream: u8, pdu: &[u8]) -> Vec<u8> {
@@ -104,10 +104,10 @@ fn any_other_answer_fails() {
 #[test]
 fn a_malformed_frame_is_an_error() {
     for (reply, why) in [
-        (framed(&[1, 0, 0]), "not an Actions frame: 01"),
-        (framed(&[0x80, 0, 1, 0x99]), "unknown action kind 0x99"),
-        (framed(&[0x80, 0, 0, 0]), "trailing bytes in the Actions frame"),
-        (framed(&[0x80, 0, 1, 0x83, 0, 0, 0, 9, 1]), "9 bytes expected where 1 are left"),
+        (framed(&[1, 0, 0, 0, 0]), "not an Actions frame: 01"),
+        (framed(&[0x80, 0, 0, 0, 1, 0x99]), "unknown action kind 0x99"),
+        (framed(&[0x80, 0, 0, 0, 0, 0]), "trailing bytes in the Actions frame"),
+        (framed(&[0x80, 0, 0, 0, 1, 0x83, 0, 0, 0, 9, 1]), "9 bytes expected where 1 are left"),
         (actions(&[&[0x86, 1, 0, 0, 0, 1, 0xff]]), "Log text: invalid utf-8 sequence of 1 bytes from index 0"),
     ] {
         assert_eq!(run("frame-client-malformed", "", vec![reply]).0, Err(why.into()));

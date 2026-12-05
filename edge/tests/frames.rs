@@ -73,13 +73,23 @@ fn every_actions_vector_encodes_and_parses() {
 
 #[test]
 fn malformed_frames_are_refused() {
-    assert_eq!(frame::parse_actions(&[0x01, 0, 0]), Err(frame::Error::Invalid("not an Actions body")));
-    assert_eq!(frame::parse_actions(&[0x80, 0, 1, 0x86, 4, 0, 0, 0, 0]), Err(frame::Error::Invalid("log level above 3")));
-    assert_eq!(frame::parse_actions(&[0x80, 0, 2, 0x82, 0, 0, 0, 3]), Err(frame::Error::Short));
-    assert_eq!(frame::parse_actions(&[0x80, 0, 0, 9]), Err(frame::Error::Trailing));
-    assert_eq!(frame::parse_actions(&[0x80, 0, 1, 0x90]), Err(frame::Error::UnknownKind(0x90)));
-    let one_more_than_the_count_word_holds = vec![Action::TimerCancel(1); 65_536];
-    assert_eq!(frame::parse_actions(&frame::actions_body(&one_more_than_the_count_word_holds)), Err(frame::Error::Trailing));
+    assert_eq!(frame::parse_actions(&[0x01, 0, 0, 0, 0]), Err(frame::Error::Invalid("not an Actions body")));
+    assert_eq!(frame::parse_actions(&[0x80, 0, 0, 0]), Err(frame::Error::Short));
+    assert_eq!(frame::parse_actions(&[0x80, 0, 0, 0, 1, 0x86, 4, 0, 0, 0, 0]), Err(frame::Error::Invalid("log level above 3")));
+    assert_eq!(frame::parse_actions(&[0x80, 0, 0, 0, 2, 0x82, 0, 0, 0, 3]), Err(frame::Error::Short));
+    assert_eq!(frame::parse_actions(&[0x80, 0, 0, 0, 0, 9]), Err(frame::Error::Trailing));
+    assert_eq!(frame::parse_actions(&[0x80, 0, 0, 0, 1, 0x90]), Err(frame::Error::UnknownKind(0x90)));
+    assert_eq!(frame::parse_actions(&[0x80, 0xFF, 0xFF, 0xFF, 0xFF]), Err(frame::Error::Short));
+}
+
+#[test]
+fn actions_frame_holds_more_than_65535_actions_without_wraparound() {
+    let actions: Vec<Action> = (0..65_536u32).map(Action::TimerCancel).collect();
+    let body = frame::actions_body(&actions);
+    assert_eq!(&body[..5], &[0x80, 0x00, 0x01, 0x00, 0x00]);
+    let framed = frame::frame(&body);
+    assert_eq!(framed.len(), 4 + 5 + 65_536 * 5);
+    assert_eq!(read(&framed, usize::MAX).map(|b| frame::parse_actions(&b)), Ok(Ok(actions)));
 }
 
 fn read(bytes: &[u8], max: usize) -> Result<Vec<u8>, ErrorKind> {
@@ -102,7 +112,7 @@ fn an_event_frame_ends_at_the_limit_and_an_actions_frame_does_not() {
     let deletion = Action::PfcpSend(vec![0x21, 0x36, 0x00, 0x0C, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0]);
     let actions: Vec<Action> = (1..=10_000).flat_map(|timer| [deletion.clone(), Action::TimerStart { timer, ms: 3000 }]).collect();
     let framed = frame::frame(&frame::actions_body(&actions));
-    assert_eq!(framed.len(), 4 + 300_003);
+    assert_eq!(framed.len(), 4 + 300_005);
     assert_eq!(read(&framed, frame::MAX_BODY), Err(ErrorKind::InvalidData));
     assert_eq!(read(&framed, usize::MAX).map(|body| frame::parse_actions(&body)), Ok(Ok(actions)));
     assert_eq!(read(&framed[..framed.len() - 1], usize::MAX), Err(ErrorKind::UnexpectedEof));

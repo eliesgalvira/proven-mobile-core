@@ -31,7 +31,7 @@ Kernel.frames(step: Step) -> List<Action>
 
 ## The frame protocol (edge ⇄ kernel)
 
-TCP on `127.0.0.1`. The kernel listens on the port given as its first argument; the edge connects. Every frame is `length: u32be` followed by `length` bytes of body. A body longer than 262144 bytes is a protocol error and closes the connection.
+TCP on `127.0.0.1`. The kernel listens on the port given as its first argument; the edge connects. Every frame is `length: u32be` followed by `length` bytes of body. An event frame (`edge → kernel`) with a body longer than 262144 bytes is a protocol error and closes the connection; an `Actions` frame (`kernel → edge`) is not capped at 262144 bytes.
 
 The edge sends one event at a time. The kernel answers each event with exactly one `Actions` frame, possibly empty, before the edge sends the next. All integers are big-endian.
 
@@ -44,7 +44,7 @@ The edge sends one event at a time. The kernel answers each event with exactly o
 | `NgapData` | `0x04` | `assoc: u32`, `stream: u16`, `len: u32`, bytes |
 | `PfcpData` | `0x05` | `len: u32`, bytes |
 | `TimerFired` | `0x06` | `timer: u32` |
-| `Actions` | `0x80` | `count: u16`, then `count` actions |
+| `Actions` | `0x80` | `count: u32`, then `count` actions |
 | `NgapSend` | `0x81` | `assoc: u32`, `stream: u16`, `len: u32`, bytes |
 | `NgapClose` | `0x82` | `assoc: u32` |
 | `PfcpSend` | `0x83` | `len: u32`, bytes |

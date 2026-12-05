@@ -122,12 +122,11 @@ def Actions.rt(+count: U32, +items: List<&2, F.Action>, +rest: B.Bytes(), +v: {F
   +D : B.Read(F.Actions) = Done{(F.Actions{count, items}, rest)}
   +W = F.Items.write(items, rest)
   +C = Nat.is_eq(U32.to_nat(count), List.length(&2, F.Action, items))
-  +v2 = P.Bool.and_true_r(B.fits16(count), Bool.and(C, F.Items.valid(items)), v)
-  r1 = U16.rt(count, W, P.Bool.and_true_l(B.fits16(count), Bool.and(C, F.Items.valid(items)), v))
+  r1 = U32.rt(count, W)
   %r1 : {F.Actions.of_count(_) == D : B.Read(F.Actions)}
-  sc = Equal.sym(Nat, U32.to_nat(count), List.length(&2, F.Action, items), P.Nat.eq_of_is_eq(U32.to_nat(count), List.length(&2, F.Action, items), P.Bool.and_true_l(C, F.Items.valid(items), v2)))
+  sc = Equal.sym(Nat, U32.to_nat(count), List.length(&2, F.Action, items), P.Nat.eq_of_is_eq(U32.to_nat(count), List.length(&2, F.Action, items), P.Bool.and_true_l(C, F.Items.valid(items), v)))
   %sc : {F.Actions.of_items(count, F.Items.read(_, W)) == D : B.Read(F.Actions)}
-  ir = Equal.sym(B.Read(List<&2, F.Action>), F.Items.read(List.length(&2, F.Action, items), W), Done{(items, rest)}, Items.rt(items, rest, P.Bool.and_true_r(C, F.Items.valid(items), v2)))
+  ir = Equal.sym(B.Read(List<&2, F.Action>), F.Items.read(List.length(&2, F.Action, items), W), Done{(items, rest)}, Items.rt(items, rest, P.Bool.and_true_r(C, F.Items.valid(items), v)))
   %ir : {F.Actions.of_items(count, _) == D : B.Read(F.Actions)}
   {==}
 

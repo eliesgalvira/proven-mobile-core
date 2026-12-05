@@ -13,8 +13,8 @@ import ./lib/handover.bend as H
 import ./vectors/capture-handover.bend as Capture
 
 # An association going down, or its NG Setup again, answers for every UE it
-# takes part in an N2 handover of in one Actions frame, of at most 65535
-# actions: what a UE is owed, up to 14 releases of sessions dropped during the
+# takes part in an N2 handover of in one Actions frame (count: u32, unbounded
+# body): what a UE is owed, up to 14 releases of sessions dropped during the
 # handover, does not go there, and 2241 such UEs still fit in 262144 octets.
 # Each UE drains its own in a step of its own.
 
