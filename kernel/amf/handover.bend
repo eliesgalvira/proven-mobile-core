@@ -194,7 +194,7 @@ def Ho.by_owner(+st: S.State, +assoc: U32, +ran: B.Bytes(), +amf: B.Bytes()) -> 
 
 # The UE, owned by another association than assoc and with its SUPI
 # verified, waits on assoc (m); only such a context does a message from
-# assoc rephase (amf.takeover.authenticated).
+# assoc rephase (amf.takeover.secured_only).
 def Ho.waits(+ue: S.Ue, +assoc: U32, m: Maybe<&2, U32>) -> Bool:
   Bool.and(S.Maybe.same_u32(m, Some{assoc}), Bool.and(Tb.Table.present(B.Digits(), S.Ue.supi(ue)), Bool.not(U32.is_eq(S.Ue.assoc(ue), assoc))))
 
@@ -328,7 +328,7 @@ def Ho.paid(+key: U32, +ue: S.Ue, owed: List<&2, U32>, ctx: Sec.Nas.Ctx) -> N.To
 # stops while the context they leave has room. With none the UE can be told
 # nothing more (N.Out.spent): it is released at once where its owner or its
 # guard ended the wait (own); where another association did, which may leave no
-# other's UE without its NAS context (amf.takeover.authenticated), its guard
+# other's UE without its NAS context (amf.takeover.secured_only), its guard
 # runs and releases it (Gmm.idle).
 def Ho.settle(+key: U32, +ue: S.Ue, room: Bool, own: Bool) -> List<&2, N.Act>:
   match room own:

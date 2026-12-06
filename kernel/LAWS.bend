@@ -2083,13 +2083,16 @@ law amf.nas.plaintext_after_security:
 # ---------------
 # Identity takeover after authentication.
 
-# GHSA-mg8r-2cvv-xq9j: an NGAP message from one association removes no UE
-# context that another association owns, neither forgetting it nor writing
-# another over its key, unless, in the resulting state, a context with its
-# SUPI holds a NAS security context, which exists only once 5G-AKA has
-# verified that SUPI. It holds in every state whose indexes are unique, which
-# is every state step reaches (amf.indexes.unique).
-law amf.takeover.authenticated:
+# An NGAP message from one association removes no UE context that another
+# association owns, neither forgetting it nor writing another over its key,
+# unless, in the resulting state, a context with its SUPI holds a NAS security
+# context, which exists only once 5G-AKA has verified that SUPI. So only a
+# secured UE changes hands; the law says nothing of who may take it: a Path
+# Switch Request from any association with NG Setup done takes a secured UE by
+# its AMF-UE-NGAP-ID (ticket 27 below), keeping the SUPI and context it had.
+# It holds in every state whose indexes are unique, which is every state step
+# reaches (amf.indexes.unique).
+law amf.takeover.secured_only:
   for +st: St.State
   for +entropy: B.Bytes()
   for +assoc: U32
@@ -2140,8 +2143,10 @@ law amf.sessions.owned:
 
 # GHSA-88pq-hpwv-2vjw: a UE context that is gone, by whatever path, is never
 # acted for again. No UE-associated NGAP message, PFCP message or timer a step
-# starts is built from a key that names no context, unless it is the key the
-# step gives a new context; Error Indication names no UE. It holds in every
+# starts is tagged with a key that names no context, unless it is the key the
+# step gives a new context; Error Indication names no UE. The tag is the key
+# each action carries beside its bytes (Ng.Act.ue); that the bytes name the
+# same UE (its SEID, its AMF-UE-NGAP-ID) is not stated. It holds in every
 # state whose sessions belong to contexts (amf.sessions.owned).
 law amf.release.forgets_ue:
   for +st: St.State
@@ -2156,10 +2161,11 @@ law amf.release.forgets_ue:
 # amf (ticket 38)
 # ---------------
 
-# GHSA-cfp8-93x2-6h9x: every context is registered or waits under its guard
-# timer, so none is ever stored Created, in the initial state and after every
-# step; amf.guard.expires shows what the guard does when it fires.
-law amf.contexts.guarded:
+# GHSA-cfp8-93x2-6h9x: no context is ever stored Created, in the initial state
+# and after every step, so every stored context is registered or in a phase
+# holding a guard. That a timer runs for the guard is not stated here;
+# amf.guard.expires shows what the guard does when it fires.
+law amf.contexts.never_created:
   for +st: St.State
   for +ev: F.Evt
   for +entropy: B.Bytes()
@@ -3028,11 +3034,12 @@ law smf.modification.rejected:
   & {St.State.pfcp_seq(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy))) == St.State.pfcp_seq(st) : U32}
   & ({N.Nas.Ctx.due(ctx2) == False{} : Bool} -> {N.Nas.Count.room(N.Nas.Ctx.dl(ctx2)) == True{} : Bool} -> {N.Nas.Count.room(N.Nas.Count.next(N.Nas.Ctx.dl(ctx2))) == True{} : Bool} -> {Ke.Kernel.actions(Ke.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)) == [Ng.DlNas{St.Ue.assoc(ue), St.Ue.stream(ue), k, St.Ue.ran_id(ue), N.Nas.Protected.msg(N.Nas.protect(ctx2, N.Ciphered{}, Gs.Gsm.dl_transport(psi, Gs.Gsm.modification_reject(psi, pti))))}] : List<&2, Ng.Act>})
 
-# GHSA-g97g-v8mh-wg24: the Accept every session holds while the UPF creates it,
-# its QoS rules read as the UE reads them, carries at most sixteen packet
-# filters, in the initial state and after every step; modification, the only
-# way to add filters, is rejected (smf.modification.rejected).
-law smf.packet_filters.capacity_reject:
+# The Accept every session holds while the UPF creates it, its QoS rules read
+# as the UE reads them, carries at most sixteen packet filters, in the initial
+# state and after every step. The kernel builds that Accept with one default
+# rule and has no packet-filter pool; modification, the only way a UE could
+# add filters, is rejected (smf.modification.rejected).
+law smf.accept.bounded:
   for +st: St.State
   for +ev: F.Evt
   for +entropy: B.Bytes()
@@ -3733,7 +3740,7 @@ law smf.releases.kept:
 #   there, and one another association ended leaves it registered with its
 #   guard running, which then releases it (nas_sec.spent_released), as a
 #   message from one association leaves no other's UE without its NAS context
-#   (amf.takeover.authenticated);
+#   (amf.takeover.secured_only);
 # - the target's association going down, or its NG Setup, ends every handover to
 #   that association in one step, which sends no UE a NAS message
 #   (amf.reset.bounded): owed nothing, the UE is Registered at the source, its
@@ -3928,8 +3935,8 @@ law amf.handover.quiet:
   {Ng.Acts.nas(k, Ke.Kernel.actions(Ke.Kernel.step(st, ev, entropy))) == [] : List<&2, B.Bytes()>}
 
 # An association going down, or its NG Setup again, ends the wait of every UE in
-# N2 handover to or from it in one step, whose actions go in one frame with a
-# count word of 16 bits. So what a UE is owed does not go there:
+# N2 handover to or from it in one step, whose actions go in one frame that
+# the edge reads whole. So what a UE is owed does not go there:
 # - no step of the two sends a UE a security protected NAS message;
 # - its actions are at most one, two for each context and three for each session
 #   held, however much the contexts are owed;

@@ -157,8 +157,8 @@ def L.amf.guard.expires(st, entropy, k, u, g, et, eg):
 # changes relying on the sessions of the state before the step being so. A UE
 # that is gone holds none of these, so nothing is built from it
 # (amf.release.forgets_ue), no session outlives its context but while it is
-# being deleted at the UPF (amf.sessions.owned), no context is left Created (amf.contexts.guarded), no
-# session holds an Accept beyond the bound (smf.packet_filters.capacity_reject)
+# being deleted at the UPF (amf.sessions.owned), no context is left Created (amf.contexts.never_created), no
+# session holds an Accept beyond the bound (smf.accept.bounded)
 # and the UPF knows the sessions past Creating (smf.sessions.known).
 
 def Lv.owner(+x: U32, ss: Tb.Table(S.Session)) -> Bool:
@@ -6997,7 +6997,7 @@ def Gd.down(+st: S.State, +assoc: U32, +e: {S.Ues.guarded(S.State.ues(st)) == Tr
     case S.State{config, subs, assocs, +ues, sessions, pfcp_seq, next_ue, n4}:
       Gd.sift(S.Others{assoc}, ues, e)
 
-def L.amf.contexts.guarded(st, ev, entropy, e):
+def L.amf.contexts.never_created(st, ev, entropy, e):
   ({==}, Inv.step(~Gd.inv, ~Inv.none, ~Gd.tx_put, ~Gd.tx_rephase, ~Gd.tx_owe, ~Gd.tx_del, ~Gd.tx_put_session, ~Gd.tx_revar, ~Gd.tx_del_session, ~(st0 => a => s => e1 => Gd.down(s, a, e1)), st, ev, entropy, {==}, e))
 
 # Keys

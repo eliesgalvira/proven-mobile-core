@@ -332,7 +332,7 @@ def put_off(+a: U32, +st: S.State, +o: N.Step()) -> Bool:
 # owed seal nothing at a COUNT without room, and the UE, which can be told
 # nothing more, is released: at once where its owner or its guard ended the
 # handover, once its guard fires where another association did
-# (amf.takeover.authenticated).
+# (amf.takeover.secured_only).
 def last_counts(+msgs: List<&2, V.Vec>, +hands: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
   do IO<Unit>:
     +st_e : S.State = at_count(st_b, Sec.Count{65535, 254})

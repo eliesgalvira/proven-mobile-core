@@ -258,7 +258,7 @@ def Side.unanswered(m: Maybe<&2, Side>, +a: U32) -> Bool:
 # handover released until it leaves Registered or that side's association is
 # re-initialised. Created is a context the InitialUEMessage has just made,
 # before its first procedure places it; no stored context is in it
-# (amf.contexts.guarded). The SUPI a SUCI de-conceals to stays in
+# (amf.contexts.never_created). The SUPI a SUCI de-conceals to stays in
 # Authenticating, out of the SUPI index, until 5G-AKA verifies it. A registered
 # UE whose NAS COUNT nears its end renews its keys (Renewing, under T3560): its
 # context stays in force through the new challenge, and the context Security

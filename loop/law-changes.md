@@ -1,6 +1,6 @@
 # Law changes
 
-Each law whose meaning differs from `main`, or each definition through which several laws' meanings changed, with why the new meaning is not weaker than the old. A law's meaning is its statement and the definitions outside the kernel's code it reaches; `scripts/acceptance.py --base origin/main` fails for a law whose meaning changed with no entry added since the merge base, and for an added entry whose law's meaning did not change. The review before merging into `main` reads every entry; the merge deletes them.
+Each law whose meaning differs from `main`, or each definition through which several laws' meanings changed, with why the new meaning is not weaker than the old. A law's meaning is its statement and the definitions outside the kernel's code it reaches; `pmc-tools acceptance --base origin/main` fails for a law whose meaning changed with no entry added since the merge base, and for an added entry whose law's meaning did not change. The review before merging into `main` reads every entry; the merge deletes them.
 
 One line per law or definition: `` - `law.name`: why `` or `` - `kernel/state.bend:Phase`: why ``.
 
@@ -35,3 +35,6 @@ One line per law or definition: `` - `law.name`: why `` or `` - `kernel/state.be
 - `ngap.HandoverResourceAllocationUnsuccessfulTransfer.decode_valid`: as its `roundtrip`.
 - `ngap.HandoverResourceAllocationUnsuccessfulTransfer.suffix`: as its `roundtrip`.
 - `frame.actions.roundtrip`: strictly stronger — `F.Actions.valid` drops its 16-bit premise `B.fits16(count)` and `F.Actions.read`/`F.Actions.write` encode `count` as `u32` (per the owner-approved `docs/spec/milestone-1.md` Option A spec change), so the round-trip law now holds for every 32-bit action count rather than only `0..65535`.
+- `amf.takeover.authenticated`: renamed `amf.takeover.secured_only`, statement and proof word for word. The old name read as authority of the sender; the law says only that a context changing hands holds a SUPI 5G-AKA verified, and Path Switch moves such a UE to any association with NG Setup. GHSA-mg8r-2cvv-xq9j no longer cites it.
+- `smf.packet_filters.capacity_reject`: renamed `smf.accept.bounded`, statement and proof word for word. The kernel has no packet-filter pool and no capacity reject; the law bounds the Accept it builds itself. GHSA-g97g-v8mh-wg24 now cites `smf.modification.rejected`, which is why no pool can run out.
+- `amf.contexts.guarded`: renamed `amf.contexts.never_created`, statement and proof word for word. `St.Ues.guarded` is false only for a context stored Created; the old name suggested a running guard timer, which the law does not state.

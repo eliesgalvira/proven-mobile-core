@@ -29,7 +29,7 @@ import ../LAWS.bend as L
 import ./lib.bend as P
 import ./walk.bend as PW
 
-# Proof of amf.takeover.authenticated (ticket 32). A transaction keeps the row
+# Proof of amf.takeover.secured_only (ticket 32). A transaction keeps the row
 # of another association's context unless it puts a context that conflicts
 # with it; the walk below shows, path by path, that every such put carries a
 # security context for that context's SUPI.
@@ -2552,6 +2552,6 @@ def Tk.reset(+st: S.State, +assoc: U32, +as: Tb.Table(B.Bytes()), +k: U32, +u: S
   se = Equal.sym(Tb.Table(S.Ue), S.State.ues(s1), Tk.ues(N.Out.tx(o), S.State.ues(st)), Tk.render(st, o))
   Tk.drop(s1, assoc, as, k, u, (%se : Tk.Down(k, u, _); Tk.downs(y => Tk.Down(k, u, y), assoc, S.State.ues(st), k, u, S.State.ues(st), eu, eu, un, y => ey => Tk.row_self(assoc, k, u, S.Ue.phase(u), y, ey), y => tx => h => sp => Tk.down_spared(k, u, tx, y, h, sp))), ea)
 
-def L.amf.takeover.authenticated(st, entropy, assoc, stream, len, bytes, k, u, e, eu, ea, eg):
+def L.amf.takeover.secured_only(st, entropy, assoc, stream, len, bytes, k, u, e, eu, ea, eg):
   +x = S.State.ues(K.Kernel.state(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)))
   Tk.removed(k, u, x, eg, PW.Walk.pdu(o => Tk.Kept(k, u, S.State.ues(K.Kernel.state(o))), o => Tk.Ok(k, u, S.State.ues(st), o), st, assoc, stream, entropy, Fr.Pdu.read(bytes), acts => h => cx => nr => Tk.kept_get(k, u, S.State.ues(st), eu), +id => +ok => acts => h => cx => er => Tk.reset(st, assoc, S.Assocs.set(assoc, id, S.State.assocs(N.Step.state(R.Route.reset(st, assoc))), ok), k, u, eu, e, ea), +o => w => Tk.out(st, o, k, u, w), +kind => +code => +ies => ea2 => W.d2(st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code), k, u, eu, e, ea)))
