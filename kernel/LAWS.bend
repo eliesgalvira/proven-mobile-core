@@ -4103,11 +4103,12 @@ def Trace.run(trace: List<&2, F.Input>, +st: St.State) -> St.State:
 # stay apart (state.ids.free); the UPF knows a session exactly when it is past
 # Creating (smf.sessions.known); the Accept a session holds is bounded
 # (smf.accept.bounded); no two sessions share an identity (smf.ip_pool.unique);
-# a context in handover is owned by one source (amf.handover.single_owner); and
-# a context retired by a renewal was last sent the Security Mode Command
-# (nas_sec.renewal_quiet). Every premise a law above takes of the whole state
-# before a step is one of these; the others are conditions on the event or on
-# one row.
+# a context in handover is owned by one source (amf.handover.single_owner); a
+# context retired by a renewal was last sent the Security Mode Command
+# (nas_sec.renewal_quiet); and each context lists each session release it owes
+# once (amf.handover.owed_once). Every premise a law above takes of the whole
+# state before a step is one of these; the others are conditions on the event
+# or on one row.
 def Trace.WellFormed(+st: St.State) -> Type:
   (@c: St.Cfg -> {St.State.config(st) == Some{c} : Maybe<&2, St.Cfg>} -> {St.Cfg.valid(c) == True{} : Bool})
   & ({St.Ues.unique(St.State.ues(st)) == True{} : Bool}
@@ -4120,7 +4121,8 @@ def Trace.WellFormed(+st: St.State) -> Type:
   & ({Gs.Gsm.bounded(St.State.sessions(st)) == True{} : Bool}
   & ({St.Sessions.unique(St.State.sessions(st)) == True{} : Bool}
   & ({St.Ues.single(St.State.ues(st)) == True{} : Bool}
-  & (@k: U32 -> {Ng.Fresh.commanded(Tb.Table.get(St.Ue, k, St.State.ues(st))) == True{} : Bool})))))))))))
+  & ((@k: U32 -> {Ng.Fresh.commanded(Tb.Table.get(St.Ue, k, St.State.ues(st))) == True{} : Bool})
+  & (@k: U32 -> {St.Ue.owed_once(Tb.Table.get(St.Ue, k, St.State.ues(st))) == True{} : Bool}))))))))))))
 
 # Every state the kernel reaches from its initial state, by any inputs, is well
 # formed, so every law above that assumes one of these invariants of the state
