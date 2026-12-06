@@ -41,8 +41,10 @@ def main [--strict] {
   step "kernel tests"
   ^nu scripts/test-kernel.nu --strict
 
-  step "cargo test (edge)"
-  do { cd edge; ^timeout 1500 cargo test --quiet }
+  step "cargo test (edge), with the compiled kernel behind its link"
+  mkdir build
+  ^timeout 1500 bend kernel/main.bend -o build/kernel
+  with-env {KERNEL_BIN: (pwd | path join build/kernel), REQUIRE_KERNEL: "1"} { cd edge; ^timeout 1500 cargo test --quiet }
 
   step "cargo test (pmc-tools)"
   do { cd tools/pmc-tools; ^timeout 1500 cargo test --quiet --release }

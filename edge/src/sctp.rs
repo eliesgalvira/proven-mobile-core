@@ -167,9 +167,11 @@ fn stream_of(hdr: &libc::msghdr) -> Option<u16> {
     let mut cmsg = unsafe { libc::CMSG_FIRSTHDR(hdr) };
     while !cmsg.is_null() {
         let (level, kind) = unsafe { ((*cmsg).cmsg_level, (*cmsg).cmsg_type) };
-        if level == libc::IPPROTO_SCTP && kind == libc::SCTP_RCVINFO {
+        let size = mem::size_of::<libc::sctp_rcvinfo>();
+        let len = unsafe { (*cmsg).cmsg_len } as usize;
+        if level == libc::IPPROTO_SCTP && kind == libc::SCTP_RCVINFO && len >= unsafe { libc::CMSG_LEN(size as libc::c_uint) } as usize {
             let mut info: libc::sctp_rcvinfo = unsafe { mem::zeroed() };
-            unsafe { std::ptr::copy_nonoverlapping(libc::CMSG_DATA(cmsg), &mut info as *mut libc::sctp_rcvinfo as *mut u8, mem::size_of::<libc::sctp_rcvinfo>()) };
+            unsafe { std::ptr::copy_nonoverlapping(libc::CMSG_DATA(cmsg), &mut info as *mut libc::sctp_rcvinfo as *mut u8, size) };
             return Some(info.rcv_sid);
         }
         cmsg = unsafe { libc::CMSG_NXTHDR(hdr, cmsg) };

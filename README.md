@@ -32,8 +32,10 @@ The proofs say nothing of these, and the system is only as sound as they are:
 
 - **The Rust edge** (`edge/`): SCTP (with `unsafe` FFI), UDP, PFCP routing to and from the UPF, timers and entropy. It is tested, not proven.
 - **The I/O loop** of `kernel/main.bend`, the only place `@unsafe` is allowed.
-- **The compiler.** `bend` compiles the kernel to C; nothing checks that the binary means what Lean, behind `--verdict`, checked.
+- **The compiler.** `bend` compiles the kernel to C; nothing proves that the binary means what Lean, behind `--verdict`, checked.
 - **Tags against wire bytes.** Laws about what a step sends speak of the UE key each action is tagged with (`Ng.Act.ue`), not of the SEID or AMF-UE-NGAP-ID in its rendered bytes.
+
+Of the last two, `edge/tests/kernel_bin.rs` (run by the gate) tests one run: the compiled kernel behind the edge's link replays a capture with two UEs, a release, an Xn handover and both gNBs going down, and every NGAP and PFCP message it sends is decoded independently and checked for its association, stream, UE NGAP IDs and SEID. That is a test of one trace, not a proof.
 - **The RAN in Xn handover.** As TS 38.413 §8.4.4 has it, a Path Switch Request from any gNB that has completed NG Setup moves a registered UE to that gNB, named only by its AMF-UE-NGAP-ID, and those IDs are handed out in sequence, so they can be guessed. `amf.takeover.secured_only` proves only that a UE changing hands had passed 5G-AKA, not who sent the request.
 
 ## Not proven

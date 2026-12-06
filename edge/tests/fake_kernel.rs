@@ -29,7 +29,7 @@ fn fake_kernel(script: Script) -> (u16, JoinHandle<Vec<Event>>) {
         while let Ok(body) = frame::read_frame(&mut stream, frame::MAX_BODY) {
             let (_, event) = frame::parse_event(&body).unwrap();
             let answer = match script(&event) {
-                Some(actions) => frame::actions_body(&actions),
+                Some(actions) => frame::actions_body(&actions).unwrap(),
                 None => vec![0x80, 0, 0, 0, 1, 0x86, 9],
             };
             seen.push(event);

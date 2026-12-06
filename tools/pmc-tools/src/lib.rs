@@ -5,7 +5,6 @@ pub mod acceptance;
 pub mod asn1;
 pub mod capture;
 pub mod cursor;
-pub mod frame_client;
 pub mod gen_vectors;
 pub mod ngap;
 pub mod pcapng;

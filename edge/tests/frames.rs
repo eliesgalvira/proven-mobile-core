@@ -52,8 +52,8 @@ fn every_event_vector_encodes_and_parses() {
     for case in doc["events"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let event = event_of(&case["event"]);
-        let body = frame::event_body(&entropy, &event);
-        assert_eq!(frame::frame(&body), hex(&case["frame"]), "{name}: encoding");
+        let body = frame::event_body(&entropy, &event).unwrap();
+        assert_eq!(frame::frame(&body).unwrap(), hex(&case["frame"]), "{name}: encoding");
         assert_eq!(frame::parse_event(&body), Ok((entropy, event)), "{name}: parsing");
         assert_eq!(frame::parse_event(&body[..body.len() - 1]), Err(frame::Error::Short), "{name}: one byte short");
     }
@@ -65,8 +65,8 @@ fn every_actions_vector_encodes_and_parses() {
     for case in doc["actions"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let actions: Vec<Action> = case["actions"].as_array().unwrap().iter().map(action_of).collect();
-        let body = frame::actions_body(&actions);
-        assert_eq!(frame::frame(&body), hex(&case["frame"]), "{name}: encoding");
+        let body = frame::actions_body(&actions).unwrap();
+        assert_eq!(frame::frame(&body).unwrap(), hex(&case["frame"]), "{name}: encoding");
         assert_eq!(frame::parse_actions(&body), Ok(actions), "{name}: parsing");
     }
 }
@@ -85,11 +85,11 @@ fn malformed_frames_are_refused() {
 #[test]
 fn actions_frame_holds_more_than_65535_actions_without_wraparound() {
     let actions: Vec<Action> = (0..65_536u32).map(Action::TimerCancel).collect();
-    let body = frame::actions_body(&actions);
+    let body = frame::actions_body(&actions).unwrap();
     assert_eq!(&body[..5], &[0x80, 0x00, 0x01, 0x00, 0x00]);
-    let framed = frame::frame(&body);
+    let framed = frame::frame(&body).unwrap();
     assert_eq!(framed.len(), 4 + 5 + 65_536 * 5);
-    assert_eq!(read(&framed, usize::MAX).map(|b| frame::parse_actions(&b)), Ok(Ok(actions)));
+    assert_eq!(read(&framed, frame::MAX_ACTIONS).map(|b| frame::parse_actions(&b)), Ok(Ok(actions)));
 }
 
 fn read(bytes: &[u8], max: usize) -> Result<Vec<u8>, ErrorKind> {
@@ -106,14 +106,18 @@ fn a_frame_is_read_whole_or_not_at_all() {
 
 #[test]
 fn an_event_frame_ends_at_the_limit_and_an_actions_frame_does_not() {
-    let event = frame::event_body(&[0u8; 32], &Event::NgapData { assoc: 1, stream: 0, bytes: vec![0; frame::MAX_NGAP] });
+    let event = frame::event_body(&[0u8; 32], &Event::NgapData { assoc: 1, stream: 0, bytes: vec![0; frame::MAX_NGAP] }).unwrap();
     assert_eq!(event.len(), frame::MAX_BODY);
-    assert_eq!(read(&frame::frame(&event), frame::MAX_BODY), Ok(event));
+    assert_eq!(read(&frame::frame(&event).unwrap(), frame::MAX_BODY), Ok(event));
+    let over = Event::NgapData { assoc: 1, stream: 0, bytes: vec![0; frame::MAX_NGAP + 1] };
+    assert_eq!(frame::event_body(&[0u8; 32], &over), Err(frame::Error::Invalid("an event body longer than MAX_BODY")));
+    let tlv = Event::Config(vec![Tlv { tag: 1, value: vec![0; 65_536] }]);
+    assert_eq!(frame::event_body(&[0u8; 32], &tlv), Err(frame::Error::Invalid("a TLV value longer than 65535 bytes")));
     let deletion = Action::PfcpSend(vec![0x21, 0x36, 0x00, 0x0C, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0]);
     let actions: Vec<Action> = (1..=10_000).flat_map(|timer| [deletion.clone(), Action::TimerStart { timer, ms: 3000 }]).collect();
-    let framed = frame::frame(&frame::actions_body(&actions));
+    let framed = frame::frame(&frame::actions_body(&actions).unwrap()).unwrap();
     assert_eq!(framed.len(), 4 + 300_005);
     assert_eq!(read(&framed, frame::MAX_BODY), Err(ErrorKind::InvalidData));
-    assert_eq!(read(&framed, usize::MAX).map(|body| frame::parse_actions(&body)), Ok(Ok(actions)));
+    assert_eq!(read(&framed, frame::MAX_ACTIONS).map(|body| frame::parse_actions(&body)), Ok(Ok(actions)));
     assert_eq!(read(&framed[..framed.len() - 1], usize::MAX), Err(ErrorKind::UnexpectedEof));
 }

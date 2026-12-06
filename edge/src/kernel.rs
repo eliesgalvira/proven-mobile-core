@@ -19,7 +19,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Error::Io(e) => write!(f, "kernel link: {e}"),
-            Error::Frame(e) => write!(f, "kernel sent an invalid frame: {e}"),
+            Error::Frame(e) => write!(f, "kernel frame: {e}"),
         }
     }
 }
@@ -52,12 +52,11 @@ impl Link {
         }
     }
 
-    /// The answer is as long as the kernel says. `MAX_BODY` bounds what the
-    /// peers have the edge send; the kernel is the edge's own child, and one
-    /// step of it gives up every UE context of an association.
+    /// `MAX_BODY` bounds what the edge sends, `MAX_ACTIONS` what it reads back.
     pub fn step(&mut self, entropy: &Entropy, event: &Event) -> Result<Vec<Action>, Error> {
-        frame::write_frame(&mut self.stream, &frame::event_body(entropy, event))?;
-        let body = frame::read_frame(&mut self.stream, usize::MAX)?;
+        let body = frame::event_body(entropy, event).map_err(Error::Frame)?;
+        frame::write_frame(&mut self.stream, &body)?;
+        let body = frame::read_frame(&mut self.stream, frame::MAX_ACTIONS)?;
         frame::parse_actions(&body).map_err(Error::Frame)
     }
 }

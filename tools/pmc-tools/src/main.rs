@@ -1,6 +1,6 @@
 //! `pmc-tools`: the repository's tools, one subcommand each.
 
-use pmc_tools::{acceptance, capture, frame_client, gen_vectors, ngap, privacy, repo};
+use pmc_tools::{acceptance, capture, gen_vectors, ngap, privacy, repo};
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -17,7 +17,6 @@ const USAGE: &str = "usage:
   pmc-tools acceptance [--strict] [--base REF]  the advisories' laws are stated and proven, and none changed meaning unlisted since REF
   pmc-tools acceptance --self-test          the same checker on synthetic trees
   pmc-tools acceptance --deps LAW           the definitions a law means, each with its hash
-  pmc-tools frame-client                    build/kernel answers the captured NG Setup Request as Open5GS did
   pmc-tools privacy-check REMOTE            what a push adds publishes nothing private; ref lines on stdin, as in a pre-push hook
   pmc-tools privacy-check --all             the same for every object, message and ref in the repository
   pmc-tools capture run registration|handover OUT_DIR [--keep-up]  a new capture and its vectors; needs docker and nix
@@ -59,7 +58,6 @@ fn main() -> ExitCode {
         ["gen-vectors", "--check"] => repo::root().and_then(|root| gen_vectors::run(&root, true)),
         ["acceptance", "--self-test"] => acceptance::self_test(),
         ["acceptance", args @ ..] => repo::root().and_then(|root| acceptance::run(&root, args)),
-        ["frame-client"] => repo::root().and_then(|root| frame_client::run(&root)),
         ["privacy-check", remote, ..] => privacy::run(Path::new("."), remote, std::io::stdin().lock()),
         ["capture", "run", scenario, out] => capture_run(scenario, out, false),
         ["capture", "run", scenario, out, "--keep-up"] => capture_run(scenario, out, true),
