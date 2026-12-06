@@ -33,3 +33,4 @@ import ./proofs/owed.bend as POw
 import ./proofs/release.bend as PRb
 import ./proofs/renewal.bend as PRn
 import ./proofs/upf.bend as PUp
+import ./proofs/trace.bend as PTr

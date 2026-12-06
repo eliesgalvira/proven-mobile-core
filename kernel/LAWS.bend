@@ -4075,3 +4075,56 @@ law amf.handover.reset_released_side:
   & ({St.Ue.phase(u) == St.Registered{ctx, nh, Some{St.Side{a, r}}} : St.Phase} -> {U32.is_eq(a, t) == False{} : Bool} ->
     {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapAssocDown{t}, entropy)))) == Some{u} : Maybe<&2, St.Ue>}
     & ({Fr.Pdu.read(bytes) == Done{Fr.Pdu{0, 21, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>} -> {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)} -> {GV.NGSetupRequest.view(ies) == Done{v} : Result<&2, &2, B.Err, GV.NGSetupRequest.View>} -> {Tb.Table.get(St.Ue, k, St.State.ues(Ke.Kernel.state(Ke.Kernel.step(st, F.NgapData{t, stream, len, bytes}, entropy)))) == Some{u} : Maybe<&2, St.Ue>}))
+
+# kernel: whole traces
+# --------------------
+
+# The state the kernel is in after a list of inputs, each with the entropy the
+# edge attached to it, as kernel/main.bend steps through them.
+def Trace.next(+st: St.State, i: F.Input) -> St.State:
+  match i:
+    case F.Input{entropy, event}:
+      Ke.Kernel.state(Ke.Kernel.step(st, event, entropy))
+
+def Trace.run(trace: List<&2, F.Input>, +st: St.State) -> St.State:
+  match trace:
+    case Nil{}:
+      st
+    case i <> more:
+      Trace.run(more, Trace.next(st, i))
+
+# The invariants of the state that the laws above prove step by step, together:
+# the configuration is valid (kernel.config.valid); no two contexts share an
+# identity (amf.indexes.unique) and each holds the identities its phase calls
+# for (amf.contexts.identified); every session belongs to a context but while
+# the UPF deletes it (amf.sessions.owned); no context is stored Created
+# (amf.contexts.never_created) and each is owned by an association with NG
+# Setup done (amf.contexts.set_up); context and session keys and guard timers
+# stay apart (state.ids.free); the UPF knows a session exactly when it is past
+# Creating (smf.sessions.known); the Accept a session holds is bounded
+# (smf.accept.bounded); no two sessions share an identity (smf.ip_pool.unique);
+# a context in handover is owned by one source (amf.handover.single_owner); and
+# a context retired by a renewal was last sent the Security Mode Command
+# (nas_sec.renewal_quiet). Every premise a law above takes of the whole state
+# before a step is one of these; the others are conditions on the event or on
+# one row.
+def Trace.WellFormed(+st: St.State) -> Type:
+  (@c: St.Cfg -> {St.State.config(st) == Some{c} : Maybe<&2, St.Cfg>} -> {St.Cfg.valid(c) == True{} : Bool})
+  & ({St.Ues.unique(St.State.ues(st)) == True{} : Bool}
+  & ({St.Ues.identified(St.State.ues(st)) == True{} : Bool}
+  & ({St.Sessions.owned(St.State.sessions(st), St.State.ues(st)) == True{} : Bool}
+  & ({St.Ues.guarded(St.State.ues(st)) == True{} : Bool}
+  & ({St.Ues.set_up(St.State.ues(st), St.State.assocs(st)) == True{} : Bool}
+  & ({St.Ids.free(St.State.ues(st), St.State.sessions(st)) == True{} : Bool}
+  & ({St.Sessions.known(St.State.sessions(st)) == True{} : Bool}
+  & ({Gs.Gsm.bounded(St.State.sessions(st)) == True{} : Bool}
+  & ({St.Sessions.unique(St.State.sessions(st)) == True{} : Bool}
+  & ({St.Ues.single(St.State.ues(st)) == True{} : Bool}
+  & (@k: U32 -> {Ng.Fresh.commanded(Tb.Table.get(St.Ue, k, St.State.ues(st))) == True{} : Bool})))))))))))
+
+# Every state the kernel reaches from its initial state, by any inputs, is well
+# formed, so every law above that assumes one of these invariants of the state
+# before a step holds at every step of every run.
+law kernel.trace.well_formed:
+  for +trace: List<&2, F.Input>
+  Trace.WellFormed(Trace.run(trace, St.State.initial()))
