@@ -14,7 +14,7 @@ def --wrapped pmc-tools [...args] {
   ^timeout 1500 cargo run --quiet --release --manifest-path tools/pmc-tools/Cargo.toml -- ...$args
 }
 
-def main [--strict] {
+def main [--strict, --jobs: int = 6] {
   cd ($env.FILE_PWD | path dirname)
 
   step "no @unsafe or foreign import outside kernel/main.bend"
@@ -39,7 +39,7 @@ def main [--strict] {
   ^timeout 1500 bend kernel/PROOF.bend --verdict
 
   step "kernel tests"
-  ^nu scripts/test-kernel.nu --strict
+  ^nu scripts/test-kernel.nu --strict --jobs $jobs
 
   step "cargo test (edge), with the compiled kernel behind its link"
   mkdir build
