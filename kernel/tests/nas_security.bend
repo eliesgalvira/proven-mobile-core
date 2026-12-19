@@ -7,7 +7,8 @@ import ./vectors/spec-ts33401-annex-c.bend as Ts33401
 import ./vectors/capture-vectors.bend as Capture
 
 # TS 33.401 Annex C (128-EEA2 C.1, 128-EIA2 C.2), then every protected NAS
-# message of the capture: its MAC, and protect/unprotect reproducing the bytes.
+# message of the capture: its MAC, and protect/unprotect reproducing the bytes;
+# an uplink sequence number that wraps past 255 takes the next overflow.
 
 def nat(c: V.Vec, +key: String) -> Nat:
   V.Vec.nat(V.Vec.field(c, key))
@@ -112,6 +113,7 @@ def capture() -> IO(Unit):
     +u2 : Result<&2, &2, B.Err, N.Nas.Unprotected> = N.Nas.unprotect(ctx1, V.Vec.bytes_at(complete, "outer_hex"))
     C.Check.report("unprotect accepts the Registration complete", unprotected_is(u2, V.Vec.bytes_at(complete, "plaintext_hex"), 2, 1))
     C.Check.report("a replayed Registration complete is rejected", Result.is_fail(&2, &2, B.Err, N.Nas.Unprotected, N.Nas.unprotect(next_ctx(u2, ctx1), V.Vec.bytes_at(complete, "outer_hex"))))
+    C.Check.report("an uplink sequence number that wraps after 255 is taken as the next overflow: the Registration complete sealed at COUNT 256, sequence number 0, is accepted (TS 24.501 §4.4.3.1)", unprotected_is(N.Nas.unprotect(N.Ctx{keys, N.Nas.Count.zero(), Some{N.Count{0, 255}}}, N.Nas.seal(keys, N.Ciphered{}, N.Nas.uplink(), N.Count{1, 0}, V.Vec.bytes_at(complete, "plaintext_hex"))), V.Vec.bytes_at(complete, "plaintext_hex"), 2, 256))
     C.Check.report("a corrupted MAC is rejected", Result.is_fail(&2, &2, B.Err, N.Nas.Unprotected, N.Nas.unprotect(ctx1, List.append(&2, U32, [126, 2, 0, 0, 0, 0], List.drop(&2, U32, V.Vec.bytes_at(complete, "outer_hex"), 6n)))))
     C.Check.report("a six-byte message is Short", Result.is_fail(&2, &2, B.Err, N.Nas.Unprotected, N.Nas.unprotect(ctx1, [126, 2, 0, 0, 0, 0])))
 
