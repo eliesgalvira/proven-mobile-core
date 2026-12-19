@@ -9,20 +9,14 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 
 pub const NGAP_PPID: u32 = 60;
 const CHUNK: usize = 65_536;
+const SOCKADDR_LEN: libc::socklen_t = mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
 
-fn check(r: libc::c_int) -> io::Result<libc::c_int> {
-    if r < 0 {
+/// A libc call's result, or the errno it left when it returned less than 0.
+fn check<T: Default + PartialOrd>(r: T) -> io::Result<T> {
+    if r < T::default() {
         Err(io::Error::last_os_error())
     } else {
         Ok(r)
-    }
-}
-
-fn check_len(r: libc::ssize_t) -> io::Result<usize> {
-    if r < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(r as usize)
     }
 }
 
@@ -61,7 +55,7 @@ impl Listener {
         set_int(fd.as_raw_fd(), libc::SOL_SOCKET, libc::SO_REUSEADDR, 1)?;
         let sa = sockaddr(addr, port);
         check(unsafe {
-            libc::bind(fd.as_raw_fd(), &sa as *const libc::sockaddr_in as *const libc::sockaddr, mem::size_of::<libc::sockaddr_in>() as libc::socklen_t)
+            libc::bind(fd.as_raw_fd(), &sa as *const libc::sockaddr_in as *const libc::sockaddr, SOCKADDR_LEN)
         })?;
         check(unsafe { libc::listen(fd.as_raw_fd(), 16) })?;
         Ok(Listener { fd })
@@ -69,7 +63,7 @@ impl Listener {
 
     pub fn local_port(&self) -> io::Result<u16> {
         let mut sa: libc::sockaddr_in = unsafe { mem::zeroed() };
-        let mut len = mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+        let mut len = SOCKADDR_LEN;
         check(unsafe { libc::getsockname(self.fd.as_raw_fd(), &mut sa as *mut libc::sockaddr_in as *mut libc::sockaddr, &mut len) })?;
         Ok(u16::from_be(sa.sin_port))
     }
@@ -94,7 +88,7 @@ impl Assoc {
         let fd = socket()?;
         let sa = sockaddr(addr, port);
         check(unsafe {
-            libc::connect(fd.as_raw_fd(), &sa as *const libc::sockaddr_in as *const libc::sockaddr, mem::size_of::<libc::sockaddr_in>() as libc::socklen_t)
+            libc::connect(fd.as_raw_fd(), &sa as *const libc::sockaddr_in as *const libc::sockaddr, SOCKADDR_LEN)
         })?;
         Assoc::adopt(fd)
     }
@@ -113,7 +107,7 @@ impl Assoc {
             hdr.msg_iovlen = 1;
             hdr.msg_control = control.as_mut_ptr() as *mut libc::c_void;
             hdr.msg_controllen = control.len() as _;
-            let n = check_len(unsafe { libc::recvmsg(self.fd.as_raw_fd(), &mut hdr, 0) })?;
+            let n = check(unsafe { libc::recvmsg(self.fd.as_raw_fd(), &mut hdr, 0) })? as usize;
             if n == 0 {
                 return Ok(None);
             }
@@ -150,7 +144,7 @@ impl Assoc {
             (*cmsg).cmsg_len = libc::CMSG_LEN(info_len) as _;
             std::ptr::copy_nonoverlapping(&info as *const libc::sctp_sndinfo as *const u8, libc::CMSG_DATA(cmsg), info_len as usize);
         }
-        let sent = check_len(unsafe { libc::sendmsg(self.fd.as_raw_fd(), &hdr, libc::MSG_NOSIGNAL) })?;
+        let sent = check(unsafe { libc::sendmsg(self.fd.as_raw_fd(), &hdr, libc::MSG_NOSIGNAL) })? as usize;
         if sent != bytes.len() {
             return Err(io::Error::new(io::ErrorKind::WriteZero, "SCTP message sent in part"));
         }

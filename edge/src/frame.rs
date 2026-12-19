@@ -107,13 +107,6 @@ impl<'a> Cursor<'a> {
     }
 }
 
-fn put_sized(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), Error> {
-    let len = u32::try_from(bytes.len()).map_err(|_| Error::Invalid("a field longer than a u32 counts"))?;
-    out.extend_from_slice(&len.to_be_bytes());
-    out.extend_from_slice(bytes);
-    Ok(())
-}
-
 fn tlvs_bytes(tlvs: &[Tlv]) -> Result<Vec<u8>, Error> {
     let mut out = Vec::new();
     for t in tlvs {
@@ -139,31 +132,19 @@ fn parse_tlvs(bytes: &[u8]) -> Result<Vec<Tlv>, Error> {
 /// An event frame's body; one longer than `MAX_BODY`, which the kernel would
 /// refuse by dying, is an error here instead.
 pub fn event_body(entropy: &Entropy, event: &Event) -> Result<Vec<u8>, Error> {
-    let mut out = Vec::new();
-    let kind = match event {
-        Event::Config(_) => 0x01,
-        Event::NgapAssocUp(_) => 0x02,
-        Event::NgapAssocDown(_) => 0x03,
-        Event::NgapData { .. } => 0x04,
-        Event::PfcpData(_) => 0x05,
-        Event::TimerFired(_) => 0x06,
+    let (kind, fields) = match event {
+        Event::Config(tlvs) => (0x01, frame(&tlvs_bytes(tlvs)?)?),
+        Event::NgapAssocUp(assoc) => (0x02, assoc.to_be_bytes().to_vec()),
+        Event::NgapAssocDown(assoc) => (0x03, assoc.to_be_bytes().to_vec()),
+        Event::NgapData { assoc, stream, bytes } => (0x04, [&assoc.to_be_bytes()[..], &stream.to_be_bytes(), &frame(bytes)?].concat()),
+        Event::PfcpData(bytes) => (0x05, frame(bytes)?),
+        Event::TimerFired(timer) => (0x06, timer.to_be_bytes().to_vec()),
     };
-    out.push(kind);
-    out.extend_from_slice(entropy);
-    match event {
-        Event::Config(tlvs) => put_sized(&mut out, &tlvs_bytes(tlvs)?)?,
-        Event::NgapAssocUp(a) | Event::NgapAssocDown(a) | Event::TimerFired(a) => out.extend_from_slice(&a.to_be_bytes()),
-        Event::NgapData { assoc, stream, bytes } => {
-            out.extend_from_slice(&assoc.to_be_bytes());
-            out.extend_from_slice(&stream.to_be_bytes());
-            put_sized(&mut out, bytes)?;
-        }
-        Event::PfcpData(bytes) => put_sized(&mut out, bytes)?,
-    }
-    if out.len() > MAX_BODY {
+    let body = [&[kind][..], entropy, &fields].concat();
+    if body.len() > MAX_BODY {
         return Err(Error::Invalid("an event body longer than MAX_BODY"));
     }
-    Ok(out)
+    Ok(body)
 }
 
 pub fn parse_event(body: &[u8]) -> Result<(Entropy, Event), Error> {
@@ -184,40 +165,19 @@ pub fn parse_event(body: &[u8]) -> Result<(Entropy, Event), Error> {
 }
 
 pub fn actions_body(actions: &[Action]) -> Result<Vec<u8>, Error> {
-    let mut out = vec![0x80];
     let count = u32::try_from(actions.len()).map_err(|_| Error::Invalid("more actions than a u32 counts"))?;
-    out.extend_from_slice(&count.to_be_bytes());
+    let mut out = [&[0x80][..], &count.to_be_bytes()].concat();
     for a in actions {
-        match a {
-            Action::NgapSend { assoc, stream, bytes } => {
-                out.push(0x81);
-                out.extend_from_slice(&assoc.to_be_bytes());
-                out.extend_from_slice(&stream.to_be_bytes());
-                put_sized(&mut out, bytes)?;
-            }
-            Action::NgapClose(assoc) => {
-                out.push(0x82);
-                out.extend_from_slice(&assoc.to_be_bytes());
-            }
-            Action::PfcpSend(bytes) => {
-                out.push(0x83);
-                put_sized(&mut out, bytes)?;
-            }
-            Action::TimerStart { timer, ms } => {
-                out.push(0x84);
-                out.extend_from_slice(&timer.to_be_bytes());
-                out.extend_from_slice(&ms.to_be_bytes());
-            }
-            Action::TimerCancel(timer) => {
-                out.push(0x85);
-                out.extend_from_slice(&timer.to_be_bytes());
-            }
-            Action::Log { level, text } => {
-                out.push(0x86);
-                out.push(*level);
-                put_sized(&mut out, text)?;
-            }
-        }
+        let (kind, fields) = match a {
+            Action::NgapSend { assoc, stream, bytes } => (0x81, [&assoc.to_be_bytes()[..], &stream.to_be_bytes(), &frame(bytes)?].concat()),
+            Action::NgapClose(assoc) => (0x82, assoc.to_be_bytes().to_vec()),
+            Action::PfcpSend(bytes) => (0x83, frame(bytes)?),
+            Action::TimerStart { timer, ms } => (0x84, [timer.to_be_bytes(), ms.to_be_bytes()].concat()),
+            Action::TimerCancel(timer) => (0x85, timer.to_be_bytes().to_vec()),
+            Action::Log { level, text } => (0x86, [&[*level][..], &frame(text)?].concat()),
+        };
+        out.push(kind);
+        out.extend(fields);
     }
     Ok(out)
 }
@@ -251,10 +211,11 @@ pub fn parse_actions(body: &[u8]) -> Result<Vec<Action>, Error> {
     Ok(actions)
 }
 
-pub fn frame(body: &[u8]) -> Result<Vec<u8>, Error> {
-    let mut out = Vec::with_capacity(body.len() + 4);
-    put_sized(&mut out, body)?;
-    Ok(out)
+/// A u32 length, then the bytes: a frame, and each field inside one that
+/// carries its length.
+pub fn frame(bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    let len = u32::try_from(bytes.len()).map_err(|_| Error::Invalid("a field longer than a u32 counts"))?;
+    Ok([&len.to_be_bytes()[..], bytes].concat())
 }
 
 pub fn write_frame<W: Write>(w: &mut W, body: &[u8]) -> io::Result<()> {
