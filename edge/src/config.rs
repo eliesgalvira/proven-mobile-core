@@ -10,20 +10,13 @@ use serde::Deserialize;
 
 use crate::frame::{Tlv, MAX_CONFIG};
 
+/// Why the file could not be read or parsed, or which value it holds is wrong.
 #[derive(Debug)]
-pub enum Error {
-    Read(std::io::Error),
-    Toml(toml::de::Error),
-    Field(String),
-}
+pub struct Error(String);
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            Error::Read(e) => write!(f, "config: {e}"),
-            Error::Toml(e) => write!(f, "config: {e}"),
-            Error::Field(why) => write!(f, "config: {why}"),
-        }
+        write!(f, "config: {}", self.0)
     }
 }
 
@@ -105,7 +98,7 @@ pub const N4_PORT: u16 = 8805;
 
 fn hex(name: &str, text: &str, len: usize) -> Result<Vec<u8>, Error> {
     let digits: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    let bad = || Error::Field(format!("{name} must be {len} bytes of hex"));
+    let bad = || Error(format!("{name} must be {len} bytes of hex"));
     if digits.len() != 2 * len {
         return Err(bad());
     }
@@ -114,7 +107,7 @@ fn hex(name: &str, text: &str, len: usize) -> Result<Vec<u8>, Error> {
 
 fn digits(name: &str, text: &str, min: usize, max: usize) -> Result<Vec<u8>, Error> {
     if text.len() < min || text.len() > max || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(Error::Field(format!("{name} must be {min} to {max} decimal digits")));
+        return Err(Error(format!("{name} must be {min} to {max} decimal digits")));
     }
     Ok(text.bytes().map(|b| b - b'0').collect())
 }
@@ -122,7 +115,7 @@ fn digits(name: &str, text: &str, min: usize, max: usize) -> Result<Vec<u8>, Err
 /// A variable-length value, which a TLV's 16-bit length must be able to carry.
 fn value(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Error> {
     if bytes.len() > u16::MAX as usize {
-        return Err(Error::Field(format!("{name} takes at most {} bytes", u16::MAX)));
+        return Err(Error(format!("{name} takes at most {} bytes", u16::MAX)));
     }
     Ok(bytes.to_vec())
 }
@@ -136,7 +129,7 @@ fn plmn(mcc: &str, mnc: &str) -> Result<Vec<u8>, Error> {
 }
 
 fn pool(text: &str) -> Result<(Ipv4Addr, u8), Error> {
-    let bad = || Error::Field("ue_pool must be an IPv4 network such as 10.45.0.0/16".to_string());
+    let bad = || Error("ue_pool must be an IPv4 network such as 10.45.0.0/16".to_string());
     let (addr, prefix) = text.split_once('/').ok_or_else(bad)?;
     let addr: Ipv4Addr = addr.parse().map_err(|_| bad())?;
     let prefix: u8 = prefix.parse().map_err(|_| bad())?;
@@ -148,14 +141,14 @@ fn pool(text: &str) -> Result<(Ipv4Addr, u8), Error> {
 
 impl Config {
     pub fn load(path: &Path) -> Result<Config, Error> {
-        let text = fs::read_to_string(path).map_err(Error::Read)?;
-        toml::from_str(&text).map_err(Error::Toml)
+        let text = fs::read_to_string(path).map_err(|e| Error(e.to_string()))?;
+        toml::from_str(&text).map_err(|e| Error(e.to_string()))
     }
 
     pub fn tlvs(&self) -> Result<Vec<Tlv>, Error> {
         let (pool_base, prefix) = pool(&self.slice.ue_pool)?;
         if self.network.amf_set_id >= 1024 || self.network.amf_pointer >= 64 || self.network.tac >= 1 << 24 {
-            return Err(Error::Field("amf_set_id takes 10 bits, amf_pointer 6, tac 24".to_string()));
+            return Err(Error("amf_set_id takes 10 bits, amf_pointer 6, tac 24".to_string()));
         }
         let mut tlvs = vec![
             Tlv { tag: 0x0001, value: plmn(&self.network.mcc, &self.network.mnc)? },
@@ -189,7 +182,7 @@ impl Config {
         }
         let len: usize = tlvs.iter().map(|t| 4 + t.value.len()).sum();
         if len > MAX_CONFIG {
-            return Err(Error::Field(format!("the config takes {len} bytes of TLVs, more than the {MAX_CONFIG} a frame carries")));
+            return Err(Error(format!("the config takes {len} bytes of TLVs, more than the {MAX_CONFIG} a frame carries")));
         }
         Ok(tlvs)
     }
