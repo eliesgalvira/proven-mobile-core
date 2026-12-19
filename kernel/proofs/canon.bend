@@ -270,23 +270,6 @@ def Len.sx.first(b1: Ap.Bits(), +n: Nat, +rem2: Nat, +bits2: Ap.Bits(), +e: {Ap.
         case True{}:
           Len.sx.second(rest, n, rem2, bits2, e)
 
-def Len.sx.go(+rem: Nat, +bits: Ap.Bits(), +r1: Nat, +b1: Ap.Bits(), +n: Nat, +rem2: Nat, +bits2: Ap.Bits(), sa: Canon(bits, Ap.Align.write(rem, b1), r1, 0n), sb: Len.Body(b1, n, rem2, bits2)) -> Canon(bits, Ap.Len.write(n, rem, bits2), rem2, Ap.Len.after(rem)):
-  (a1, a2) = sa
-  (l1, l2) = sb
-  ((%l1 : {bits == Ap.Align.write(rem, _) : Ap.Bits()}; a1), l2)
-
-def Len.sx.al(+rem: Nat, +bits: Ap.Bits(), ra: Ap.Rd(Unit), +era: {Ap.Align.go(rem, bits) == ra : Ap.Rd(Unit)}, +n: Nat, +rem2: Nat, +bits2: Ap.Bits(), +e: {Ap.Len.aligned(ra) == Done{(n, Ap.Cur{rem2, bits2})} : Ap.Rd(Nat)}) -> Canon(bits, Ap.Len.write(n, rem, bits2), rem2, Ap.Len.after(rem)):
-  match ra:
-    case Fail{err}:
-      PA.Rd.absurd(Nat, Canon(bits, Ap.Len.write(n, rem, bits2), rem2, Ap.Len.after(rem)), err, n, Ap.Cur{rem2, bits2}, e)
-    case Done{(u, c)}:
-      match c:
-        case Ap.Cur{+r1, +b1}:
-          Len.sx.go(rem, bits, r1, b1, n, rem2, bits2, Align.sx(rem, bits, u, r1, b1, era), Len.sx.first(b1, n, rem2, bits2, e))
-
-def Len.sx(+rem: Nat, +bits: Ap.Bits(), +n: Nat, +rem2: Nat, +bits2: Ap.Bits(), e: {Ap.Len.read(Ap.Cur{rem, bits}) == Done{(n, Ap.Cur{rem2, bits2})} : Ap.Rd(Nat)}) -> Canon(bits, Ap.Len.write(n, rem, bits2), rem2, Ap.Len.after(rem)):
-  Len.sx.al(rem, bits, Ap.Align.go(rem, bits), {==}, n, rem2, bits2, e)
-
 # Constrained lengths
 # -------------------
 
