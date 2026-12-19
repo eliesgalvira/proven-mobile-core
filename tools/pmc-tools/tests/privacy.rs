@@ -121,7 +121,7 @@ fn archives_and_base64_are_opened_four_levels_down() {
     let base64 = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data).into_bytes();
     assert_eq!(places(&gzip(leak)), ["f!gzip: rule 1 personal path"]);
     assert_eq!(places(&[gzip(b"first"), vec![0; 3], gzip(leak), vec![0]].concat()), ["f!gzip: rule 1 personal path"]);
-    assert_eq!(places(&[bzip2(b"first"), bzip2(leak), b"junk".to_vec()].concat()), ["f!bzip2: rule 1 personal path"]);
+    assert_eq!(places(&[bzip2(b"first"), vec![0; 3], bzip2(leak), vec![0]].concat()), ["f!bzip2: rule 1 personal path"]);
     assert_eq!(places(&zipped("in/ner.txt", leak)), ["f!in/ner.txt: rule 1 personal path"]);
     assert_eq!(places(&base64(leak)), ["f!base64: rule 1 personal path"]);
     let nested = |n: usize| (0..n).fold(leak.to_vec(), |data, _| gzip(&data));
@@ -131,15 +131,31 @@ fn archives_and_base64_are_opened_four_levels_down() {
 
 #[test]
 fn an_archive_it_cannot_read_is_a_finding() {
-    let reason = |data: &[u8]| findings(|c| c.blob("f", data, "f")).into_iter().filter(|f| f.contains("archive")).collect::<Vec<_>>();
-    let unreadable = |why: &str| vec![format!("f: rule 11 binary: unreadable archive ({why})")];
+    let reasons = |data: &[u8]| {
+        let all = findings(|c| c.blob("f", data, "f"));
+        all.iter().filter_map(|f| f.strip_prefix("f: rule 11 binary: ")).filter(|f| f.contains("archive")).map(String::from).collect::<Vec<_>>()
+    };
     let (gz, bz) = (gzip(b"some text"), bzip2(b"some text"));
-    assert_eq!(reason(&gz[..gz.len() - 5]), unreadable("Compressed file ended before the end-of-stream marker was reached"));
-    assert_eq!(reason(&bz[..bz.len() - 5]), unreadable("Compressed data ended before the end-of-stream marker was reached"));
-    assert_eq!(reason(b"BZhello world, not bzip2 at all"), unreadable("Invalid data stream"));
-    assert_eq!(reason(b"\xfd7zXZ\0\0\0\0\0\0\0\0\0\0\0"), unreadable("Corrupt input data"));
-    assert_eq!(reason(b"PK\x03\x04 and nothing more").len(), 1);
-    assert_eq!(reason(b"(\xb5/\xfd"), ["f: rule 11 binary: zstd or 7z archive, not inspected"]);
+    let broken: [&[u8]; 5] = [&gz[..gz.len() - 5], &bz[..bz.len() - 5], b"BZhello world, not bzip2 at all", b"\xfd7zXZ\0\0\0\0\0\0\0\0\0\0\0", b"PK\x03\x04 and nothing more"];
+    for data in broken {
+        assert!(matches!(reasons(data).as_slice(), [one] if one.starts_with("unreadable archive (")), "{data:?}: {:?}", reasons(data));
+    }
+    assert_eq!(reasons(&[&bz[..], b"\0\0junk"].concat()), ["unreadable archive (4 bytes after the last stream)"]);
+    assert_eq!(reasons(b"(\xb5/\xfd"), ["zstd or 7z archive, not inspected"]);
+}
+
+#[test]
+fn an_xz_stream_wanting_more_memory_than_the_cap_is_refused_before_it_is_decoded() {
+    let crc = |bytes: &[u8]| {
+        let mut crc = flate2::Crc::new();
+        crc.update(bytes);
+        crc.sum().to_le_bytes()
+    };
+    let flags = [0, 1];
+    let block = [2, 0, 0x21, 1, 30, 0, 0, 0];
+    let xz = [&b"\xfd7zXZ\0"[..], &flags, &crc(&flags), &block, &crc(&block)].concat();
+    let found = findings(|c| c.blob("f", &xz, "f"));
+    assert!(found.iter().any(|f| f.contains("unreadable archive") && f.contains("memory")), "an LZMA2 block of 128 MiB of dictionary: {found:?}");
 }
 
 fn block(kind: u32, body: &[u8]) -> Vec<u8> {

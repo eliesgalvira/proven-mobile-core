@@ -200,72 +200,50 @@ impl Private {
     }
 }
 
-/// Cap on total decompressed bytes per archive unpack, preventing archive bombs from exhausting memory.
-const MAX_DECOMPRESSED: u64 = 64 * 1024 * 1024;
-const XZ_MEM_LIMIT: u32 = 64 * 1024 * 1024;
+/// The most bytes one archive unpacks to, and the most memory its xz decoder takes, so that no
+/// blob exhausts memory.
+const MAX_UNPACKED: usize = 64 << 20;
+const XZ_MEMORY_KIB: u32 = 64 << 10;
 
-fn read_capped(reader: &mut impl Read, out: &mut Vec<u8>, remaining: u64) -> std::io::Result<()> {
-    let start = out.len();
-    reader.take(remaining.saturating_add(1)).read_to_end(out)?;
-    if (out.len() - start) as u64 > remaining {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "decompressed archive exceeds 64 MiB limit"));
+/// What `reader` holds, failing past `MAX_UNPACKED` bytes with the `used` before it.
+fn read_capped(reader: impl Read, used: usize) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    reader.take((MAX_UNPACKED - used) as u64 + 1).read_to_end(&mut out).map_err(|e| e.to_string())?;
+    if used + out.len() > MAX_UNPACKED {
+        return Err(format!("more than {} MiB unpacked", MAX_UNPACKED >> 20));
     }
-    Ok(())
+    Ok(out)
 }
 
 /// What an archive holds: a label for each member, and its bytes.
 type Members = Vec<(String, Vec<u8>)>;
 
-/// The streams of a bzip2 or xz file one after another, up to the first that is not one.
-fn streams<'a, R: Read>(mut data: &'a [u8], magic: &[u8], corrupt: &str, decoder: impl Fn(&'a [u8]) -> R, rest: impl Fn(R) -> &'a [u8]) -> Result<Vec<u8>> {
+/// The streams of a gzip, bzip2 or xz file one after another, with zeros between or after them.
+/// A stream that does not decode whole, or any other byte after one, fails.
+fn streams<'a, R: Read>(mut data: &'a [u8], magic: &[u8], open: impl Fn(&'a [u8]) -> R, rest: impl Fn(R) -> &'a [u8]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
-    let whole = data.len();
-    while !data.is_empty() && magic.iter().zip(data).all(|(a, b)| a == b) {
-        let mut stream = decoder(data);
-        let mut decoded = Vec::new();
-        let remaining = MAX_DECOMPRESSED.saturating_sub(out.len() as u64);
-        match read_capped(&mut stream, &mut decoded, remaining) {
-            Ok(()) => out.append(&mut decoded),
-            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Err("Compressed data ended before the end-of-stream marker was reached".into()),
-            Err(e) if e.to_string().contains("64 MiB limit") => return Err(e.to_string()),
-            Err(_) if data.len() < whole => break,
-            Err(_) => return Err(corrupt.into()),
+    loop {
+        data = &data[data.iter().take_while(|b| **b == 0).count()..];
+        if data.is_empty() {
+            return Ok(out);
         }
+        if !data.starts_with(magic) {
+            return Err(format!("{} bytes after the last stream", data.len()));
+        }
+        let mut stream = open(data);
+        out.extend(read_capped(&mut stream, out.len())?);
         data = rest(stream);
     }
-    Ok(out)
-}
-
-/// The members of a gzip file, which zeros may follow.
-fn gunzip(mut data: &[u8]) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    while !data.is_empty() {
-        if !data.starts_with(GZIP) {
-            return Err(format!("Not a gzipped file ({})", bytes_repr(&data[..data.len().min(2)])));
-        }
-        let mut member = flate2::bufread::GzDecoder::new(data);
-        let remaining = MAX_DECOMPRESSED.saturating_sub(out.len() as u64);
-        read_capped(&mut member, &mut out, remaining).map_err(|e| match e.kind() {
-            std::io::ErrorKind::UnexpectedEof => "Compressed file ended before the end-of-stream marker was reached".into(),
-            _ => e.to_string(),
-        })?;
-        data = member.into_inner();
-        data = &data[data.iter().take_while(|b| **b == 0).count()..];
-    }
-    Ok(out)
 }
 
 fn unzip(data: &[u8]) -> Result<Members> {
     let mut archive = zip::ZipArchive::new(Cursor::new(data)).map_err(|e| e.to_string())?;
-    let mut total: u64 = 0;
-    let mut out = Vec::with_capacity(archive.len());
+    let (mut out, mut used) = (Vec::with_capacity(archive.len()), 0);
     for i in 0..archive.len() {
-        let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
-        let mut content = Vec::new();
-        let remaining = MAX_DECOMPRESSED.saturating_sub(total);
-        read_capped(&mut file, &mut content, remaining).map_err(|e| e.to_string())?;
-        total = total.saturating_add(content.len() as u64);
+        let file = archive.by_index(i).map_err(|e| e.to_string())?;
         let name = file.name().map_err(|e| e.to_string())?.into_owned();
+        let content = read_capped(file, used)?;
+        used += content.len();
         out.push((name, content));
     }
     Ok(out)
@@ -280,11 +258,11 @@ const UNSUPPORTED: [&[u8]; 2] = [b"(\xb5/\xfd", b"7z\xbc\xaf"];
 fn unpack(data: &[u8]) -> Result<Members> {
     let one = |label: &str, content: Result<Vec<u8>>| content.map(|c| vec![(label.to_string(), c)]);
     if data.starts_with(GZIP) {
-        one("gzip", gunzip(data))
+        one("gzip", streams(data, GZIP, flate2::bufread::GzDecoder::new, |d| d.into_inner()))
     } else if data.starts_with(BZIP2) {
-        one("bzip2", streams(data, BZIP2, "Invalid data stream", bzip2::bufread::BzDecoder::new, |d| d.into_inner()))
+        one("bzip2", streams(data, BZIP2, bzip2::bufread::BzDecoder::new, |d| d.into_inner()))
     } else if data.starts_with(XZ) {
-        one("xz", streams(data, XZ, "Corrupt input data", |d| lzma_rust2::XzReader::new_mem_limit(d, false, XZ_MEM_LIMIT), |d| d.into_inner()))
+        one("xz", streams(data, XZ, |d| lzma_rust2::XzReader::new_mem_limit(d, false, XZ_MEMORY_KIB), |d| d.into_inner()))
     } else if data.starts_with(ZIP) {
         unzip(data)
     } else {
