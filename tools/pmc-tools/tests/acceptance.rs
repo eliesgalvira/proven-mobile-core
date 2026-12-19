@@ -32,11 +32,6 @@ fn acceptance(root: &Path, args: &[&str]) -> (Vec<String>, bool) {
 }
 
 #[test]
-fn the_self_test_passes() {
-    assert_eq!(pmc_tools::acceptance::self_test(), Ok(true));
-}
-
-#[test]
 fn a_law_is_required_once_its_first_ticket_is_done() {
     let root = repo("acceptance-required");
     let orphan = "FAIL a.orphan: no ticket in docs/spec/tickets/ names it";

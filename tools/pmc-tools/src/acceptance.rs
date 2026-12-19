@@ -15,7 +15,7 @@
 //! not weaker; an entry gained for a law whose meaning did not change fails too. Entries the base
 //! already had are the last merge's and cover nothing new.
 //!
-//! `--self-test` runs the checker on synthetic trees; `--deps LAW` prints what a law means.
+//! `--deps LAW` prints what a law means.
 
 use crate::repo::{git, read, Objects};
 use crate::rx;
@@ -353,68 +353,6 @@ fn done_tickets(root: &Path) -> Result<HashSet<String>> {
     Ok(read(&root.join("loop/progress.md"))?.lines().filter_map(|line| Some(DONE.captures(line)?[1].to_string())).collect())
 }
 
-const SELF_TEST: [(&str, &str); 7] = [
-    ("kernel/main.bend", "import ./step.bend as K\ndef main() -> U32:\n  K.step(K.Up{0})\n"),
-    ("kernel/step.bend", "def Bytes() -> Data:\n  List<&2, U32>\n\ntype Ev is Data:\n  Up{n: Bytes()}\n  Down{}\n\ndef step(n: Bytes()) -> U32:\n  inc(n)\n\ndef inc(n: U32) -> U32:\n  n + 1\n"),
-    ("kernel/spec.bend", "import ./step.bend as K\n# what a good step is\ndef good(n: U32) -> Bool:\n  Bool.and(Char.is_eq('#', '#'), U32.is_lt(n, K.step(n)))\n\ndef also(n: U32) -> Bool:\n  good(n)\n"),
-    ("kernel/LAWS.bend", "import ./spec.bend as S\nimport ./step.bend as K\n\nlaw a.grows:\n  for n: U32\n  {S.also(n) == True{} : Bool}\n\n# typed\nlaw a.events:\n  for +e: List<&2, K.Ev>\n  {K.step(1) == 2 : U32}\n"),
-    ("kernel/ngap/gen/laws.bend", ""),
-    ("kernel/PROOF.bend", "import ./LAWS.bend as L\nimport ./proofs/p.bend as P\n"),
-    ("kernel/proofs/p.bend", "import ../LAWS.bend as Laws\ndef Laws.a.grows(n):\n  0\n\ndef Laws.a.events(e):\n  0\n"),
-];
-const OLD_LEDGER: &str = "# Law changes\n\n- `a.events`: the last merge's entry.\n- `a.grows`: the last merge's entry.\n";
-
-/// Runs the checker on synthetic trees and prints what each gave. A case is its name, one edit
-/// (path, old text, new text), the entries the ledger gains, and the failures wanted.
-pub fn self_test() -> Result<bool> {
-    let (main, step, spec, laws) = ("kernel/main.bend", "kernel/step.bend", "kernel/spec.bend", "kernel/LAWS.bend");
-    let none = ("", "", "");
-    let restated = (laws, "S.also(n)", "S.good(n)");
-    let weakened = (spec, "U32.is_lt(n, K.step(n))", "True{}");
-    let narrowed = (step, "  Down{}\n", "");
-    let grows = "- `a.grows`: why.\n";
-    let ev = "- `kernel/step.bend:Ev`: why.\n";
-    let cases = [
-        ("unchanged tree, the last merge's entry kept", none, "", 0),
-        ("kernel code changed", (step, "n + 1", "n + 2"), "", 0),
-        ("helper changed in comments and spacing only", (spec, "  good(n)", "  good( n )  # same"), "", 0),
-        ("law restated", restated, "", 1),
-        ("law restated, entry gained", restated, grows, 0),
-        ("predicate two calls away weakened", weakened, "", 1),
-        ("predicate weakened, entry gained", weakened, grows, 0),
-        ("predicate weakened, only the last merge's entry", weakened, "", 1),
-        ("quantified type narrowed", narrowed, "", 1),
-        ("predicate weakened on a column-0 line", (spec, "K.step(n)))\n", "K.step(n)))\n|| True{}\n"), "", 1),
-        ("a type the quantified type's field names changed", (step, "List<&2, U32>", "List<&2, Bool>"), "", 1),
-        ("quantified type narrowed, entry for the type", narrowed, ev, 0),
-        ("entry for a definition no law's change goes through", none, ev, 1),
-        (
-            "predicate now run by the kernel",
-            (main, "import ./step.bend as K\ndef main() -> U32:\n  K.step(K.Up{0})\n", "import ./step.bend as K\nimport ./spec.bend as S\ndef main() -> U32:\n  K.step(K.Up{0})\n\ndef dead() -> Bool:\n  S.good(0)\n"),
-            "",
-            1,
-        ),
-        ("entry gained for an unchanged law", none, grows, 1),
-        ("law deleted", (laws, "# typed\nlaw a.events:\n  for +e: List<&2, K.Ev>\n  {K.step(1) == 2 : U32}\n", ""), "", 1),
-        ("law stated twice", (laws, "{K.step(1) == 2 : U32}\n", "{K.step(1) == 2 : U32}\n\nlaw a.grows:\n  {1 == 1 : U32}\n"), "", 2),
-        ("proof in a file PROOF.bend does not import", (PROOF_ROOT, "import ./proofs/p.bend as P\n", ""), "", 2),
-    ];
-    let roots = [LAW_FILES[0], LAW_FILES[1], PROOF_ROOT, KERNEL_ROOT];
-    let base: HashMap<&str, &str> = HashMap::from(SELF_TEST);
-    let old = Tree::load(&roots, &mut |p| Ok(base.get(p).map(|t| t.to_string())))?;
-    let mut all = true;
-    for (name, (path, from, to), gained, want) in cases {
-        let new = Tree::load(&roots, &mut |p| Ok(base.get(p).map(|t| if p == path { t.replace(from, to) } else { t.to_string() })))?;
-        let mut got = law_failures(&new, true);
-        got.extend(changed_laws(&old, &new, OLD_LEDGER, &format!("{OLD_LEDGER}{gained}"), "base"));
-        let (verdict, separator) = if got.len() == want { ("PASS", " ") } else { ("FAIL", "\n  ") };
-        all &= got.len() == want;
-        let head = format!("{name}: {} failures, want {want}", got.len());
-        println!("{}", [vec![verdict.to_string(), head], got].concat().join(separator));
-    }
-    Ok(all)
-}
-
 #[derive(Default)]
 struct Options<'a> {
     strict: bool,
@@ -500,4 +438,72 @@ pub fn run(root: &Path, args: &[&str]) -> Result<bool> {
     let mode = if options.strict { "strict" } else { "done tickets only" };
     println!("acceptance ({mode}): {required} advisory laws required, {} laws stated, {} failures", stated.len(), failures.len());
     Ok(failures.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: [(&str, &str); 7] = [
+        ("kernel/main.bend", "import ./step.bend as K\ndef main() -> U32:\n  K.step(K.Up{0})\n"),
+        ("kernel/step.bend", "def Bytes() -> Data:\n  List<&2, U32>\n\ntype Ev is Data:\n  Up{n: Bytes()}\n  Down{}\n\ndef step(n: Bytes()) -> U32:\n  inc(n)\n\ndef inc(n: U32) -> U32:\n  n + 1\n"),
+        ("kernel/spec.bend", "import ./step.bend as K\n# what a good step is\ndef good(n: U32) -> Bool:\n  Bool.and(Char.is_eq('#', '#'), U32.is_lt(n, K.step(n)))\n\ndef also(n: U32) -> Bool:\n  good(n)\n"),
+        ("kernel/LAWS.bend", "import ./spec.bend as S\nimport ./step.bend as K\n\nlaw a.grows:\n  for n: U32\n  {S.also(n) == True{} : Bool}\n\n# typed\nlaw a.events:\n  for +e: List<&2, K.Ev>\n  {K.step(1) == 2 : U32}\n"),
+        ("kernel/ngap/gen/laws.bend", ""),
+        ("kernel/PROOF.bend", "import ./LAWS.bend as L\nimport ./proofs/p.bend as P\n"),
+        ("kernel/proofs/p.bend", "import ../LAWS.bend as Laws\ndef Laws.a.grows(n):\n  0\n\ndef Laws.a.events(e):\n  0\n"),
+    ];
+    const OLD_LEDGER: &str = "# Law changes\n\n- `a.events`: the last merge's entry.\n- `a.grows`: the last merge's entry.\n";
+
+    /// A case is its name, one edit (path, old text, new text), the entries the ledger gains, and
+    /// the failures wanted.
+    #[test]
+    fn a_change_to_what_a_law_means_needs_an_entry_gained_since_the_base() {
+        let (main, step, spec, laws) = ("kernel/main.bend", "kernel/step.bend", "kernel/spec.bend", "kernel/LAWS.bend");
+        let none = ("", "", "");
+        let restated = (laws, "S.also(n)", "S.good(n)");
+        let weakened = (spec, "U32.is_lt(n, K.step(n))", "True{}");
+        let narrowed = (step, "  Down{}\n", "");
+        let grows = "- `a.grows`: why.\n";
+        let ev = "- `kernel/step.bend:Ev`: why.\n";
+        let cases = [
+            ("unchanged tree, the last merge's entry kept", none, "", 0),
+            ("kernel code changed", (step, "n + 1", "n + 2"), "", 0),
+            ("helper changed in comments and spacing only", (spec, "  good(n)", "  good( n )  # same"), "", 0),
+            ("law restated", restated, "", 1),
+            ("law restated, entry gained", restated, grows, 0),
+            ("predicate two calls away weakened", weakened, "", 1),
+            ("predicate weakened, entry gained", weakened, grows, 0),
+            ("predicate weakened, only the last merge's entry", weakened, "", 1),
+            ("quantified type narrowed", narrowed, "", 1),
+            ("predicate weakened on a column-0 line", (spec, "K.step(n)))\n", "K.step(n)))\n|| True{}\n"), "", 1),
+            ("a type the quantified type's field names changed", (step, "List<&2, U32>", "List<&2, Bool>"), "", 1),
+            ("quantified type narrowed, entry for the type", narrowed, ev, 0),
+            ("entry for a definition no law's change goes through", none, ev, 1),
+            (
+                "predicate now run by the kernel",
+                (main, "import ./step.bend as K\ndef main() -> U32:\n  K.step(K.Up{0})\n", "import ./step.bend as K\nimport ./spec.bend as S\ndef main() -> U32:\n  K.step(K.Up{0})\n\ndef dead() -> Bool:\n  S.good(0)\n"),
+                "",
+                1,
+            ),
+            ("entry gained for an unchanged law", none, grows, 1),
+            ("law deleted", (laws, "# typed\nlaw a.events:\n  for +e: List<&2, K.Ev>\n  {K.step(1) == 2 : U32}\n", ""), "", 1),
+            ("law stated twice", (laws, "{K.step(1) == 2 : U32}\n", "{K.step(1) == 2 : U32}\n\nlaw a.grows:\n  {1 == 1 : U32}\n"), "", 2),
+            ("proof in a file PROOF.bend does not import", (PROOF_ROOT, "import ./proofs/p.bend as P\n", ""), "", 2),
+        ];
+        let roots = [LAW_FILES[0], LAW_FILES[1], PROOF_ROOT, KERNEL_ROOT];
+        let base = HashMap::from(BASE);
+        let load = |(path, from, to): (&str, &str, &str)| Tree::load(&roots, &mut |p| Ok(base.get(p).map(|t| if p == path { t.replace(from, to) } else { t.to_string() }))).unwrap();
+        let old = load(none);
+        let wrong: Vec<String> = cases
+            .into_iter()
+            .filter_map(|(name, edit, gained, want)| {
+                let new = load(edit);
+                let mut got = law_failures(&new, true);
+                got.extend(changed_laws(&old, &new, OLD_LEDGER, &format!("{OLD_LEDGER}{gained}"), "base"));
+                (got.len() != want).then(|| format!("{name}: {} failures, want {want}: {got:?}", got.len()))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
 }

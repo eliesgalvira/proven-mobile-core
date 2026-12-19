@@ -15,7 +15,6 @@ const USAGE: &str = "usage:
   pmc-tools ngap extract ZIP_OR_DOCX OUT_DIR  the ASN.1 modules of TS 38.413, one file each
   pmc-tools gen-vectors [--check]           kernel/tests/vectors/ from test-vectors/**/*.json, or whether it is current
   pmc-tools acceptance [--strict] [--base REF]  the advisories' laws are stated and proven, and none changed meaning unlisted since REF
-  pmc-tools acceptance --self-test          the same checker on synthetic trees
   pmc-tools acceptance --deps LAW           the definitions a law means, each with its hash
   pmc-tools privacy-check REMOTE            what a push adds publishes nothing private; ref lines on stdin, as in a pre-push hook
   pmc-tools privacy-check --all             the same for every object, message and ref in the repository
@@ -56,7 +55,6 @@ fn main() -> ExitCode {
         }),
         ["gen-vectors"] => repo::root().and_then(|root| gen_vectors::run(&root, false)),
         ["gen-vectors", "--check"] => repo::root().and_then(|root| gen_vectors::run(&root, true)),
-        ["acceptance", "--self-test"] => acceptance::self_test(),
         ["acceptance", args @ ..] => repo::root().and_then(|root| acceptance::run(&root, args)),
         ["privacy-check", remote, ..] => privacy::run(Path::new("."), remote, std::io::stdin().lock()),
         ["capture", "run", scenario, out] => capture_run(scenario, out, false),
