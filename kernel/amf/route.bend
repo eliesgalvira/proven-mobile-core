@@ -53,7 +53,8 @@ def Route.setup(+st: S.State, +assoc: U32, r: Result<&2, &2, B.Err, V.NGSetupReq
       +s = Route.reset(st, assoc)
       (S.State.ready(N.Step.state(s), assoc, N.NgSetup.node(v), N.NgSetup.supported_view(S.State.config(st), v)), List.append(&2, N.Act, N.Step.acts(s), [N.Setup{assoc, N.NgSetup.reply(S.State.config(st), v)}]))
 
-# The procedures past NG Setup, each named by its PDU kind and procedure code
+# The procedures Route hands a message to once it is neither NG Setup nor
+# Error Indication, each named by its PDU kind and procedure code
 # (TS 38.413 §9.4.3).
 type Proc is Data:
   InitialUe{}
@@ -143,7 +144,7 @@ def Proc.find(+kind: Nat, +code: Nat, ps: List<&2, Proc>) -> Maybe<&2, Proc>:
     case +p <> more:
       Tb.Table.hit(Proc, p, Proc.find(kind, code, more), N.Ngap.is_procedure(kind, code, Proc.kind(p), Proc.code(p)))
 
-# The procedure a message of that kind and code belongs to, if one is implemented.
+# The procedure of a message of that kind and code, if Route has one.
 def Proc.of(+kind: Nat, +code: Nat) -> Maybe<&2, Proc>:
   Proc.find(kind, code, Proc.all())
 
