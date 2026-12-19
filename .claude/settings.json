@@ -3,7 +3,6 @@
     "allow": [
       "Bash(scripts/check.nu*)",
       "Bash(scripts/test-kernel.nu*)",
-      "Bash(python3 -I scripts/*)",
       "Bash(python3 -I tools/ngap-gen/*)",
       "Bash(bend *)",
       "Bash(build/kernel *)",
@@ -63,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-start.py",
+            "command": "nu --no-config-file \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-start.nu",
             "timeout": 600
           }
         ]
@@ -74,7 +73,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop.py"
+            "command": "nu --no-config-file \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop.nu"
           }
         ]
       }
