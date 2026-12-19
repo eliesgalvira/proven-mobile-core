@@ -239,8 +239,8 @@ fn the_pdcp_receive_statuses_end_on_either_side_of_64k() {
     let types = g.files().unwrap().remove(0).1;
     assert!(types.contains("def DRBStatusUL18_receiveStatusOfUL_PDCP_SDUs.read(c: Ap.Cur) -> Ap.Rd(DRBStatusUL18_receiveStatusOfUL_PDCP_SDUs()):\n  Ap.WBitStr.read(1n, 131071n, c)\n"));
     assert!(types.contains("def DRBStatusUL18_receiveStatusOfUL_PDCP_SDUs.write(+v: DRBStatusUL18_receiveStatusOfUL_PDCP_SDUs(), +rem: Nat, +rest: Ap.Bits()) -> Ap.Bits():\n  Ap.UBitStr.write(v, rem, rest)\n"));
-    let schema = pmc_tools::ngap::schema::schema(&g);
-    assert!(schema.contains("\"DRBStatusUL18-receiveStatusOfUL-PDCP-SDUs\": {\"kind\": \"alias\", \"prim\": \"WBitStr\""), "the oracle prints it as a bit string");
+    let schema: serde_json::Value = serde_json::from_str(&pmc_tools::ngap::schema::schema(&g)).unwrap();
+    assert_eq!(schema["DRBStatusUL18-receiveStatusOfUL-PDCP-SDUs"]["prim"], "WBitStr", "the oracle prints it as a bit string");
 }
 
 #[test]
