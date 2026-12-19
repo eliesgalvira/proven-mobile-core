@@ -461,7 +461,7 @@ def Gsm.request_type_ok(m: Maybe<&2, U32>) -> Bool:
     case _:
       False{}
 
-# TS 24.501 §6.4.1.4.3: the identity must be one of a session (1 to 15), the
+# TS 24.501 §6.4.1.4.1: the identity must be one of a session (1 to 15), the
 # request an initial one, the DNN and slice the configured ones, the UPF
 # associated, the type IPv4 (IPv4v6 is granted IPv4), and the pool must hold
 # a free address, and entropy a free TEID and SEID.
