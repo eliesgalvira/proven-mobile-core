@@ -1,6 +1,7 @@
 import Base
 import ../bytes.bend as B
 import ./ie.bend as I
+import ../table.bend as Tb
 
 # Plain 5GSM messages (TS 24.501 §8.3): EPD 0x2e, PDU session identity,
 # procedure transaction identity, message type, the mandatory fields of the
@@ -41,99 +42,21 @@ def Sm.Type.code(t: Sm.Type) -> U32:
     case SmStatus{}:
       214
 
-def Sm.Type.of8.pick(b: U32, hit: Bool) -> Maybe<&2, Sm.Type>:
-  match hit:
-    case True{}:
-      Some{SmStatus{}}
-    case False{}:
+# Every message type, in the order the reader tries them.
+def Sm.Type.all() -> List<&2, Sm.Type>:
+  [EstablishmentRequest{}, EstablishmentAccept{}, EstablishmentReject{}, ModificationRequest{}, ModificationReject{}, ReleaseRequest{}, ReleaseCommand{}, ReleaseComplete{}, SmStatus{}]
+
+def Sm.Type.find(+b: U32, ts: List<&2, Sm.Type>) -> Maybe<&2, Sm.Type>:
+  match ts:
+    case Nil{}:
       None{}
+    case +t <> more:
+      Tb.Table.hit(Sm.Type, t, Sm.Type.find(b, more), U32.is_eq(Sm.Type.code(t), b))
 
-def Sm.Type.of8(+b: U32) -> Maybe<&2, Sm.Type>:
-  Sm.Type.of8.pick(b, U32.is_eq(b, 214))
-
-def Sm.Type.of7.pick(b: U32, hit: Bool) -> Maybe<&2, Sm.Type>:
-  match hit:
-    case True{}:
-      Some{ReleaseComplete{}}
-    case False{}:
-      Sm.Type.of8(b)
-
-def Sm.Type.of7(+b: U32) -> Maybe<&2, Sm.Type>:
-  Sm.Type.of7.pick(b, U32.is_eq(b, 212))
-
-def Sm.Type.of6.pick(b: U32, hit: Bool) -> Maybe<&2, Sm.Type>:
-  match hit:
-    case True{}:
-      Some{ReleaseCommand{}}
-    case False{}:
-      Sm.Type.of7(b)
-
-def Sm.Type.of6(+b: U32) -> Maybe<&2, Sm.Type>:
-  Sm.Type.of6.pick(b, U32.is_eq(b, 211))
-
-def Sm.Type.of5.pick(b: U32, hit: Bool) -> Maybe<&2, Sm.Type>:
-  match hit:
-    case True{}:
-      Some{ReleaseRequest{}}
-    case False{}:
-      Sm.Type.of6(b)
-
-def Sm.Type.of5(+b: U32) -> Maybe<&2, Sm.Type>:
-  Sm.Type.of5.pick(b, U32.is_eq(b, 209))
-
-def Sm.Type.of4.pick(b: U32, hit: Bool) -> Maybe<&2, Sm.Type>:
-  match hit:
-    case True{}:
-      Some{ModificationReject{}}
-    case False{}:
-      Sm.Type.of5(b)
-
-def Sm.Type.of4(+b: U32) -> Maybe<&2, Sm.Type>:
-  Sm.Type.of4.pick(b, U32.is_eq(b, 202))
-
-def Sm.Type.of3.pick(b: U32, hit: Bool) -> Maybe<&2, Sm.Type>:
-  match hit:
-    case True{}:
-      Some{ModificationRequest{}}
-    case False{}:
-      Sm.Type.of4(b)
-
-def Sm.Type.of3(+b: U32) -> Maybe<&2, Sm.Type>:
-  Sm.Type.of3.pick(b, U32.is_eq(b, 201))
-
-def Sm.Type.of2.pick(b: U32, hit: Bool) -> Maybe<&2, Sm.Type>:
-  match hit:
-    case True{}:
-      Some{EstablishmentReject{}}
-    case False{}:
-      Sm.Type.of3(b)
-
-def Sm.Type.of2(+b: U32) -> Maybe<&2, Sm.Type>:
-  Sm.Type.of2.pick(b, U32.is_eq(b, 195))
-
-def Sm.Type.of1.pick(b: U32, hit: Bool) -> Maybe<&2, Sm.Type>:
-  match hit:
-    case True{}:
-      Some{EstablishmentAccept{}}
-    case False{}:
-      Sm.Type.of2(b)
-
-def Sm.Type.of1(+b: U32) -> Maybe<&2, Sm.Type>:
-  Sm.Type.of1.pick(b, U32.is_eq(b, 194))
-
-def Sm.Type.of0.pick(b: U32, hit: Bool) -> Maybe<&2, Sm.Type>:
-  match hit:
-    case True{}:
-      Some{EstablishmentRequest{}}
-    case False{}:
-      Sm.Type.of1(b)
-
-def Sm.Type.of0(+b: U32) -> Maybe<&2, Sm.Type>:
-  Sm.Type.of0.pick(b, U32.is_eq(b, 193))
-
-# The message type of a message type byte (TS 24.501 Table 9.7.2).
+# The message type of a message type byte (TS 24.501 Table 9.7.2): the one
+# Sm.Type.code gives it.
 def Sm.Type.of(b: U32) -> Maybe<&2, Sm.Type>:
-  Sm.Type.of0(b)
+  Sm.Type.find(b, Sm.Type.all())
 
 # Mandatory fields of each message (TS 24.501 Tables 8.3.x.1.1). The
 # establishment request's integrity protection maximum data rate is two bytes.

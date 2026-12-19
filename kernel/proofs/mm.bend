@@ -3,6 +3,7 @@ import ../LAWS.bend as L
 import ../bytes.bend as B
 import ../nas/ie.bend as I
 import ../nas/mm.bend as Mm
+import ../table.bend as Tb
 import ./lib.bend as P
 import ./bytes.bend as PB
 
@@ -970,198 +971,25 @@ def Opts.sx(+t: List<&2, I.Rule>, +fuel: Nat, +bs: B.Bytes(), +opts: List<&2, I.
     case 1n++f +iei <> +r:
       Opts.sx_iei(t, f, iei, r, opts, B.fits8(iei), {==}, e, ab, left => opts2 => e2 => ab2 => Opts.sx(t, f, left, opts2, e2, ab2))
 
-# The type table inverts: a recognised code is the type's code.
-def Type.inv20(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 77) == hit : Bool}, +e: {Mm.Mm.Type.of20.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
+# The type table inverts: a code it finds is the type's code.
+def Type.found(+b: U32, +mt: Mm.Mm.Type, +t: Mm.Mm.Type, more: List<&2, Mm.Mm.Type>, hit: Bool, +ev: {U32.is_eq(Mm.Mm.Type.code(t), b) == hit : Bool}, +e: {Tb.Table.hit(Mm.Mm.Type, t, Mm.Mm.Type.find(b, more), hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}, later: {Mm.Mm.Type.find(b, more) == Some{mt} : Maybe<&2, Mm.Mm.Type>} -> {Mm.Mm.Type.code(mt) == b : U32}) -> {Mm.Mm.Type.code(mt) == b : U32}:
   match hit:
     case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.ServiceReject{}}, Some{mt}, e)
+      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{t}, Some{mt}, e)
       %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 77, P.U32.eq_of_is_eq(b, 77, ev))
+      P.U32.eq_of_is_eq(Mm.Mm.Type.code(t), b, ev)
     case False{}:
+      later(e)
+
+def Type.find_inv(+b: U32, +mt: Mm.Mm.Type, ts: List<&2, Mm.Mm.Type>, +e: {Mm.Mm.Type.find(b, ts) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
+  match ts:
+    case Nil{}:
       Empty.absurd({Mm.Mm.Type.code(mt) == b : U32}, P.Refute.none_some(Mm.Mm.Type, mt, e))
-
-def Type.inv19(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 76) == hit : Bool}, +e: {Mm.Mm.Type.of19.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.ServiceRequest{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 76, P.U32.eq_of_is_eq(b, 76, ev))
-    case False{}:
-      Type.inv20(b, mt, U32.is_eq(b, 77), {==}, e)
-
-def Type.inv18(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 104) == hit : Bool}, +e: {Mm.Mm.Type.of18.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.DlNasTransport{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 104, P.U32.eq_of_is_eq(b, 104, ev))
-    case False{}:
-      Type.inv19(b, mt, U32.is_eq(b, 76), {==}, e)
-
-def Type.inv17(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 103) == hit : Bool}, +e: {Mm.Mm.Type.of17.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.UlNasTransport{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 103, P.U32.eq_of_is_eq(b, 103, ev))
-    case False{}:
-      Type.inv18(b, mt, U32.is_eq(b, 104), {==}, e)
-
-def Type.inv16(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 100) == hit : Bool}, +e: {Mm.Mm.Type.of16.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.Status{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 100, P.U32.eq_of_is_eq(b, 100, ev))
-    case False{}:
-      Type.inv17(b, mt, U32.is_eq(b, 103), {==}, e)
-
-def Type.inv15(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 95) == hit : Bool}, +e: {Mm.Mm.Type.of15.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.SecurityModeReject{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 95, P.U32.eq_of_is_eq(b, 95, ev))
-    case False{}:
-      Type.inv16(b, mt, U32.is_eq(b, 100), {==}, e)
-
-def Type.inv14(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 94) == hit : Bool}, +e: {Mm.Mm.Type.of14.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.SecurityModeComplete{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 94, P.U32.eq_of_is_eq(b, 94, ev))
-    case False{}:
-      Type.inv15(b, mt, U32.is_eq(b, 95), {==}, e)
-
-def Type.inv13(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 93) == hit : Bool}, +e: {Mm.Mm.Type.of13.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.SecurityModeCommand{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 93, P.U32.eq_of_is_eq(b, 93, ev))
-    case False{}:
-      Type.inv14(b, mt, U32.is_eq(b, 94), {==}, e)
-
-def Type.inv12(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 92) == hit : Bool}, +e: {Mm.Mm.Type.of12.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.IdentityResponse{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 92, P.U32.eq_of_is_eq(b, 92, ev))
-    case False{}:
-      Type.inv13(b, mt, U32.is_eq(b, 93), {==}, e)
-
-def Type.inv11(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 91) == hit : Bool}, +e: {Mm.Mm.Type.of11.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.IdentityRequest{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 91, P.U32.eq_of_is_eq(b, 91, ev))
-    case False{}:
-      Type.inv12(b, mt, U32.is_eq(b, 92), {==}, e)
-
-def Type.inv10(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 89) == hit : Bool}, +e: {Mm.Mm.Type.of10.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.AuthenticationFailure{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 89, P.U32.eq_of_is_eq(b, 89, ev))
-    case False{}:
-      Type.inv11(b, mt, U32.is_eq(b, 91), {==}, e)
-
-def Type.inv9(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 88) == hit : Bool}, +e: {Mm.Mm.Type.of9.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.AuthenticationReject{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 88, P.U32.eq_of_is_eq(b, 88, ev))
-    case False{}:
-      Type.inv10(b, mt, U32.is_eq(b, 89), {==}, e)
-
-def Type.inv8(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 87) == hit : Bool}, +e: {Mm.Mm.Type.of8.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.AuthenticationResponse{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 87, P.U32.eq_of_is_eq(b, 87, ev))
-    case False{}:
-      Type.inv9(b, mt, U32.is_eq(b, 88), {==}, e)
-
-def Type.inv7(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 86) == hit : Bool}, +e: {Mm.Mm.Type.of7.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.AuthenticationRequest{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 86, P.U32.eq_of_is_eq(b, 86, ev))
-    case False{}:
-      Type.inv8(b, mt, U32.is_eq(b, 87), {==}, e)
-
-def Type.inv6(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 84) == hit : Bool}, +e: {Mm.Mm.Type.of6.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.ConfigurationUpdateCommand{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 84, P.U32.eq_of_is_eq(b, 84, ev))
-    case False{}:
-      Type.inv7(b, mt, U32.is_eq(b, 86), {==}, e)
-
-def Type.inv5(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 70) == hit : Bool}, +e: {Mm.Mm.Type.of5.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.DeregistrationAcceptUe{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 70, P.U32.eq_of_is_eq(b, 70, ev))
-    case False{}:
-      Type.inv6(b, mt, U32.is_eq(b, 84), {==}, e)
-
-def Type.inv4(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 69) == hit : Bool}, +e: {Mm.Mm.Type.of4.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.DeregistrationRequestUe{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 69, P.U32.eq_of_is_eq(b, 69, ev))
-    case False{}:
-      Type.inv5(b, mt, U32.is_eq(b, 70), {==}, e)
-
-def Type.inv3(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 68) == hit : Bool}, +e: {Mm.Mm.Type.of3.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.RegistrationReject{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 68, P.U32.eq_of_is_eq(b, 68, ev))
-    case False{}:
-      Type.inv4(b, mt, U32.is_eq(b, 69), {==}, e)
-
-def Type.inv2(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 67) == hit : Bool}, +e: {Mm.Mm.Type.of2.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.RegistrationComplete{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 67, P.U32.eq_of_is_eq(b, 67, ev))
-    case False{}:
-      Type.inv3(b, mt, U32.is_eq(b, 68), {==}, e)
-
-def Type.inv1(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 66) == hit : Bool}, +e: {Mm.Mm.Type.of1.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.RegistrationAccept{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 66, P.U32.eq_of_is_eq(b, 66, ev))
-    case False{}:
-      Type.inv2(b, mt, U32.is_eq(b, 67), {==}, e)
-
-def Type.inv0(+b: U32, +mt: Mm.Mm.Type, hit: Bool, +ev: {U32.is_eq(b, 65) == hit : Bool}, +e: {Mm.Mm.Type.of0.pick(b, hit) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  match hit:
-    case True{}:
-      em = Equal.cong(Maybe<&2, Mm.Mm.Type>, Mm.Mm.Type, x => P.Maybe.value(Mm.Mm.Type, x, mt), Some{Mm.RegistrationRequest{}}, Some{mt}, e)
-      %em : {Mm.Mm.Type.code(_) == b : U32}
-      Equal.sym(U32, b, 65, P.U32.eq_of_is_eq(b, 65, ev))
-    case False{}:
-      Type.inv1(b, mt, U32.is_eq(b, 66), {==}, e)
+    case +t <> +more:
+      Type.found(b, mt, t, more, U32.is_eq(Mm.Mm.Type.code(t), b), {==}, e, e2 => Type.find_inv(b, mt, more, e2))
 
 def Type.of_inv(+b: U32, +mt: Mm.Mm.Type, +e: {Mm.Mm.Type.of(b) == Some{mt} : Maybe<&2, Mm.Mm.Type>}) -> {Mm.Mm.Type.code(mt) == b : U32}:
-  Type.inv0(b, mt, U32.is_eq(b, 65), {==}, e)
+  Type.find_inv(b, mt, Mm.Mm.Type.all(), e)
 
 def Msg.sx_fin(+epd: U32, +sht: U32, +code: U32, +r: B.Bytes(), +mt: Mm.Mm.Type, +fields: List<&2, I.Field>, +rest: B.Bytes(), +opts: List<&2, I.Ie>, +m: Mm.Mm, e126: {epd == 126 : U32}, e0: {sht == 0 : U32}, ec: {Mm.Mm.Type.code(mt) == code : U32}, em: {Mm.Mm{mt, fields, opts} == m : Mm.Mm}, wf: {I.Fields.write(fields, rest) == r : B.Bytes()}, wo: {I.Ies.write(opts, []) == rest : B.Bytes()}) -> {Mm.Mm.write(m) == epd <> sht <> code <> r : B.Bytes()}:
   %em : {Mm.Mm.write(_) == epd <> sht <> code <> r : B.Bytes()}

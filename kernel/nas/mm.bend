@@ -1,6 +1,7 @@
 import Base
 import ../bytes.bend as B
 import ./ie.bend as I
+import ../table.bend as Tb
 
 # Plain 5GMM messages (TS 24.501 §8.2): the message type, its mandatory
 # fields in the order and formats of its table, then the optional IEs in wire
@@ -74,219 +75,21 @@ def Mm.Type.code(t: Mm.Type) -> U32:
     case ServiceReject{}:
       77
 
-def Mm.Type.of20.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{ServiceReject{}}
-    case False{}:
+# Every message type, in the order the reader tries them.
+def Mm.Type.all() -> List<&2, Mm.Type>:
+  [RegistrationRequest{}, RegistrationAccept{}, RegistrationComplete{}, RegistrationReject{}, DeregistrationRequestUe{}, DeregistrationAcceptUe{}, ConfigurationUpdateCommand{}, AuthenticationRequest{}, AuthenticationResponse{}, AuthenticationReject{}, AuthenticationFailure{}, IdentityRequest{}, IdentityResponse{}, SecurityModeCommand{}, SecurityModeComplete{}, SecurityModeReject{}, Status{}, UlNasTransport{}, DlNasTransport{}, ServiceRequest{}, ServiceReject{}]
+
+def Mm.Type.find(+b: U32, ts: List<&2, Mm.Type>) -> Maybe<&2, Mm.Type>:
+  match ts:
+    case Nil{}:
       None{}
+    case +t <> more:
+      Tb.Table.hit(Mm.Type, t, Mm.Type.find(b, more), U32.is_eq(Mm.Type.code(t), b))
 
-def Mm.Type.of20(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of20.pick(b, U32.is_eq(b, 77))
-
-def Mm.Type.of19.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{ServiceRequest{}}
-    case False{}:
-      Mm.Type.of20(b)
-
-def Mm.Type.of19(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of19.pick(b, U32.is_eq(b, 76))
-
-def Mm.Type.of18.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{DlNasTransport{}}
-    case False{}:
-      Mm.Type.of19(b)
-
-def Mm.Type.of18(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of18.pick(b, U32.is_eq(b, 104))
-
-def Mm.Type.of17.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{UlNasTransport{}}
-    case False{}:
-      Mm.Type.of18(b)
-
-def Mm.Type.of17(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of17.pick(b, U32.is_eq(b, 103))
-
-def Mm.Type.of16.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{Status{}}
-    case False{}:
-      Mm.Type.of17(b)
-
-def Mm.Type.of16(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of16.pick(b, U32.is_eq(b, 100))
-
-def Mm.Type.of15.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{SecurityModeReject{}}
-    case False{}:
-      Mm.Type.of16(b)
-
-def Mm.Type.of15(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of15.pick(b, U32.is_eq(b, 95))
-
-def Mm.Type.of14.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{SecurityModeComplete{}}
-    case False{}:
-      Mm.Type.of15(b)
-
-def Mm.Type.of14(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of14.pick(b, U32.is_eq(b, 94))
-
-def Mm.Type.of13.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{SecurityModeCommand{}}
-    case False{}:
-      Mm.Type.of14(b)
-
-def Mm.Type.of13(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of13.pick(b, U32.is_eq(b, 93))
-
-def Mm.Type.of12.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{IdentityResponse{}}
-    case False{}:
-      Mm.Type.of13(b)
-
-def Mm.Type.of12(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of12.pick(b, U32.is_eq(b, 92))
-
-def Mm.Type.of11.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{IdentityRequest{}}
-    case False{}:
-      Mm.Type.of12(b)
-
-def Mm.Type.of11(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of11.pick(b, U32.is_eq(b, 91))
-
-def Mm.Type.of10.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{AuthenticationFailure{}}
-    case False{}:
-      Mm.Type.of11(b)
-
-def Mm.Type.of10(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of10.pick(b, U32.is_eq(b, 89))
-
-def Mm.Type.of9.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{AuthenticationReject{}}
-    case False{}:
-      Mm.Type.of10(b)
-
-def Mm.Type.of9(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of9.pick(b, U32.is_eq(b, 88))
-
-def Mm.Type.of8.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{AuthenticationResponse{}}
-    case False{}:
-      Mm.Type.of9(b)
-
-def Mm.Type.of8(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of8.pick(b, U32.is_eq(b, 87))
-
-def Mm.Type.of7.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{AuthenticationRequest{}}
-    case False{}:
-      Mm.Type.of8(b)
-
-def Mm.Type.of7(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of7.pick(b, U32.is_eq(b, 86))
-
-def Mm.Type.of6.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{ConfigurationUpdateCommand{}}
-    case False{}:
-      Mm.Type.of7(b)
-
-def Mm.Type.of6(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of6.pick(b, U32.is_eq(b, 84))
-
-def Mm.Type.of5.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{DeregistrationAcceptUe{}}
-    case False{}:
-      Mm.Type.of6(b)
-
-def Mm.Type.of5(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of5.pick(b, U32.is_eq(b, 70))
-
-def Mm.Type.of4.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{DeregistrationRequestUe{}}
-    case False{}:
-      Mm.Type.of5(b)
-
-def Mm.Type.of4(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of4.pick(b, U32.is_eq(b, 69))
-
-def Mm.Type.of3.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{RegistrationReject{}}
-    case False{}:
-      Mm.Type.of4(b)
-
-def Mm.Type.of3(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of3.pick(b, U32.is_eq(b, 68))
-
-def Mm.Type.of2.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{RegistrationComplete{}}
-    case False{}:
-      Mm.Type.of3(b)
-
-def Mm.Type.of2(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of2.pick(b, U32.is_eq(b, 67))
-
-def Mm.Type.of1.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{RegistrationAccept{}}
-    case False{}:
-      Mm.Type.of2(b)
-
-def Mm.Type.of1(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of1.pick(b, U32.is_eq(b, 66))
-
-def Mm.Type.of0.pick(b: U32, hit: Bool) -> Maybe<&2, Mm.Type>:
-  match hit:
-    case True{}:
-      Some{RegistrationRequest{}}
-    case False{}:
-      Mm.Type.of1(b)
-
-def Mm.Type.of0(+b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of0.pick(b, U32.is_eq(b, 65))
-
-# The message type of a message type byte (TS 24.501 Table 9.7.1).
+# The message type of a message type byte (TS 24.501 Table 9.7.1): the one
+# Mm.Type.code gives it.
 def Mm.Type.of(b: U32) -> Maybe<&2, Mm.Type>:
-  Mm.Type.of0(b)
+  Mm.Type.find(b, Mm.Type.all())
 
 # Mandatory fields of each message (TS 24.501 Tables 8.2.x.1.1).
 def Mm.layout(t: Mm.Type) -> List<&2, I.Lay>:
