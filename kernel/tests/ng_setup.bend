@@ -25,15 +25,10 @@ import ./lib/handover.bend as H
 # incomplete Config; and an association going down releases its UEs, as NG
 # Setup does, both first ending the N2 handovers the association takes part in.
 
-def sixteen() -> B.Bytes():
-  [70, 91, 92, 232, 177, 153, 180, 159, 170, 95, 10, 46, 226, 56, 166, 188]
-
-def subscriber() -> B.Bytes():
-  F.Sub.write(F.Sub{[48, 48, 49, 48, 49, 48, 48, 48, 48, 48, 48, 48, 48, 48, 49], sixteen(), [232, 237, 40, 157, 235, 169, 82, 228, 40, 59, 84, 232, 142, 97, 131, 202], [128, 0], [0, 0, 0, 0, 0, 64]})
-
-# The capture's network (test-vectors/capture/vectors.json § network), with a TAC of choice.
+# The capture's network (test-vectors/capture/vectors.json § network), with a TAC
+# of choice: a repeated Config tag yields the later value.
 def config(tac: B.Bytes()) -> List<&2, T.Tlv>:
-  [T.Tlv.make(1, [0, 241, 16]), T.Tlv.make(2, [2]), T.Tlv.make(3, [0, 1]), T.Tlv.make(4, [0]), T.Tlv.make(5, tac), T.Tlv.make(6, [115, 112, 101, 99, 107, 45, 97, 109, 102, 48]), T.Tlv.make(7, [1]), T.Tlv.make(8, [105, 110, 116, 101, 114, 110, 101, 116]), T.Tlv.make(9, [10, 45, 0, 0]), T.Tlv.make(10, [16]), T.Tlv.make(11, [8, 8, 8, 8]), T.Tlv.make(12, [10, 33, 0, 12]), T.Tlv.make(13, [10, 33, 0, 20]), T.Tlv.make(14, [10, 33, 0, 20]), T.Tlv.make(15, A.key32()), T.Tlv.make(16, [1]), T.Tlv.make(17, [0]), T.Tlv.make(18, [2]), T.Tlv.make(32, subscriber())]
+  List.append(&2, T.Tlv, A.config([T.Tlv.make(32, A.subscriber([0, 0, 0, 0, 0, 64]))]), [T.Tlv.make(5, tac)])
 
 def config_event(tac: B.Bytes()) -> F.Evt:
   F.Evt.config_make(config(tac))
@@ -41,39 +36,8 @@ def config_event(tac: B.Bytes()) -> F.Evt:
 def data_event(assoc: U32, bytes: B.Bytes()) -> F.Evt:
   F.Evt.data_make(assoc, 0, bytes)
 
-# The capture
-# -----------
-
-def first_of(+name: String, msgs: List<&2, V.Vec>) -> Maybe<&2, B.Bytes()>:
-  match msgs:
-    case Nil{}:
-      None{}
-    case +m <> rest:
-      V.Vec.hex_if(m, String.eq(V.Vec.text(V.Vec.field(m, "message")), name), first_of(name, rest))
-
-def bytes_or(m: Maybe<&2, B.Bytes()>) -> B.Bytes():
-  match m:
-    case None{}:
-      []
-    case Some{bs}:
-      bs
-
 # Looking at actions
 # ------------------
-
-def sends_keep(a: F.Action, more: List<&2, F.Action>) -> List<&2, F.Action>:
-  match a:
-    case F.NgapSend{assoc, stream, len, bytes}:
-      F.NgapSend{assoc, stream, len, bytes} <> more
-    case _:
-      more
-
-def sends(actions: List<&2, F.Action>) -> List<&2, F.Action>:
-  match actions:
-    case Nil{}:
-      []
-    case a <> more:
-      sends_keep(a, sends(more))
 
 def count_logs(actions: List<&2, F.Action>) -> Nat:
   match actions:
@@ -92,7 +56,7 @@ def one_of(ss: List<&2, F.Action>) -> Maybe<&2, F.Action>:
       None{}
 
 def one_send(actions: List<&2, F.Action>) -> Maybe<&2, F.Action>:
-  one_of(sends(actions))
+  one_of(A.sends(actions))
 
 def bool_eq(a: Bool, b: Bool) -> Bool:
   match a:
@@ -169,8 +133,8 @@ def in_handover(+assoc: U32, ran: B.Bytes(), t: U32) -> S.Ue:
 def main() -> IO(Unit):
   do IO<Unit>:
     +msgs : List<&2, V.Vec> = V.Vec.items(V.Vec.field(Capture.data(), "messages"))
-    +request : B.Bytes() = bytes_or(first_of("NGSetupRequest", msgs))
-    +response : B.Bytes() = bytes_or(first_of("NGSetupResponse", msgs))
+    +request : B.Bytes() = H.hand("NGSetupRequest", msgs)
+    +response : B.Bytes() = H.hand("NGSetupResponse", msgs)
     +o1 : N.Step() = K.Kernel.step(S.State.initial(), config_event([0, 0, 1]), A.entropy())
     +st1 : S.State = K.Kernel.state(o1)
     +a1 : List<&2, F.Action> = K.Kernel.frames(o1)
@@ -181,7 +145,7 @@ def main() -> IO(Unit):
     C.Check.report("Config: the configuration is kept", configured(st1))
     C.Check.report("Config: a PFCP Association Setup Request goes to the UPF", pfcp_type(Pf.Msg.read(P.first_pfcp(a1)), 5, False{}))
     C.Check.report("NgapAssocUp: the association is not set up yet", Bool.not(S.Assocs.has(1, S.State.assocs(st2))))
-    +o_early : N.Step() = K.Kernel.step(st2, data_event(1, bytes_or(first_of("InitialUEMessage", msgs))), A.entropy())
+    +o_early : N.Step() = K.Kernel.step(st2, data_event(1, H.hand("InitialUEMessage", msgs)), A.entropy())
     C.Check.report("InitialUEMessage before NG Setup: Error Indication and one log line, no context", Bool.and(A.pdu_is(Fr.Pdu.read(send_bytes(one_send(K.Kernel.frames(o_early)))), Fr.Pdu.initiating(), 9), Bool.and(Nat.is_eq(count_logs(K.Kernel.frames(o_early)), 1n), Nat.is_eq(List.length(&2, U32, ue_keys(K.Kernel.state(o_early))), 0n))))
     C.Check.report("NG Setup Request: exactly one NGAP message answers, on stream 0", send_on(one_send(a3), 1, 0))
     C.Check.report("NG Setup Request: the answer is an NG Setup Response", A.pdu_is(Fr.Pdu.read(reply), Fr.Pdu.successful(), 21))

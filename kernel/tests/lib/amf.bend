@@ -25,6 +25,11 @@ import ../vectors/capture-vectors.bend as Capture
 def entropy() -> B.Bytes():
   [45, 202, 228, 29, 52, 210, 168, 148, 210, 151, 160, 24, 229, 85, 66, 153, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
+# The same with the captured uplink TEID at 20 and CP SEID at 24, for the steps
+# that open a PDU session.
+def entropy_n4() -> B.Bytes():
+  [45, 202, 228, 29, 52, 210, 168, 148, 210, 151, 160, 24, 229, 85, 66, 153, 0, 0, 0, 0, 0, 0, 199, 196, 0, 0, 1, 210, 0, 0, 0, 0]
+
 def k() -> B.Bytes():
   [70, 91, 92, 232, 177, 153, 180, 159, 170, 95, 10, 46, 226, 56, 166, 188]
 
@@ -56,29 +61,44 @@ def k_nas_enc() -> B.Bytes():
 def ue_protect(sqn: U32, plain: B.Bytes()) -> B.Bytes():
   Sec.Nas.seal(Sec.Keys{k_nas_int(), k_nas_enc(), Sec.Nea0{}, Sec.Nia2{}, 1}, Sec.Ciphered{}, Sec.Nas.uplink(), Sec.Count{0, sqn}, plain)
 
+# Deregistration Request (TS 24.501 §8.2.12): type in the low nibble, our 5G-GUTI.
+def deregistration(kind: U32) -> B.Bytes():
+  [126, 0, 69, kind, 0, 11, 242, 0, 241, 16, 2, 0, 64, 0, 0, 0, 0]
+
+def flip_last(bs: B.Bytes()) -> B.Bytes():
+  match bs:
+    case Nil{}:
+      []
+    case b <> Nil{}:
+      [U32.xor(b, 1)]
+    case b <> rest:
+      b <> flip_last(rest)
+
+def xor(xs: B.Bytes(), ys: B.Bytes()) -> B.Bytes():
+  match xs ys:
+    case x <> xt y <> yt:
+      U32.xor(x, y) <> xor(xt, yt)
+    case _ _:
+      []
+
+# Authentication Failure with the cause given; #21 with the AUTS a UE
+# holding sqn_ms computes for rand (TS 33.102 §6.3.3).
+def auth_failure(cause: U32) -> B.Bytes():
+  Mm.Mm.write(Mm.Mm{Mm.AuthenticationFailure{}, [I.FByte{cause}], []})
+
+def synch_failure(+rand: B.Bytes(), +sqn_ms: B.Bytes()) -> B.Bytes():
+  Mm.Mm.write(Mm.Mm{Mm.AuthenticationFailure{}, [I.FByte{21}], [I.Ie{48, I.Tlv{}, 14, List.append(&2, U32, xor(sqn_ms, Mil.milenage.f5_star(k(), opc(), rand)), Mil.milenage.f1_star(k(), opc(), rand, sqn_ms, [0, 0]))}]})
+
+# The RAND of an Authentication Request.
+def rand_of(nas: B.Bytes()) -> B.Bytes():
+  List.take(&2, U32, List.drop(&2, U32, nas, 8n), 16n)
+
 # The capture
 # -----------
 
-def keep(+m: V.Vec, hit: Bool, rest: Maybe<&2, V.Vec>) -> Maybe<&2, V.Vec>:
-  match hit:
-    case True{}:
-      Some{m}
-    case False{}:
-      rest
-
-def entry(+index: Nat, msgs: List<&2, V.Vec>) -> Maybe<&2, V.Vec>:
-  match msgs:
-    case Nil{}:
-      None{}
-    case +m <> rest:
-      keep(m, Nat.is_eq(V.Vec.nat(V.Vec.field(m, "index")), index), entry(index, rest))
-
-def hex_of(m: Maybe<&2, V.Vec>, +field: String) -> B.Bytes():
-  match m:
-    case None{}:
-      []
-    case Some{v}:
-      V.Vec.bytes(V.Vec.field(v, field))
+# A field of the captured message with this index, as bytes.
+def hex_of(msgs: List<&2, V.Vec>, index: Nat, field: String) -> B.Bytes():
+  V.Vec.bytes_at(V.Vec.message(msgs, index), field)
 
 # Looking at outcomes
 # -------------------
@@ -188,6 +208,9 @@ def same_ie(+id: U32, +a: B.Bytes(), +b: B.Bytes()) -> Bool:
 def release_request(ran: B.Bytes()) -> B.Bytes():
   N.Ngap.pdu(Fr.Pdu.initiating(), 42, Fr.Criticality.ignore(), [N.Ngap.ie(10, Fr.Criticality.reject(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.reject(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), N.Ngap.ie(15, Fr.Criticality.ignore(), G.Cause.write(N.Ngap.radio_cause(G.CauseRadioNetwork.user_inactivity()), 0n, []))])
 
+def release_complete(ran: B.Bytes()) -> B.Bytes():
+  N.Ngap.pdu(Fr.Pdu.successful(), 41, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write([1], 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, []))])
+
 # PDU Session Resource Release Response naming one PDU session, its transfer empty.
 def pdu_release_response(amf: B.Bytes(), ran: B.Bytes(), psi: U32) -> B.Bytes():
   N.Ngap.pdu(Fr.Pdu.successful(), 28, Fr.Criticality.reject(), [N.Ngap.ie(10, Fr.Criticality.ignore(), G.AMF_UE_NGAP_ID.write(amf, 0n, [])), N.Ngap.ie(85, Fr.Criticality.ignore(), G.RAN_UE_NGAP_ID.write(ran, 0n, [])), N.Ngap.ie(70, Fr.Criticality.ignore(), G.PDUSessionResourceReleasedListRelRes.write([G.PDUSessionResourceReleasedItemRelRes{psi, Ap.pack(G.PDUSessionResourceReleaseResponseTransfer.write(G.PDUSessionResourceReleaseResponseTransfer{None{}}, 0n, [])), None{}}], 0n, []))])
@@ -287,16 +310,16 @@ def after(st: S.State, ev: F.Evt) -> S.State:
 
 # Associations 1 and 2 up, each set up by the capture's NG Setup Request.
 def set_up(st: S.State, +msgs: List<&2, V.Vec>) -> S.State:
-  +request : B.Bytes() = hex_of(entry(8n, msgs), "hex")
+  +request : B.Bytes() = hex_of(msgs, 8n, "hex")
   after(after(after(after(st, F.NgapAssocUp{1}), data_on(1, request)), F.NgapAssocUp{2}), data_on(2, request))
 
 def registered_with(cfg: List<&2, T.Tlv>, +msgs: List<&2, V.Vec>) -> S.State:
-  +initial : B.Bytes() = hex_of(entry(14n, msgs), "hex")
+  +initial : B.Bytes() = hex_of(msgs, 14n, "hex")
   +view : Result<&2, &2, B.Err, W.InitialUEMessage.View> = W.InitialUEMessage.view(ies_of(Fr.Pdu.read(initial)))
   +o0 : N.Step() = K.Kernel.step(S.State.initial(), F.Evt.config_make(cfg), entropy())
-  +st0 : S.State = set_up(after(K.Kernel.state(o0), Pc.node_answer(hex_of(entry(1n, msgs), "hex"), K.Kernel.frames(o0))), msgs)
-  +st2 : S.State = after(after(st0, data(1, initial)), data(1, uplink(ran_of(view), uli_of(view), hex_of(entry(19n, msgs), "plaintext_hex"))))
-  after(after(after(st2, data(1, hex_of(entry(22n, msgs), "hex"))), data(1, hex_of(entry(27n, msgs), "hex"))), data(1, hex_of(entry(28n, msgs), "hex")))
+  +st0 : S.State = set_up(after(K.Kernel.state(o0), Pc.node_answer(hex_of(msgs, 1n, "hex"), K.Kernel.frames(o0))), msgs)
+  +st2 : S.State = after(after(st0, data(1, initial)), data(1, uplink(ran_of(view), uli_of(view), hex_of(msgs, 19n, "plaintext_hex"))))
+  after(after(after(st2, data(1, hex_of(msgs, 22n, "hex"))), data(1, hex_of(msgs, 27n, "hex"))), data(1, hex_of(msgs, 28n, "hex")))
 
 def registered(msgs: List<&2, V.Vec>) -> S.State:
   registered_with(config([T.Tlv.make(32, subscriber([0, 0, 0, 0, 0, 32]))]), msgs)

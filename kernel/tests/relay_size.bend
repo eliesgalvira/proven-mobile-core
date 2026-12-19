@@ -59,9 +59,6 @@ def sized(+name: String, +st: S.State, +a: U32, +big: Big, good: N.Step() -> Boo
   +o : N.Step() = H.step(st, H.on(a, pdu))
   C.Check.report(name ++ ": " ++ Nat.show(octets(pdu)) ++ " octets in, an Actions frame of " ++ Nat.show(body(o)) ++ " out", Bool.and(Nat.is_eq(octets(pdu), 262101n), Bool.and(Nat.is_le(body(o), 262144n), good(o))))
 
-def ours(+pdu: B.Bytes()) -> B.Bytes():
-  H.with_ie(10, G.AMF_UE_NGAP_ID.write([1], 0n, []), pdu)
-
 def main() -> IO(Unit):
   do IO<Unit>:
     +msgs : List<&2, V.Vec> = V.Vec.items(V.Vec.field(Capture.data(), "messages"))
@@ -72,7 +69,7 @@ def main() -> IO(Unit):
     sized("Handover Required with the largest container", st, 2, Box{101, req}, +o => Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o)), 2, 12), H.unchanged(st, o)))
     sized("with the largest cause", st, 2, Cause{req}, +o => True{})
     +st1 : S.State = H.after(st, H.on(2, req))
-    +ack : B.Bytes() = ours(H.hex(msgs, 61n))
+    +ack : B.Bytes() = H.ours(H.hex(msgs, 61n))
     sized("Handover Request Acknowledge with the largest container", st1, 1, Box{106, ack}, +o => A.phase_is(K.Kernel.state(o), "handover"))
     sized("Handover Failure with the largest cause", st1, 1, Cause{H.hand("HandoverFailure", hands)}, +o => Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o)), 2, 12), A.phase_is(K.Kernel.state(o), "registered")))
     sized("UE Context Release Request with the largest cause, its UE in handover", st1, 2, Cause{A.release_request(H.ran_of(A.ue1(st)))}, +o => Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o)), 0, 41), H.is_pdu(H.sent_on(1, K.Kernel.frames(o)), 0, 41)))

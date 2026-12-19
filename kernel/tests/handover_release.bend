@@ -27,9 +27,6 @@ import ./vectors/hand-ngap-handover.bend as Hand
 # UE is told once the handover's route is fixed, exactly once, under the next
 # downlink COUNT (TS 23.502 §4.9.1.3.1, §4.3.4.2; TS 24.501 §6.3.3.2).
 
-def ours(+pdu: B.Bytes()) -> B.Bytes():
-  H.with_ie(10, G.AMF_UE_NGAP_ID.write([1], 0n, []), pdu)
-
 # The first session copied as session psi in phase q, its key, address,
 # TEID and sequence number moved on by psi.
 def copied(+psi: U32, q: S.SPhase, ss: Tb.Table(S.Session)) -> Tb.Table(S.Session):
@@ -146,7 +143,7 @@ def deleted(+o: N.Step()) -> F.Evt:
 def dropped(+msgs: List<&2, V.Vec>, +st_b: S.State, +o_b: N.Step()) -> IO(Unit):
   do IO<Unit>:
     C.Check.report("B's guard fires during the handover: the Session Deletion Request, B no longer the UE's, nothing to the UE yet", Bool.and(Nat.is_eq(pfcps(o_b), 1n), Bool.and(silent(o_b), Bool.and(Pc.sphase_at(st_b, guard_of(2), "deleting"), A.phase_is(st_b, "handover")))))
-    +o_ack : N.Step() = H.step(st_b, H.on(1, ours(H.hex(msgs, 61n))))
+    +o_ack : N.Step() = H.step(st_b, H.on(1, H.ours(H.hex(msgs, 61n))))
     C.Check.report("the target's acknowledgement then: the Handover Command, still nothing to the UE", Bool.and(silent(o_ack), A.phase_is(K.Kernel.state(o_ack), "handover")))
 
 # The handover cancelled: the release through the source.
@@ -160,7 +157,7 @@ def cancelled(+msgs: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
 # Handover Failure from the target asked: the release through the source.
 def failed(+hands: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
   do IO<Unit>:
-    +o : N.Step() = H.step(st_b, H.on(1, ours(H.hand("HandoverFailure", hands))))
+    +o : N.Step() = H.step(st_b, H.on(1, H.ours(H.hand("HandoverFailure", hands))))
     C.Check.report("Handover Failure from gNB 1: Handover Preparation Failure to gNB 2, then B's release to gNB 2, once, fresh, the UE registered there", Bool.and(H.is_pdu(H.sent_on(2, K.Kernel.frames(o)), 2, 12), Bool.and(one_release(2, n2_releases(2, 2, K.Kernel.actions(o)), o), Bool.and(A.fresh(st_b, 1, o), A.phase_is(K.Kernel.state(o), "registered")))))
 
 def owes(+st: S.State, +psi: U32) -> Bool:
@@ -189,13 +186,13 @@ def ended(+st_b: S.State) -> IO(Unit):
 # UPF's answer to B's deletion comes before Notify or after.
 def notified(+msgs: List<&2, V.Vec>, +st_b: S.State, +del: F.Evt) -> IO(Unit):
   do IO<Unit>:
-    +st_ack : S.State = H.after(st_b, H.on(1, ours(H.hex(msgs, 75n))))
-    +o : N.Step() = H.step(st_ack, H.on(1, ours(H.hex(msgs, 77n))))
+    +st_ack : S.State = H.after(st_b, H.on(1, H.ours(H.hex(msgs, 75n))))
+    +o : N.Step() = H.step(st_ack, H.on(1, H.ours(H.hex(msgs, 77n))))
     C.Check.report("Handover Notify: B's release to the UE through gNB 1 in DL NAS Transport, as gNB 1 holds nothing of it, once, fresh", Bool.and(one_release(2, dl_nas(1, K.Kernel.actions(o)), o), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), n2_releases(1, 2, K.Kernel.actions(o))), 0n), A.fresh(st_ack, 1, o))))
     +o_late : N.Step() = H.step(K.Kernel.state(o), del)
     C.Check.report("the UPF's Session Deletion Response for B after Notify: B's row gone, nothing more to the UE", Bool.and(silent(o_late), Pc.sphase_at(K.Kernel.state(o_late), guard_of(2), "none")))
-    +st_early : S.State = H.after(H.after(st_b, del), H.on(1, ours(H.hex(msgs, 75n))))
-    +o2 : N.Step() = H.step(st_early, H.on(1, ours(H.hex(msgs, 77n))))
+    +st_early : S.State = H.after(H.after(st_b, del), H.on(1, H.ours(H.hex(msgs, 75n))))
+    +o2 : N.Step() = H.step(st_early, H.on(1, H.ours(H.hex(msgs, 77n))))
     C.Check.report("the UPF's answer before Notify instead: B's row gone, and Notify still sends its release once, fresh", Bool.and(Pc.sphase_at(st_early, guard_of(2), "none"), Bool.and(one_release(2, dl_nas(1, K.Kernel.actions(o2)), o2), A.fresh(st_early, 1, o2))))
 
 def only(+bs: List<&2, B.Bytes()>) -> B.Bytes():
@@ -237,7 +234,7 @@ def target_setup(+msgs: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
     +o : N.Step() = H.step(st_b, H.on(1, H.hex(msgs, 8n)))
     turned("NG Setup from the target asked", st_b, o)
     +st_w : S.State = K.Kernel.state(o)
-    +o_a : N.Step() = H.step(st_w, H.on(1, ours(H.hex(msgs, 61n))))
+    +o_a : N.Step() = H.step(st_w, H.on(1, H.ours(H.hex(msgs, 61n))))
     C.Check.report("the acknowledgement of that handover, come late: Error Indication, the UE's turn still to come", Bool.and(H.is_pdu(H.sent_on(1, K.Kernel.frames(o_a)), 0, 9), Bool.and(silent(o_a), Bool.and(owes(K.Kernel.state(o_a), 2), Bool.not(N.Acts.touches(1, K.Kernel.actions(o_a)))))))
     +o_s : N.Step() = H.step(st_w, H.on(1, H.hex(msgs, 8n)))
     C.Check.report("NG Setup from that gNB again: nothing to the source, the UE's turn still to come", Bool.and(B.bytes_eq(H.sent_on(2, K.Kernel.frames(o_s)), []), Bool.and(owes(K.Kernel.state(o_s), 2), Bool.not(N.Acts.touches(1, K.Kernel.actions(o_s))))))
@@ -250,8 +247,8 @@ def target_setup(+msgs: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
 # release goes through it in a PDU Session Resource Release Command.
 def admitted(+msgs: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
   do IO<Unit>:
-    +st_ack : S.State = admit(2, H.after(st_b, H.on(1, ours(H.hex(msgs, 75n)))))
-    +o : N.Step() = H.step(st_ack, H.on(1, ours(H.hex(msgs, 77n))))
+    +st_ack : S.State = admit(2, H.after(st_b, H.on(1, H.ours(H.hex(msgs, 75n)))))
+    +o : N.Step() = H.step(st_ack, H.on(1, H.ours(H.hex(msgs, 77n))))
     C.Check.report("Handover Notify with B admitted by gNB 1: B's release to gNB 1 in a PDU Session Resource Release Command, once, none in DL NAS Transport, fresh", Bool.and(one_release(2, n2_releases(1, 2, K.Kernel.actions(o)), o), Bool.and(Nat.is_eq(List.length(&2, B.Bytes(), dl_nas(1, K.Kernel.actions(o))), 0n), A.fresh(st_ack, 1, o))))
 
 # A session dropped some other way during the handover, then Handover Cancel.
@@ -343,16 +340,16 @@ def last_counts(+msgs: List<&2, V.Vec>, +hands: List<&2, V.Vec>, +st_b: S.State)
     C.Check.report("Handover Cancel at downlink COUNT 0xFFFFFF: acknowledged, nothing sealed, the UE released at gNB 2, fresh", Bool.and(B.bytes_eq(H.sent_on(2, K.Kernel.frames(o_x)), H.hex(msgs, 66n)), Bool.and(silent(o_x), Bool.and(let_go(2, o_x), A.fresh(st_x, 1, o_x)))))
     +o_t : N.Step() = H.step(st_x, F.TimerFired{1})
     C.Check.report("the preparation guard fires at downlink COUNT 0xFFFFFF: nothing sealed, the UE released at gNB 2, fresh", Bool.and(silent(o_t), Bool.and(let_go(2, o_t), A.fresh(st_x, 1, o_t))))
-    +st_n : S.State = at_count(H.after(st_b, H.on(1, ours(H.hex(msgs, 75n)))), Sec.Count{65535, 255})
-    C.Check.report("Handover Notify at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 1, released there by its guard", put_off(1, st_n, H.step(st_n, H.on(1, ours(H.hex(msgs, 77n))))))
-    C.Check.report("Handover Failure at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 2, released there by its guard", put_off(2, st_x, H.step(st_x, H.on(1, ours(H.hand("HandoverFailure", hands))))))
+    +st_n : S.State = at_count(H.after(st_b, H.on(1, H.ours(H.hex(msgs, 75n)))), Sec.Count{65535, 255})
+    C.Check.report("Handover Notify at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 1, released there by its guard", put_off(1, st_n, H.step(st_n, H.on(1, H.ours(H.hex(msgs, 77n))))))
+    C.Check.report("Handover Failure at downlink COUNT 0xFFFFFF: nothing sealed, the UE registered on gNB 2, released there by its guard", put_off(2, st_x, H.step(st_x, H.on(1, H.ours(H.hand("HandoverFailure", hands))))))
     C.Check.report("the target's association goes down at downlink COUNT 0xFFFFFF: nothing sealed, the UE released on gNB 2 at its turn", turn_spent(st_x, H.step(st_x, F.NgapAssocDown{1})))
 
 # In the window before that guard fires, Handover Required would start the
 # guard again for a UE that can be told nothing, so it is refused.
 def no_handover(+msgs: List<&2, V.Vec>, +hands: List<&2, V.Vec>, +st_b: S.State) -> IO(Unit):
   do IO<Unit>:
-    +st_f : S.State = H.after(at_count(st_b, Sec.Count{65535, 255}), H.on(1, ours(H.hand("HandoverFailure", hands))))
+    +st_f : S.State = H.after(at_count(st_b, Sec.Count{65535, 255}), H.on(1, H.ours(H.hand("HandoverFailure", hands))))
     +o_r : N.Step() = H.step(st_f, H.on(2, H.hex(msgs, 59n)))
     +fail : B.Bytes() = H.sent_on(2, K.Kernel.frames(o_r))
     C.Check.report("Handover Required for a registered UE at a COUNT without room: Handover Preparation Failure, message not compatible with receiver state, nothing to the target, its guard left as it runs", Bool.and(A.phase_is(st_f, "registered"), Bool.and(H.is_pdu(fail, 2, 12), Bool.and(B.bytes_eq(H.ie(15, fail), Ap.pack(G.Cause.write(N.Ngap.protocol(G.CauseProtocol.message_not_compatible_with_receiver_state()), 0n, []))), Bool.and(Nat.is_eq(List.length(&2, F.Action, A.sends(K.Kernel.frames(o_r))), 1n), Bool.and(Nat.is_eq(A.timer_starts(K.Kernel.frames(o_r)), 0n), H.unchanged(st_f, o_r)))))))
@@ -372,7 +369,7 @@ def main() -> IO(Unit):
     ended(st_b)
     notified(msgs, st_b, deleted(o_b))
     two(msgs, st)
-    acked(msgs, H.after(st_b, H.on(1, ours(H.hex(msgs, 61n)))))
+    acked(msgs, H.after(st_b, H.on(1, H.ours(H.hex(msgs, 61n)))))
     target_setup(msgs, st_b)
     admitted(msgs, st_b)
     refusal(msgs, st)

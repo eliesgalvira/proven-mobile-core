@@ -3,6 +3,7 @@ import ../../bytes.bend as B
 import ../../aper.bend as Ap
 import ../../tlv.bend as T
 import ../../ngap/frame.bend as Fr
+import ../../ngap/gen/types.bend as G
 import ../../frame.bend as F
 import ../../table.bend as Tb
 import ../../state.bend as S
@@ -29,8 +30,8 @@ def after(st: S.State, ev: F.Evt) -> S.State:
 def on(assoc: U32, +bytes: B.Bytes()) -> F.Evt:
   F.NgapData{assoc, 0, U32.from_nat(List.length(&2, U32, bytes)), bytes}
 
-def hex(+msgs: List<&2, V.Vec>, +index: Nat) -> B.Bytes():
-  A.hex_of(A.entry(index, msgs), "hex")
+def hex(msgs: List<&2, V.Vec>, index: Nat) -> B.Bytes():
+  A.hex_of(msgs, index, "hex")
 
 def hand_of(+name: String, msgs: List<&2, V.Vec>) -> Maybe<&2, B.Bytes()>:
   match msgs:
@@ -138,6 +139,10 @@ def with_ie(+id: U32, +bits: Ap.Bits(), +pdu: B.Bytes()) -> B.Bytes():
 
 def without_ie(+id: U32, +pdu: B.Bytes()) -> B.Bytes():
   rebuilt(pdu, ies => without(id, ies), Fr.Pdu.read(pdu))
+
+# The target's captured message, naming our AMF-UE-NGAP-ID.
+def ours(pdu: B.Bytes()) -> B.Bytes():
+  with_ie(10, G.AMF_UE_NGAP_ID.write([1], 0n, []), pdu)
 
 def sent_pick(+bytes: B.Bytes(), later: B.Bytes(), hit: Bool, all: Bool) -> B.Bytes():
   match hit all:
