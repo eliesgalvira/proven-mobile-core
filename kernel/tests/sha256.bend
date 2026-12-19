@@ -13,14 +13,8 @@ def message(c: V.Vec, repeat: Maybe<&2, V.Vec>) -> List<&2, U32>:
     case None{}:
       V.Vec.bytes(V.Vec.field(c, "message"))
 
-def run(cases: List<&2, V.Vec>) -> IO(Unit):
-  match cases:
-    case Nil{}:
-      IO.pure(Unit, Unit{})
-    case +c <> rest:
-      do IO<Unit>:
-        C.Check.report(V.Vec.text(V.Vec.field(c, "section")), C.Check.bytes_eq(S.sha256(message(c, V.Vec.get(c, "message_repeat"))), V.Vec.bytes(V.Vec.field(c, "digest"))))
-        run(rest)
+def case_(+c: V.Vec) -> IO(Unit):
+  C.Check.report(V.Vec.text(V.Vec.field(c, "section")), C.Check.bytes_eq(S.sha256(message(c, V.Vec.get(c, "message_repeat"))), V.Vec.bytes(V.Vec.field(c, "digest"))))
 
 def main() -> IO(Unit):
-  run(V.Vec.items(V.Vec.field(Fips180.data(), "cases")))
+  C.Check.each(~case_, V.Vec.items(V.Vec.field(Fips180.data(), "cases")))

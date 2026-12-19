@@ -37,15 +37,6 @@ def spec_case(+c: V.Vec, algorithm: String) -> IO(Unit):
     case _:
       C.Check.report("unknown algorithm", False{})
 
-def run(cases: List<&2, V.Vec>) -> IO(Unit):
-  match cases:
-    case Nil{}:
-      IO.pure(Unit, Unit{})
-    case +c <> rest:
-      do IO<Unit>:
-        spec_case(c, V.Vec.text(V.Vec.field(c, "algorithm")))
-        run(rest)
-
 def count_pick(more: Unit -> U32, found: U32, hit: Bool) -> U32:
   match hit:
     case True{}:
@@ -85,7 +76,6 @@ def macs(+k_int: List<&2, U32>, +counts: List<&2, V.Vec>, messages: List<&2, V.V
         mac_check(k_int, counts, m, V.Vec.get(m, "outer_hex"))
         macs(k_int, counts, rest)
 
-# The captured message with this index.
 def unprotected_is(r: Result<&2, &2, B.Err, N.Nas.Unprotected>, plain: List<&2, U32>, prot: U32, count: U32) -> Bool:
   match r:
     case Fail{e}:
@@ -127,5 +117,5 @@ def capture() -> IO(Unit):
 
 def main() -> IO(Unit):
   do IO<Unit>:
-    run(V.Vec.items(V.Vec.field(Ts33401.data(), "cases")))
+    C.Check.each(~(+c => spec_case(c, V.Vec.text(V.Vec.field(c, "algorithm")))), V.Vec.items(V.Vec.field(Ts33401.data(), "cases")))
     capture()

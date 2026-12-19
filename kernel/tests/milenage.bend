@@ -22,15 +22,6 @@ def set(+c: V.Vec) -> IO(Unit):
     C.Check.report(name ++ " f5", C.Check.bytes_eq(M.milenage.f5(k, opc, rand), V.Vec.bytes_at(c, "f5")))
     C.Check.report(name ++ " f5*", C.Check.bytes_eq(M.milenage.f5_star(k, opc, rand), V.Vec.bytes_at(c, "f5_star")))
 
-def run(cases: List<&2, V.Vec>) -> IO(Unit):
-  match cases:
-    case Nil{}:
-      IO.pure(Unit, Unit{})
-    case c <> rest:
-      do IO<Unit>:
-        set(c)
-        run(rest)
-
 def capture() -> IO(Unit):
   do IO<Unit>:
     +s : V.Vec = V.Vec.field(Capture.data(), "secrets")
@@ -47,5 +38,5 @@ def capture() -> IO(Unit):
 
 def main() -> IO(Unit):
   do IO<Unit>:
-    run(V.Vec.items(V.Vec.field(Ts35208.data(), "cases")))
+    C.Check.each(~set, V.Vec.items(V.Vec.field(Ts35208.data(), "cases")))
     capture()

@@ -29,14 +29,5 @@ def case_(+c: V.Vec, kind: String) -> IO(Unit):
     case _:
       C.Check.report("unknown case kind", False{})
 
-def run(cases: List<&2, V.Vec>) -> IO(Unit):
-  match cases:
-    case Nil{}:
-      IO.pure(Unit, Unit{})
-    case +c <> rest:
-      do IO<Unit>:
-        case_(c, V.Vec.text(V.Vec.field(c, "kind")))
-        run(rest)
-
 def main() -> IO(Unit):
-  run(V.Vec.items(V.Vec.field(Rfc7748.data(), "cases")))
+  C.Check.each(~(+c => case_(c, V.Vec.text(V.Vec.field(c, "kind")))), V.Vec.items(V.Vec.field(Rfc7748.data(), "cases")))

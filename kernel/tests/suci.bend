@@ -46,15 +46,6 @@ def spec_case(+c: V.Vec, section: String) -> IO(Unit):
     case _:
       IO.pure(Unit, Unit{})
 
-def run(cases: List<&2, V.Vec>) -> IO(Unit):
-  match cases:
-    case Nil{}:
-      IO.pure(Unit, Unit{})
-    case +c <> rest:
-      do IO<Unit>:
-        spec_case(c, V.Vec.text(V.Vec.field(c, "section")))
-        run(rest)
-
 def capture() -> IO(Unit):
   do IO<Unit>:
     +s : V.Vec = V.Vec.field(Capture.data(), "secrets")
@@ -69,5 +60,5 @@ def capture() -> IO(Unit):
 
 def main() -> IO(Unit):
   do IO<Unit>:
-    run(V.Vec.items(V.Vec.field(Ts33501.data(), "cases")))
+    C.Check.each(~(+c => spec_case(c, V.Vec.text(V.Vec.field(c, "section")))), V.Vec.items(V.Vec.field(Ts33501.data(), "cases")))
     capture()
