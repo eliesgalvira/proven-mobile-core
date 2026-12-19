@@ -101,54 +101,12 @@ def NgSetup.reply(config: Maybe<&2, S.Cfg>, v: V.NGSetupRequest.View) -> B.Bytes
 def Ngap.is_procedure(kind: Nat, code: Nat, k: U32, c: U32) -> Bool:
   Bool.and(Nat.is_eq(kind, U32.to_nat(k)), Nat.is_eq(code, U32.to_nat(c)))
 
-# The messages Route tells apart, by PDU kind and procedure code.
+# The two messages Route tells apart before any procedure's (R.Proc).
 def Ngap.is_ng_setup(+kind: Nat, +code: Nat) -> Bool:
   Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.NGSetup())
 
 def Ngap.is_error_indication(+kind: Nat, +code: Nat) -> Bool:
   Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.ErrorIndication())
-
-def Ngap.is_initial_ue_message(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.InitialUEMessage())
-
-def Ngap.is_uplink_nas_transport(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.UplinkNASTransport())
-
-def Ngap.is_initial_context_setup_response(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.successful(), G.Proc.InitialContextSetup())
-
-def Ngap.is_ue_context_release_request(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.UEContextReleaseRequest())
-
-def Ngap.is_ue_context_release_complete(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.successful(), G.Proc.UEContextRelease())
-
-def Ngap.is_pdu_session_resource_setup_response(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.successful(), G.Proc.PDUSessionResourceSetup())
-
-def Ngap.is_pdu_session_resource_release_response(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.successful(), G.Proc.PDUSessionResourceRelease())
-
-def Ngap.is_path_switch_request(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.PathSwitchRequest())
-
-def Ngap.is_handover_required(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.HandoverPreparation())
-
-def Ngap.is_handover_request_acknowledge(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.successful(), G.Proc.HandoverResourceAllocation())
-
-def Ngap.is_handover_failure(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.unsuccessful(), G.Proc.HandoverResourceAllocation())
-
-def Ngap.is_handover_notify(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.HandoverNotification())
-
-def Ngap.is_handover_cancel(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.HandoverCancel())
-
-def Ngap.is_uplink_ran_status_transfer(+kind: Nat, +code: Nat) -> Bool:
-  Ngap.is_procedure(kind, code, Fr.Pdu.initiating(), G.Proc.UplinkRANStatusTransfer())
 
 # What the laws ask of a reply: whether an action carries an NG Setup Response,
 # and whether a request's supported TA list names the configured PLMN and TAC.

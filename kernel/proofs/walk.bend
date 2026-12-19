@@ -49,113 +49,46 @@ def Walk.Out(-Q: N.Step() -> Type, -ok: N.GOut() -> Type, +st: S.State) -> Type:
 
 # The outcome of every NGAP message that is not NG Setup.
 def Walk.Routed(-ok: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +entropy: B.Bytes()) -> Type:
-  @kind:Nat -> @code:Nat -> @ies:List<&2, Fr.Ie> -> {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool} -> ok(R.Route.d2(True{}, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code)))
-
-# The routed outcomes: each UE procedure's on any view of its message, and
-# the N2 handover messages, which Ho.Ho.route tells apart from the rest.
-def Walk.d9(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, handover: ok(Ho.Ho.route(ready, st, assoc, stream, kind, code, ies)), release_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceReleaseResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceReleaseResponse.View, ready, assoc, r, x => Gsm.Gsm.release_response_of_view(st, assoc, x)))) -> ok(R.Route.d9(ready, st, assoc, stream, kind, code, ies, b)):
-  match b:
-    case True{}:
-      release_response(V.PDUSessionResourceReleaseResponse.view(ies))
-    case False{}:
-      handover
-
-def Walk.d8(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, handover: ok(Ho.Ho.route(ready, st, assoc, stream, kind, code, ies)), path_switch: @r:Result<&2, &2, B.Err, V.PathSwitchRequest.View> -> ok(Ps.Ps.once_set_up(ready, st, assoc, stream, ies, r)), release_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceReleaseResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceReleaseResponse.View, ready, assoc, r, x => Gsm.Gsm.release_response_of_view(st, assoc, x)))) -> ok(R.Route.d8(ready, st, assoc, stream, kind, code, ies, b)):
-  match b:
-    case True{}:
-      path_switch(V.PathSwitchRequest.view(ies))
-    case False{}:
-      Walk.d9(ok, ready, st, assoc, stream, kind, code, ies, N.Ngap.is_pdu_session_resource_release_response(kind, code), handover, release_response)
-
-def Walk.d7(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, handover: ok(Ho.Ho.route(ready, st, assoc, stream, kind, code, ies)), setup_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceSetupResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceSetupResponse.View, ready, assoc, r, x => Gsm.Gsm.setup_response_of_view(st, assoc, x))), path_switch: @r:Result<&2, &2, B.Err, V.PathSwitchRequest.View> -> ok(Ps.Ps.once_set_up(ready, st, assoc, stream, ies, r)), release_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceReleaseResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceReleaseResponse.View, ready, assoc, r, x => Gsm.Gsm.release_response_of_view(st, assoc, x)))) -> ok(R.Route.d7(ready, st, assoc, stream, kind, code, ies, b)):
-  match b:
-    case True{}:
-      setup_response(V.PDUSessionResourceSetupResponse.view(ies))
-    case False{}:
-      Walk.d8(ok, ready, st, assoc, stream, kind, code, ies, N.Ngap.is_path_switch_request(kind, code), handover, path_switch, release_response)
-
-def Walk.d6(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, handover: ok(Ho.Ho.route(ready, st, assoc, stream, kind, code, ies)), release_complete: @r:Result<&2, &2, B.Err, V.UEContextReleaseComplete.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseComplete.View, ready, assoc, r, x => Gmm.Gmm.release_complete_of_view(st, assoc, x))), setup_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceSetupResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceSetupResponse.View, ready, assoc, r, x => Gsm.Gsm.setup_response_of_view(st, assoc, x))), path_switch: @r:Result<&2, &2, B.Err, V.PathSwitchRequest.View> -> ok(Ps.Ps.once_set_up(ready, st, assoc, stream, ies, r)), release_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceReleaseResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceReleaseResponse.View, ready, assoc, r, x => Gsm.Gsm.release_response_of_view(st, assoc, x)))) -> ok(R.Route.d6(ready, st, assoc, stream, kind, code, ies, b)):
-  match b:
-    case True{}:
-      release_complete(V.UEContextReleaseComplete.view(ies))
-    case False{}:
-      Walk.d7(ok, ready, st, assoc, stream, kind, code, ies, N.Ngap.is_pdu_session_resource_setup_response(kind, code), handover, setup_response, path_switch, release_response)
-
-def Walk.d5(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, handover: ok(Ho.Ho.route(ready, st, assoc, stream, kind, code, ies)), release_request: @r:Result<&2, &2, B.Err, V.UEContextReleaseRequest.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseRequest.View, ready, assoc, r, x => Gmm.Gmm.release_request_of_view(st, assoc, x))), release_complete: @r:Result<&2, &2, B.Err, V.UEContextReleaseComplete.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseComplete.View, ready, assoc, r, x => Gmm.Gmm.release_complete_of_view(st, assoc, x))), setup_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceSetupResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceSetupResponse.View, ready, assoc, r, x => Gsm.Gsm.setup_response_of_view(st, assoc, x))), path_switch: @r:Result<&2, &2, B.Err, V.PathSwitchRequest.View> -> ok(Ps.Ps.once_set_up(ready, st, assoc, stream, ies, r)), release_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceReleaseResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceReleaseResponse.View, ready, assoc, r, x => Gsm.Gsm.release_response_of_view(st, assoc, x)))) -> ok(R.Route.d5(ready, st, assoc, stream, kind, code, ies, b)):
-  match b:
-    case True{}:
-      release_request(V.UEContextReleaseRequest.view(ies))
-    case False{}:
-      Walk.d6(ok, ready, st, assoc, stream, kind, code, ies, N.Ngap.is_ue_context_release_complete(kind, code), handover, release_complete, setup_response, path_switch, release_response)
-
-def Walk.d4(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, handover: ok(Ho.Ho.route(ready, st, assoc, stream, kind, code, ies)), ics: @r:Result<&2, &2, B.Err, V.InitialContextSetupResponse.View> -> ok(N.Ngap.once_set_up(V.InitialContextSetupResponse.View, ready, assoc, r, x => Gmm.Gmm.ics_response_of_view(st, assoc, x))), release_request: @r:Result<&2, &2, B.Err, V.UEContextReleaseRequest.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseRequest.View, ready, assoc, r, x => Gmm.Gmm.release_request_of_view(st, assoc, x))), release_complete: @r:Result<&2, &2, B.Err, V.UEContextReleaseComplete.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseComplete.View, ready, assoc, r, x => Gmm.Gmm.release_complete_of_view(st, assoc, x))), setup_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceSetupResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceSetupResponse.View, ready, assoc, r, x => Gsm.Gsm.setup_response_of_view(st, assoc, x))), path_switch: @r:Result<&2, &2, B.Err, V.PathSwitchRequest.View> -> ok(Ps.Ps.once_set_up(ready, st, assoc, stream, ies, r)), release_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceReleaseResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceReleaseResponse.View, ready, assoc, r, x => Gsm.Gsm.release_response_of_view(st, assoc, x)))) -> ok(R.Route.d4(ready, st, assoc, stream, kind, code, ies, b)):
-  match b:
-    case True{}:
-      ics(V.InitialContextSetupResponse.view(ies))
-    case False{}:
-      Walk.d5(ok, ready, st, assoc, stream, kind, code, ies, N.Ngap.is_ue_context_release_request(kind, code), handover, release_request, release_complete, setup_response, path_switch, release_response)
-
-def Walk.d3(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes(), +b: Bool, handover: ok(Ho.Ho.route(ready, st, assoc, stream, kind, code, ies)), uplink: @r:Result<&2, &2, B.Err, V.UplinkNASTransport.View> -> ok(N.Ngap.once_set_up(V.UplinkNASTransport.View, ready, assoc, r, x => Gmm.Gmm.uplink_of_view(st, assoc, stream, entropy, x))), ics: @r:Result<&2, &2, B.Err, V.InitialContextSetupResponse.View> -> ok(N.Ngap.once_set_up(V.InitialContextSetupResponse.View, ready, assoc, r, x => Gmm.Gmm.ics_response_of_view(st, assoc, x))), release_request: @r:Result<&2, &2, B.Err, V.UEContextReleaseRequest.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseRequest.View, ready, assoc, r, x => Gmm.Gmm.release_request_of_view(st, assoc, x))), release_complete: @r:Result<&2, &2, B.Err, V.UEContextReleaseComplete.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseComplete.View, ready, assoc, r, x => Gmm.Gmm.release_complete_of_view(st, assoc, x))), setup_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceSetupResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceSetupResponse.View, ready, assoc, r, x => Gsm.Gsm.setup_response_of_view(st, assoc, x))), path_switch: @r:Result<&2, &2, B.Err, V.PathSwitchRequest.View> -> ok(Ps.Ps.once_set_up(ready, st, assoc, stream, ies, r)), release_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceReleaseResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceReleaseResponse.View, ready, assoc, r, x => Gsm.Gsm.release_response_of_view(st, assoc, x)))) -> ok(R.Route.d3(ready, st, assoc, stream, kind, code, ies, entropy, b)):
-  match b:
-    case True{}:
-      uplink(V.UplinkNASTransport.view(ies))
-    case False{}:
-      Walk.d4(ok, ready, st, assoc, stream, kind, code, ies, N.Ngap.is_initial_context_setup_response(kind, code), handover, ics, release_request, release_complete, setup_response, path_switch, release_response)
-
-def Walk.d2(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes(), +b: Bool, handover: ok(Ho.Ho.route(ready, st, assoc, stream, kind, code, ies)), initial: @r:Result<&2, &2, B.Err, V.InitialUEMessage.View> -> ok(N.Ngap.once_set_up(V.InitialUEMessage.View, ready, assoc, r, x => Gmm.Gmm.initial_of_view(st, assoc, stream, entropy, x))), uplink: @r:Result<&2, &2, B.Err, V.UplinkNASTransport.View> -> ok(N.Ngap.once_set_up(V.UplinkNASTransport.View, ready, assoc, r, x => Gmm.Gmm.uplink_of_view(st, assoc, stream, entropy, x))), ics: @r:Result<&2, &2, B.Err, V.InitialContextSetupResponse.View> -> ok(N.Ngap.once_set_up(V.InitialContextSetupResponse.View, ready, assoc, r, x => Gmm.Gmm.ics_response_of_view(st, assoc, x))), release_request: @r:Result<&2, &2, B.Err, V.UEContextReleaseRequest.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseRequest.View, ready, assoc, r, x => Gmm.Gmm.release_request_of_view(st, assoc, x))), release_complete: @r:Result<&2, &2, B.Err, V.UEContextReleaseComplete.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseComplete.View, ready, assoc, r, x => Gmm.Gmm.release_complete_of_view(st, assoc, x))), setup_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceSetupResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceSetupResponse.View, ready, assoc, r, x => Gsm.Gsm.setup_response_of_view(st, assoc, x))), path_switch: @r:Result<&2, &2, B.Err, V.PathSwitchRequest.View> -> ok(Ps.Ps.once_set_up(ready, st, assoc, stream, ies, r)), release_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceReleaseResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceReleaseResponse.View, ready, assoc, r, x => Gsm.Gsm.release_response_of_view(st, assoc, x)))) -> ok(R.Route.d2(ready, st, assoc, stream, kind, code, ies, entropy, b)):
-  match b:
-    case True{}:
+  @kind:Nat -> @code:Nat -> @ies:List<&2, Fr.Ie> -> {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool} -> ok(R.Route.routed(True{}, st, assoc, stream, ies, entropy, R.Proc.of(kind, code)))
+# The routed outcomes: each procedure's on any view of its message, or the
+# message not handled.
+def Walk.proc(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes(), +p: R.Proc, initial: @r:Result<&2, &2, B.Err, V.InitialUEMessage.View> -> ok(N.Ngap.once_set_up(V.InitialUEMessage.View, ready, assoc, r, x => Gmm.Gmm.initial_of_view(st, assoc, stream, entropy, x))), uplink: @r:Result<&2, &2, B.Err, V.UplinkNASTransport.View> -> ok(N.Ngap.once_set_up(V.UplinkNASTransport.View, ready, assoc, r, x => Gmm.Gmm.uplink_of_view(st, assoc, stream, entropy, x))), ics: @r:Result<&2, &2, B.Err, V.InitialContextSetupResponse.View> -> ok(N.Ngap.once_set_up(V.InitialContextSetupResponse.View, ready, assoc, r, x => Gmm.Gmm.ics_response_of_view(st, assoc, x))), release_request: @r:Result<&2, &2, B.Err, V.UEContextReleaseRequest.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseRequest.View, ready, assoc, r, x => Gmm.Gmm.release_request_of_view(st, assoc, x))), release_complete: @r:Result<&2, &2, B.Err, V.UEContextReleaseComplete.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseComplete.View, ready, assoc, r, x => Gmm.Gmm.release_complete_of_view(st, assoc, x))), setup_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceSetupResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceSetupResponse.View, ready, assoc, r, x => Gsm.Gsm.setup_response_of_view(st, assoc, x))), path_switch: @r:Result<&2, &2, B.Err, V.PathSwitchRequest.View> -> ok(Ps.Ps.once_set_up(ready, st, assoc, stream, ies, r)), release_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceReleaseResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceReleaseResponse.View, ready, assoc, r, x => Gsm.Gsm.release_response_of_view(st, assoc, x))), required: @r:Result<&2, &2, B.Err, V.HandoverRequired.View> -> ok(N.Ngap.once_set_up(V.HandoverRequired.View, ready, assoc, r, x => Ho.Ho.required_of_view(st, assoc, ies, x))), ack: @r:Result<&2, &2, B.Err, V.HandoverRequestAcknowledge.View> -> ok(N.Ngap.once_set_up(V.HandoverRequestAcknowledge.View, ready, assoc, r, x => Ho.Ho.ack_of_view(st, assoc, stream, x))), failure: @r:Result<&2, &2, B.Err, V.HandoverFailure.View> -> ok(N.Ngap.once_set_up(V.HandoverFailure.View, ready, assoc, r, x => Ho.Ho.failure_of_view(st, assoc, x))), notify: @r:Result<&2, &2, B.Err, V.HandoverNotify.View> -> ok(N.Ngap.once_set_up(V.HandoverNotify.View, ready, assoc, r, x => Ho.Ho.notify_of_view(st, assoc, x))), cancel: @r:Result<&2, &2, B.Err, V.HandoverCancel.View> -> ok(N.Ngap.once_set_up(V.HandoverCancel.View, ready, assoc, r, x => Ho.Ho.cancel_of_view(st, assoc, x))), status: @r:Result<&2, &2, B.Err, V.UplinkRANStatusTransfer.View> -> ok(N.Ngap.once_set_up(V.UplinkRANStatusTransfer.View, ready, assoc, r, x => Ho.Ho.status_of_view(st, assoc, x)))) -> ok(R.Route.proc(ready, st, assoc, stream, ies, entropy, p)):
+  match p:
+    case R.InitialUe{}:
       initial(V.InitialUEMessage.view(ies))
-    case False{}:
-      Walk.d3(ok, ready, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_uplink_nas_transport(kind, code), handover, uplink, ics, release_request, release_complete, setup_response, path_switch, release_response)
-
-# Ho.Ho.route ends in each handover procedure on any view of its message, or
-# in the message not handled.
-
-def Walk.h6(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +ies: List<&2, Fr.Ie>, +b: Bool, unhandled: ok((S.Keep{}, N.Ngap.unhandled(assoc))), status: @r:Result<&2, &2, B.Err, V.UplinkRANStatusTransfer.View> -> ok(N.Ngap.once_set_up(V.UplinkRANStatusTransfer.View, ready, assoc, r, x => Ho.Ho.status_of_view(st, assoc, x)))) -> ok(Ho.Ho.r6(ready, st, assoc, ies, b)):
-  match b:
-    case True{}:
-      status(V.UplinkRANStatusTransfer.view(ies))
-    case False{}:
-      unhandled
-
-def Walk.h5(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, unhandled: ok((S.Keep{}, N.Ngap.unhandled(assoc))), cancel: @r:Result<&2, &2, B.Err, V.HandoverCancel.View> -> ok(N.Ngap.once_set_up(V.HandoverCancel.View, ready, assoc, r, x => Ho.Ho.cancel_of_view(st, assoc, x))), status: @r:Result<&2, &2, B.Err, V.UplinkRANStatusTransfer.View> -> ok(N.Ngap.once_set_up(V.UplinkRANStatusTransfer.View, ready, assoc, r, x => Ho.Ho.status_of_view(st, assoc, x)))) -> ok(Ho.Ho.r5(ready, st, assoc, kind, code, ies, b)):
-  match b:
-    case True{}:
-      cancel(V.HandoverCancel.view(ies))
-    case False{}:
-      Walk.h6(ok, ready, st, assoc, ies, N.Ngap.is_uplink_ran_status_transfer(kind, code), unhandled, status)
-
-def Walk.h4(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, unhandled: ok((S.Keep{}, N.Ngap.unhandled(assoc))), notify: @r:Result<&2, &2, B.Err, V.HandoverNotify.View> -> ok(N.Ngap.once_set_up(V.HandoverNotify.View, ready, assoc, r, x => Ho.Ho.notify_of_view(st, assoc, x))), cancel: @r:Result<&2, &2, B.Err, V.HandoverCancel.View> -> ok(N.Ngap.once_set_up(V.HandoverCancel.View, ready, assoc, r, x => Ho.Ho.cancel_of_view(st, assoc, x))), status: @r:Result<&2, &2, B.Err, V.UplinkRANStatusTransfer.View> -> ok(N.Ngap.once_set_up(V.UplinkRANStatusTransfer.View, ready, assoc, r, x => Ho.Ho.status_of_view(st, assoc, x)))) -> ok(Ho.Ho.r4(ready, st, assoc, kind, code, ies, b)):
-  match b:
-    case True{}:
-      notify(V.HandoverNotify.view(ies))
-    case False{}:
-      Walk.h5(ok, ready, st, assoc, kind, code, ies, N.Ngap.is_handover_cancel(kind, code), unhandled, cancel, status)
-
-def Walk.h3(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, unhandled: ok((S.Keep{}, N.Ngap.unhandled(assoc))), failure: @r:Result<&2, &2, B.Err, V.HandoverFailure.View> -> ok(N.Ngap.once_set_up(V.HandoverFailure.View, ready, assoc, r, x => Ho.Ho.failure_of_view(st, assoc, x))), notify: @r:Result<&2, &2, B.Err, V.HandoverNotify.View> -> ok(N.Ngap.once_set_up(V.HandoverNotify.View, ready, assoc, r, x => Ho.Ho.notify_of_view(st, assoc, x))), cancel: @r:Result<&2, &2, B.Err, V.HandoverCancel.View> -> ok(N.Ngap.once_set_up(V.HandoverCancel.View, ready, assoc, r, x => Ho.Ho.cancel_of_view(st, assoc, x))), status: @r:Result<&2, &2, B.Err, V.UplinkRANStatusTransfer.View> -> ok(N.Ngap.once_set_up(V.UplinkRANStatusTransfer.View, ready, assoc, r, x => Ho.Ho.status_of_view(st, assoc, x)))) -> ok(Ho.Ho.r3(ready, st, assoc, kind, code, ies, b)):
-  match b:
-    case True{}:
-      failure(V.HandoverFailure.view(ies))
-    case False{}:
-      Walk.h4(ok, ready, st, assoc, kind, code, ies, N.Ngap.is_handover_notify(kind, code), unhandled, notify, cancel, status)
-
-def Walk.h2(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, unhandled: ok((S.Keep{}, N.Ngap.unhandled(assoc))), ack: @r:Result<&2, &2, B.Err, V.HandoverRequestAcknowledge.View> -> ok(N.Ngap.once_set_up(V.HandoverRequestAcknowledge.View, ready, assoc, r, x => Ho.Ho.ack_of_view(st, assoc, stream, x))), failure: @r:Result<&2, &2, B.Err, V.HandoverFailure.View> -> ok(N.Ngap.once_set_up(V.HandoverFailure.View, ready, assoc, r, x => Ho.Ho.failure_of_view(st, assoc, x))), notify: @r:Result<&2, &2, B.Err, V.HandoverNotify.View> -> ok(N.Ngap.once_set_up(V.HandoverNotify.View, ready, assoc, r, x => Ho.Ho.notify_of_view(st, assoc, x))), cancel: @r:Result<&2, &2, B.Err, V.HandoverCancel.View> -> ok(N.Ngap.once_set_up(V.HandoverCancel.View, ready, assoc, r, x => Ho.Ho.cancel_of_view(st, assoc, x))), status: @r:Result<&2, &2, B.Err, V.UplinkRANStatusTransfer.View> -> ok(N.Ngap.once_set_up(V.UplinkRANStatusTransfer.View, ready, assoc, r, x => Ho.Ho.status_of_view(st, assoc, x)))) -> ok(Ho.Ho.r2(ready, st, assoc, stream, kind, code, ies, b)):
-  match b:
-    case True{}:
-      ack(V.HandoverRequestAcknowledge.view(ies))
-    case False{}:
-      Walk.h3(ok, ready, st, assoc, kind, code, ies, N.Ngap.is_handover_failure(kind, code), unhandled, failure, notify, cancel, status)
-
-def Walk.h1(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, unhandled: ok((S.Keep{}, N.Ngap.unhandled(assoc))), required: @r:Result<&2, &2, B.Err, V.HandoverRequired.View> -> ok(N.Ngap.once_set_up(V.HandoverRequired.View, ready, assoc, r, x => Ho.Ho.required_of_view(st, assoc, ies, x))), ack: @r:Result<&2, &2, B.Err, V.HandoverRequestAcknowledge.View> -> ok(N.Ngap.once_set_up(V.HandoverRequestAcknowledge.View, ready, assoc, r, x => Ho.Ho.ack_of_view(st, assoc, stream, x))), failure: @r:Result<&2, &2, B.Err, V.HandoverFailure.View> -> ok(N.Ngap.once_set_up(V.HandoverFailure.View, ready, assoc, r, x => Ho.Ho.failure_of_view(st, assoc, x))), notify: @r:Result<&2, &2, B.Err, V.HandoverNotify.View> -> ok(N.Ngap.once_set_up(V.HandoverNotify.View, ready, assoc, r, x => Ho.Ho.notify_of_view(st, assoc, x))), cancel: @r:Result<&2, &2, B.Err, V.HandoverCancel.View> -> ok(N.Ngap.once_set_up(V.HandoverCancel.View, ready, assoc, r, x => Ho.Ho.cancel_of_view(st, assoc, x))), status: @r:Result<&2, &2, B.Err, V.UplinkRANStatusTransfer.View> -> ok(N.Ngap.once_set_up(V.UplinkRANStatusTransfer.View, ready, assoc, r, x => Ho.Ho.status_of_view(st, assoc, x)))) -> ok(Ho.Ho.r1(ready, st, assoc, stream, kind, code, ies, b)):
-  match b:
-    case True{}:
+    case R.UplinkNas{}:
+      uplink(V.UplinkNASTransport.view(ies))
+    case R.ContextSetupResponse{}:
+      ics(V.InitialContextSetupResponse.view(ies))
+    case R.ReleaseRequest{}:
+      release_request(V.UEContextReleaseRequest.view(ies))
+    case R.ReleaseComplete{}:
+      release_complete(V.UEContextReleaseComplete.view(ies))
+    case R.SessionSetupResponse{}:
+      setup_response(V.PDUSessionResourceSetupResponse.view(ies))
+    case R.PathSwitch{}:
+      path_switch(V.PathSwitchRequest.view(ies))
+    case R.SessionReleaseResponse{}:
+      release_response(V.PDUSessionResourceReleaseResponse.view(ies))
+    case R.HandoverRequired{}:
       required(V.HandoverRequired.view(ies))
-    case False{}:
-      Walk.h2(ok, ready, st, assoc, stream, kind, code, ies, N.Ngap.is_handover_request_acknowledge(kind, code), unhandled, ack, failure, notify, cancel, status)
+    case R.HandoverAck{}:
+      ack(V.HandoverRequestAcknowledge.view(ies))
+    case R.HandoverFailure{}:
+      failure(V.HandoverFailure.view(ies))
+    case R.HandoverNotify{}:
+      notify(V.HandoverNotify.view(ies))
+    case R.HandoverCancel{}:
+      cancel(V.HandoverCancel.view(ies))
+    case R.RanStatus{}:
+      status(V.UplinkRANStatusTransfer.view(ies))
 
-def Walk.ho(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, unhandled: ok((S.Keep{}, N.Ngap.unhandled(assoc))), required: @r:Result<&2, &2, B.Err, V.HandoverRequired.View> -> ok(N.Ngap.once_set_up(V.HandoverRequired.View, ready, assoc, r, x => Ho.Ho.required_of_view(st, assoc, ies, x))), ack: @r:Result<&2, &2, B.Err, V.HandoverRequestAcknowledge.View> -> ok(N.Ngap.once_set_up(V.HandoverRequestAcknowledge.View, ready, assoc, r, x => Ho.Ho.ack_of_view(st, assoc, stream, x))), failure: @r:Result<&2, &2, B.Err, V.HandoverFailure.View> -> ok(N.Ngap.once_set_up(V.HandoverFailure.View, ready, assoc, r, x => Ho.Ho.failure_of_view(st, assoc, x))), notify: @r:Result<&2, &2, B.Err, V.HandoverNotify.View> -> ok(N.Ngap.once_set_up(V.HandoverNotify.View, ready, assoc, r, x => Ho.Ho.notify_of_view(st, assoc, x))), cancel: @r:Result<&2, &2, B.Err, V.HandoverCancel.View> -> ok(N.Ngap.once_set_up(V.HandoverCancel.View, ready, assoc, r, x => Ho.Ho.cancel_of_view(st, assoc, x))), status: @r:Result<&2, &2, B.Err, V.UplinkRANStatusTransfer.View> -> ok(N.Ngap.once_set_up(V.UplinkRANStatusTransfer.View, ready, assoc, r, x => Ho.Ho.status_of_view(st, assoc, x)))) -> ok(Ho.Ho.route(ready, st, assoc, stream, kind, code, ies)):
-  Walk.h1(ok, ready, st, assoc, stream, kind, code, ies, N.Ngap.is_handover_required(kind, code), unhandled, required, ack, failure, notify, cancel, status)
+def Walk.routed(-ok: N.GOut() -> Type, +ready: Bool, +st: S.State, +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes(), +m: Maybe<&2, R.Proc>, unhandled: ok((S.Keep{}, N.Ngap.unhandled(assoc))), initial: @r:Result<&2, &2, B.Err, V.InitialUEMessage.View> -> ok(N.Ngap.once_set_up(V.InitialUEMessage.View, ready, assoc, r, x => Gmm.Gmm.initial_of_view(st, assoc, stream, entropy, x))), uplink: @r:Result<&2, &2, B.Err, V.UplinkNASTransport.View> -> ok(N.Ngap.once_set_up(V.UplinkNASTransport.View, ready, assoc, r, x => Gmm.Gmm.uplink_of_view(st, assoc, stream, entropy, x))), ics: @r:Result<&2, &2, B.Err, V.InitialContextSetupResponse.View> -> ok(N.Ngap.once_set_up(V.InitialContextSetupResponse.View, ready, assoc, r, x => Gmm.Gmm.ics_response_of_view(st, assoc, x))), release_request: @r:Result<&2, &2, B.Err, V.UEContextReleaseRequest.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseRequest.View, ready, assoc, r, x => Gmm.Gmm.release_request_of_view(st, assoc, x))), release_complete: @r:Result<&2, &2, B.Err, V.UEContextReleaseComplete.View> -> ok(N.Ngap.once_set_up(V.UEContextReleaseComplete.View, ready, assoc, r, x => Gmm.Gmm.release_complete_of_view(st, assoc, x))), setup_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceSetupResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceSetupResponse.View, ready, assoc, r, x => Gsm.Gsm.setup_response_of_view(st, assoc, x))), path_switch: @r:Result<&2, &2, B.Err, V.PathSwitchRequest.View> -> ok(Ps.Ps.once_set_up(ready, st, assoc, stream, ies, r)), release_response: @r:Result<&2, &2, B.Err, V.PDUSessionResourceReleaseResponse.View> -> ok(N.Ngap.once_set_up(V.PDUSessionResourceReleaseResponse.View, ready, assoc, r, x => Gsm.Gsm.release_response_of_view(st, assoc, x))), required: @r:Result<&2, &2, B.Err, V.HandoverRequired.View> -> ok(N.Ngap.once_set_up(V.HandoverRequired.View, ready, assoc, r, x => Ho.Ho.required_of_view(st, assoc, ies, x))), ack: @r:Result<&2, &2, B.Err, V.HandoverRequestAcknowledge.View> -> ok(N.Ngap.once_set_up(V.HandoverRequestAcknowledge.View, ready, assoc, r, x => Ho.Ho.ack_of_view(st, assoc, stream, x))), failure: @r:Result<&2, &2, B.Err, V.HandoverFailure.View> -> ok(N.Ngap.once_set_up(V.HandoverFailure.View, ready, assoc, r, x => Ho.Ho.failure_of_view(st, assoc, x))), notify: @r:Result<&2, &2, B.Err, V.HandoverNotify.View> -> ok(N.Ngap.once_set_up(V.HandoverNotify.View, ready, assoc, r, x => Ho.Ho.notify_of_view(st, assoc, x))), cancel: @r:Result<&2, &2, B.Err, V.HandoverCancel.View> -> ok(N.Ngap.once_set_up(V.HandoverCancel.View, ready, assoc, r, x => Ho.Ho.cancel_of_view(st, assoc, x))), status: @r:Result<&2, &2, B.Err, V.UplinkRANStatusTransfer.View> -> ok(N.Ngap.once_set_up(V.UplinkRANStatusTransfer.View, ready, assoc, r, x => Ho.Ho.status_of_view(st, assoc, x)))) -> ok(R.Route.routed(ready, st, assoc, stream, ies, entropy, m)):
+  match m:
+    case None{}:
+      unhandled
+    case Some{+p}:
+      Walk.proc(ok, ready, st, assoc, stream, ies, entropy, p, initial, uplink, ics, release_request, release_complete, setup_response, path_switch, release_response, required, ack, failure, notify, cancel, status)
 
 def Walk.silent(+k: U32, +acts: List<&2, N.Act>) -> Bool:
   Bool.and(N.Acts.spare(k, acts), Bool.and(Bool.not(N.Acts.touches(k, acts)), Bool.not(N.Ngap.any_ng_setup_response(acts))))
@@ -217,19 +150,19 @@ def Walk.early_switch(+st: S.State, +assoc: U32, +stream: U32, +ies: List<&2, Fr
       Walk.own(assoc)
 
 # Before NG Setup, every message is refused in a way that names no context.
-def Walk.muted(+st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes(), +k: U32) -> Walk.Muted(assoc, k, R.Route.d2(False{}, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code))):
-  Walk.d2(o => Walk.Muted(assoc, k, o), False{}, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code), Walk.ho(o => Walk.Muted(assoc, k, o), False{}, st, assoc, stream, kind, code, ies, Walk.own(assoc), +r => Walk.early(V.HandoverRequired.View, assoc, k, r), +r => Walk.early(V.HandoverRequestAcknowledge.View, assoc, k, r), +r => Walk.early(V.HandoverFailure.View, assoc, k, r), +r => Walk.early(V.HandoverNotify.View, assoc, k, r), +r => Walk.early(V.HandoverCancel.View, assoc, k, r), +r => Walk.early(V.UplinkRANStatusTransfer.View, assoc, k, r)), +r => Walk.early(V.InitialUEMessage.View, assoc, k, r), +r => Walk.early(V.UplinkNASTransport.View, assoc, k, r), +r => Walk.early(V.InitialContextSetupResponse.View, assoc, k, r), +r => Walk.early(V.UEContextReleaseRequest.View, assoc, k, r), +r => Walk.early(V.UEContextReleaseComplete.View, assoc, k, r), +r => Walk.early(V.PDUSessionResourceSetupResponse.View, assoc, k, r), +r => Walk.early_switch(st, assoc, stream, ies, k, r), +r => Walk.early(V.PDUSessionResourceReleaseResponse.View, assoc, k, r))
+def Walk.muted(+st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes(), +k: U32) -> Walk.Muted(assoc, k, R.Route.routed(False{}, st, assoc, stream, ies, entropy, R.Proc.of(kind, code))):
+  Walk.routed(o => Walk.Muted(assoc, k, o), False{}, st, assoc, stream, ies, entropy, R.Proc.of(kind, code), Walk.own(assoc), +r => Walk.early(V.InitialUEMessage.View, assoc, k, r), +r => Walk.early(V.UplinkNASTransport.View, assoc, k, r), +r => Walk.early(V.InitialContextSetupResponse.View, assoc, k, r), +r => Walk.early(V.UEContextReleaseRequest.View, assoc, k, r), +r => Walk.early(V.UEContextReleaseComplete.View, assoc, k, r), +r => Walk.early(V.PDUSessionResourceSetupResponse.View, assoc, k, r), +r => Walk.early_switch(st, assoc, stream, ies, k, r), +r => Walk.early(V.PDUSessionResourceReleaseResponse.View, assoc, k, r), +r => Walk.early(V.HandoverRequired.View, assoc, k, r), +r => Walk.early(V.HandoverRequestAcknowledge.View, assoc, k, r), +r => Walk.early(V.HandoverFailure.View, assoc, k, r), +r => Walk.early(V.HandoverNotify.View, assoc, k, r), +r => Walk.early(V.HandoverCancel.View, assoc, k, r), +r => Walk.early(V.UplinkRANStatusTransfer.View, assoc, k, r))
 
-def Walk.refusal(+st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes()) -> {N.Acts.refusal(assoc, N.Out.acts(R.Route.d2(False{}, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code)))) == True{} : Bool}:
-  +acts = N.Out.acts(R.Route.d2(False{}, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code)))
+def Walk.refusal(+st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes()) -> {N.Acts.refusal(assoc, N.Out.acts(R.Route.routed(False{}, st, assoc, stream, ies, entropy, R.Proc.of(kind, code)))) == True{} : Bool}:
+  +acts = N.Out.acts(R.Route.routed(False{}, st, assoc, stream, ies, entropy, R.Proc.of(kind, code)))
   P.Bool.and_true_l(N.Acts.refusal(assoc, acts), Walk.silent(0, acts), Walk.muted(st, assoc, stream, kind, code, ies, entropy, 0))
 
-def Walk.silenced(+st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes(), +k: U32) -> {Walk.silent(k, N.Out.acts(R.Route.d2(False{}, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code)))) == True{} : Bool}:
-  +acts = N.Out.acts(R.Route.d2(False{}, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code)))
+def Walk.silenced(+st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes(), +k: U32) -> {Walk.silent(k, N.Out.acts(R.Route.routed(False{}, st, assoc, stream, ies, entropy, R.Proc.of(kind, code)))) == True{} : Bool}:
+  +acts = N.Out.acts(R.Route.routed(False{}, st, assoc, stream, ies, entropy, R.Proc.of(kind, code)))
   P.Bool.and_true_r(N.Acts.refusal(assoc, acts), Walk.silent(k, acts), Walk.muted(st, assoc, stream, kind, code, ies, entropy, k))
 
 def Walk.refused(-Q: N.Step() -> Type, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes(), keep: Walk.Keep(Q, st)) -> Q(R.Route.ready(st, assoc, stream, kind, code, ies, entropy, False{})):
-  +acts = N.Out.acts(R.Route.d2(False{}, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code)))
+  +acts = N.Out.acts(R.Route.routed(False{}, st, assoc, stream, ies, entropy, R.Proc.of(kind, code)))
   +answers = Bool.not(N.Ngap.any_ng_setup_response(acts))
   keep(acts, +k => P.Bool.and_true_l(N.Acts.spare(k, acts), Bool.and(Bool.not(N.Acts.touches(k, acts)), answers), Walk.silenced(st, assoc, stream, kind, code, ies, entropy, k)), +k => P.Bool.not_true(N.Acts.touches(k, acts), P.Bool.and_true_l(Bool.not(N.Acts.touches(k, acts)), answers, P.Bool.and_true_r(N.Acts.spare(k, acts), Bool.and(Bool.not(N.Acts.touches(k, acts)), answers), Walk.silenced(st, assoc, stream, kind, code, ies, entropy, k)))), P.Bool.not_true(N.Ngap.any_ng_setup_response(acts), P.Bool.and_true_r(Bool.not(N.Acts.touches(0, acts)), answers, P.Bool.and_true_r(N.Acts.spare(0, acts), Bool.and(Bool.not(N.Acts.touches(0, acts)), answers), Walk.silenced(st, assoc, stream, kind, code, ies, entropy, 0)))))
 
@@ -261,11 +194,11 @@ def Walk.setup(-Q: N.Step() -> Type, +st: S.State, +assoc: U32, +r: Result<&2, &
 def Walk.ready(-Q: N.Step() -> Type, -ok: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes(), +b: Bool, +eb: {S.Assocs.has(assoc, S.State.assocs(st)) == b : Bool}, keep: Walk.Keep(Q, st), out: Walk.Out(Q, ok, st), routed: Walk.Routed(ok, st, assoc, stream, entropy)) -> Q(R.Route.ready(st, assoc, stream, kind, code, ies, entropy, b)):
   match b:
     case True{}:
-      out(R.Route.d2(True{}, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code)), routed(kind, code, ies, eb))
+      out(R.Route.routed(True{}, st, assoc, stream, ies, entropy, R.Proc.of(kind, code)), routed(kind, code, ies, eb))
     case False{}:
       Walk.refused(Q, st, assoc, stream, kind, code, ies, entropy, keep)
 
-def Walk.d1(-Q: N.Step() -> Type, -ok: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes(), +b: Bool, keep: Walk.Keep(Q, st), ready: Walk.Ready(Q, st, assoc, N.NgSetup.supported_d1(S.State.config(st), ies, b)), out: Walk.Out(Q, ok, st), routed: Walk.Routed(ok, st, assoc, stream, entropy)) -> Q(R.Route.d1(st, assoc, stream, kind, code, ies, entropy, b)):
+def Walk.setup_or_ready(-Q: N.Step() -> Type, -ok: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +entropy: B.Bytes(), +b: Bool, keep: Walk.Keep(Q, st), ready: Walk.Ready(Q, st, assoc, N.NgSetup.supported_d1(S.State.config(st), ies, b)), out: Walk.Out(Q, ok, st), routed: Walk.Routed(ok, st, assoc, stream, entropy)) -> Q(R.Route.setup_or_ready(st, assoc, stream, kind, code, ies, entropy, b)):
   match b:
     case True{}:
       Walk.setup(Q, st, assoc, V.NGSetupRequest.view(ies), keep, ready)
@@ -277,7 +210,7 @@ def Walk.ies(-Q: N.Step() -> Type, -ok: N.GOut() -> Type, +st: S.State, +assoc: 
     case Fail{err}:
       keep(N.Ngap.bad_pdu(assoc), k => {==}, k => {==}, {==})
     case Done{(+ies, c)}:
-      Walk.d1(Q, ok, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_ng_setup(kind, code), keep, ready, out, routed)
+      Walk.setup_or_ready(Q, ok, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_ng_setup(kind, code), keep, ready, out, routed)
 
 def Walk.kind(-Q: N.Step() -> Type, -ok: N.GOut() -> Type, +st: S.State, +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +entropy: B.Bytes(), +value: B.Bytes(), +b: Bool, keep: Walk.Keep(Q, st), ready: Walk.Ready(Q, st, assoc, N.NgSetup.supported_ies(S.State.config(st), kind, code, Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}))), out: Walk.Out(Q, ok, st), routed: Walk.Routed(ok, st, assoc, stream, entropy)) -> Q(R.Route.of_kind(st, assoc, stream, kind, code, entropy, value, b)):
   match b:
@@ -381,13 +314,13 @@ def Rt.refused(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +le
   sei = Equal.sym(Ap.Rd(List<&2, Fr.Ie>), Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}), Done{(ies, c)}, ei)
   %sei : {R.Route.of_ies(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), entropy, _) == T : N.Step()}
   sen = Equal.sym(Bool, N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)), False{}, P.Bool.or_false_l(N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)), N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)), en))
-  %sen : {R.Route.d1(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, _) == T : N.Step()}
+  %sen : {R.Route.setup_or_ready(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, _) == T : N.Step()}
   sea = Equal.sym(Bool, S.Assocs.has(assoc, S.State.assocs(st)), False{}, ea)
   %sea : {R.Route.ready(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, _) == T : N.Step()}
   {==}
 
-def Rt.routed(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {Rt.apart(kind, code) == False{} : Bool}, +ea: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == N.Step.of(st, R.Route.d2(True{}, st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(kind), U32.to_nat(code)))) : N.Step()}:
-  +T = N.Step.of(st, R.Route.d2(True{}, st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(kind), U32.to_nat(code))))
+def Rt.routed(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {Rt.apart(kind, code) == False{} : Bool}, +ea: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}) -> {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == N.Step.of(st, R.Route.routed(True{}, st, assoc, stream, ies, entropy, R.Proc.of(U32.to_nat(kind), U32.to_nat(code)))) : N.Step()}:
+  +T = N.Step.of(st, R.Route.routed(True{}, st, assoc, stream, ies, entropy, R.Proc.of(U32.to_nat(kind), U32.to_nat(code))))
   sep = Equal.sym(Result<&2, &2, B.Err, Fr.Pdu>, Fr.Pdu.read(bytes), Done{Fr.Pdu{kind, code, crit, value}}, ep)
   %sep : {R.Route.of_pdu(st, assoc, stream, entropy, _) == T : N.Step()}
   see = Equal.sym(Bool, N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)), False{}, P.Bool.or_false_r(N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)), N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)), en))
@@ -395,7 +328,7 @@ def Rt.routed(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len
   sei = Equal.sym(Ap.Rd(List<&2, Fr.Ie>), Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}), Done{(ies, c)}, ei)
   %sei : {R.Route.of_ies(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), entropy, _) == T : N.Step()}
   sen = Equal.sym(Bool, N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)), False{}, P.Bool.or_false_l(N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)), N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)), en))
-  %sen : {R.Route.d1(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, _) == T : N.Step()}
+  %sen : {R.Route.setup_or_ready(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, _) == T : N.Step()}
   sea = Equal.sym(Bool, S.Assocs.has(assoc, S.State.assocs(st)), True{}, ea)
   %sea : {R.Route.ready(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, _) == T : N.Step()}
   {==}
@@ -426,10 +359,10 @@ def Rt.keeps(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len:
 # What holds when the IE list does not read, when the association lacks NG
 # Setup, and of every routed outcome, holds of the step.
 def Rt.Routed(-Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +kind: U32, +code: U32) -> Type:
-  @ies:List<&2, Fr.Ie> -> Q(N.Step.of(st, R.Route.d2(True{}, st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(kind), U32.to_nat(code)))))
+  @ies:List<&2, Fr.Ie> -> Q(N.Step.of(st, R.Route.routed(True{}, st, assoc, stream, ies, entropy, R.Proc.of(U32.to_nat(kind), U32.to_nat(code)))))
 
 def Rt.go(-Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {Rt.apart(kind, code) == False{} : Bool}, +ea: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}, routed: Rt.Routed(Q, st, entropy, assoc, stream, kind, code)) -> Q(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)):
-  e = Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), N.Step.of(st, R.Route.d2(True{}, st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(kind), U32.to_nat(code)))), Rt.routed(st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, ep, ei, en, ea))
+  e = Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), N.Step.of(st, R.Route.routed(True{}, st, assoc, stream, ies, entropy, R.Proc.of(U32.to_nat(kind), U32.to_nat(code)))), Rt.routed(st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, ep, ei, en, ea))
   %e : Q(_)
   routed(ies)
 
@@ -452,8 +385,8 @@ def Rt.read(-Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +assoc: U32
 # A UE message, routed: its procedure f takes the view of its IEs (ed: {==}
 # for a given message). What holds of f's outcome on the view r holds of the
 # step.
-def Rt.view(-A: Data, -Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, -view: List<&2, Fr.Ie> -> Result<&2, &2, B.Err, A>, -f: Result<&2, &2, B.Err, A> -> N.GOut(), +r: Result<&2, &2, B.Err, A>, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {Rt.apart(kind, code) == False{} : Bool}, +ea: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}, ed: {f(view(ies)) == R.Route.d2(True{}, st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(kind), U32.to_nat(code))) : N.GOut()}, ev: {view(ies) == r : Result<&2, &2, B.Err, A>}, h: Q(N.Step.of(st, f(r)))) -> Q(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)):
-  e = Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), N.Step.of(st, R.Route.d2(True{}, st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(kind), U32.to_nat(code)))), Rt.routed(st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, ep, ei, en, ea))
+def Rt.view(-A: Data, -Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, -view: List<&2, Fr.Ie> -> Result<&2, &2, B.Err, A>, -f: Result<&2, &2, B.Err, A> -> N.GOut(), +r: Result<&2, &2, B.Err, A>, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {Rt.apart(kind, code) == False{} : Bool}, +ea: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}, ed: {f(view(ies)) == R.Route.routed(True{}, st, assoc, stream, ies, entropy, R.Proc.of(U32.to_nat(kind), U32.to_nat(code))) : N.GOut()}, ev: {view(ies) == r : Result<&2, &2, B.Err, A>}, h: Q(N.Step.of(st, f(r)))) -> Q(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)):
+  e = Equal.sym(N.Step(), K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy), N.Step.of(st, R.Route.routed(True{}, st, assoc, stream, ies, entropy, R.Proc.of(U32.to_nat(kind), U32.to_nat(code)))), Rt.routed(st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, ep, ei, en, ea))
   %e : Q(_)
   %ed : Q(N.Step.of(st, _))
   sv = Equal.sym(Result<&2, &2, B.Err, A>, view(ies), r, ev)
@@ -463,13 +396,13 @@ def Rt.view(-A: Data, -Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +
 # The view read as v, f goes on as g on the key its AMF-UE-NGAP-ID amf gives
 # (ef: {==} for a given message); what holds of g's outcome for that key m
 # holds of the step.
-def Rt.ue(-A: Data, -Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, -view: List<&2, Fr.Ie> -> Result<&2, &2, B.Err, A>, -f: Result<&2, &2, B.Err, A> -> N.GOut(), -g: Maybe<&2, U32> -> N.GOut(), +v: A, +amf: B.Bytes(), +m: Maybe<&2, U32>, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {Rt.apart(kind, code) == False{} : Bool}, +ea: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}, ed: {f(view(ies)) == R.Route.d2(True{}, st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(kind), U32.to_nat(code))) : N.GOut()}, ev: {view(ies) == Done{v} : Result<&2, &2, B.Err, A>}, ef: {g(N.Ngap.ue_key(amf)) == f(Done{v}) : N.GOut()}, em: {N.Ngap.ue_key(amf) == m : Maybe<&2, U32>}, h: Q(N.Step.of(st, g(m)))) -> Q(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)):
+def Rt.ue(-A: Data, -Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, -view: List<&2, Fr.Ie> -> Result<&2, &2, B.Err, A>, -f: Result<&2, &2, B.Err, A> -> N.GOut(), -g: Maybe<&2, U32> -> N.GOut(), +v: A, +amf: B.Bytes(), +m: Maybe<&2, U32>, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {Rt.apart(kind, code) == False{} : Bool}, +ea: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}, ed: {f(view(ies)) == R.Route.routed(True{}, st, assoc, stream, ies, entropy, R.Proc.of(U32.to_nat(kind), U32.to_nat(code))) : N.GOut()}, ev: {view(ies) == Done{v} : Result<&2, &2, B.Err, A>}, ef: {g(N.Ngap.ue_key(amf)) == f(Done{v}) : N.GOut()}, em: {N.Ngap.ue_key(amf) == m : Maybe<&2, U32>}, h: Q(N.Step.of(st, g(m)))) -> Q(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)):
   sm = Equal.sym(Maybe<&2, U32>, N.Ngap.ue_key(amf), m, em)
   Rt.view(A, Q, st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, view, f, Done{v}, ep, ei, en, ea, ed, ev, (%ef : Q(N.Step.of(st, _)); (%sm : Q(N.Step.of(st, g(_))); h)))
 
 # The key named, g goes on as h on the context the association owns under
 # that key and its RAN-UE-NGAP-ID ran (eg: {==} for a given message).
-def Rt.owned(-A: Data, -Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, -view: List<&2, Fr.Ie> -> Result<&2, &2, B.Err, A>, -f: Result<&2, &2, B.Err, A> -> N.GOut(), -g: Maybe<&2, U32> -> N.GOut(), -h: Maybe<&2, S.Ue> -> N.GOut(), +v: A, +amf: B.Bytes(), +k: U32, +ran: B.Bytes(), +o: Maybe<&2, S.Ue>, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {Rt.apart(kind, code) == False{} : Bool}, +ea: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}, ed: {f(view(ies)) == R.Route.d2(True{}, st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(kind), U32.to_nat(code))) : N.GOut()}, ev: {view(ies) == Done{v} : Result<&2, &2, B.Err, A>}, ef: {g(N.Ngap.ue_key(amf)) == f(Done{v}) : N.GOut()}, eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, eg: {h(Gmm.Gmm.owner(st, assoc, k, ran)) == g(Some{k}) : N.GOut()}, eo: {Gmm.Gmm.owner(st, assoc, k, ran) == o : Maybe<&2, S.Ue>}, h0: Q(N.Step.of(st, h(o)))) -> Q(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)):
+def Rt.owned(-A: Data, -Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, -view: List<&2, Fr.Ie> -> Result<&2, &2, B.Err, A>, -f: Result<&2, &2, B.Err, A> -> N.GOut(), -g: Maybe<&2, U32> -> N.GOut(), -h: Maybe<&2, S.Ue> -> N.GOut(), +v: A, +amf: B.Bytes(), +k: U32, +ran: B.Bytes(), +o: Maybe<&2, S.Ue>, +ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, +ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {Rt.apart(kind, code) == False{} : Bool}, +ea: {S.Assocs.has(assoc, S.State.assocs(st)) == True{} : Bool}, ed: {f(view(ies)) == R.Route.routed(True{}, st, assoc, stream, ies, entropy, R.Proc.of(U32.to_nat(kind), U32.to_nat(code))) : N.GOut()}, ev: {view(ies) == Done{v} : Result<&2, &2, B.Err, A>}, ef: {g(N.Ngap.ue_key(amf)) == f(Done{v}) : N.GOut()}, eid: {N.Ngap.ue_key(amf) == Some{k} : Maybe<&2, U32>}, eg: {h(Gmm.Gmm.owner(st, assoc, k, ran)) == g(Some{k}) : N.GOut()}, eo: {Gmm.Gmm.owner(st, assoc, k, ran) == o : Maybe<&2, S.Ue>}, h0: Q(N.Step.of(st, h(o)))) -> Q(K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy)):
   so = Equal.sym(Maybe<&2, S.Ue>, Gmm.Gmm.owner(st, assoc, k, ran), o, eo)
   Rt.ue(A, Q, st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, view, f, g, v, amf, Some{k}, ep, ei, en, ea, ed, ev, ef, eid, (%eg : Q(N.Step.of(st, _)); (%so : Q(N.Step.of(st, h(_))); h0)))
 

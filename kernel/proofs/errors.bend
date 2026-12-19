@@ -23,18 +23,18 @@ import ./ngap_frame.bend as PNf
 # -------------------------------------------------------------
 # A message refused with the same actions whether its association has
 # completed NG Setup (b) or not.
-def Er.ready(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +a: N.Act, +n: N.Act, +b: Bool, e: {R.Route.d2(b, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code)) == (S.Keep{}, [a, n]) : N.GOut()}) -> {R.Route.ready(st, assoc, stream, kind, code, ies, entropy, b) == (st, [a, n]) : N.Step()}:
+def Er.ready(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +a: N.Act, +n: N.Act, +b: Bool, e: {R.Route.routed(b, st, assoc, stream, ies, entropy, R.Proc.of(kind, code)) == (S.Keep{}, [a, n]) : N.GOut()}) -> {R.Route.ready(st, assoc, stream, kind, code, ies, entropy, b) == (st, [a, n]) : N.Step()}:
   match b:
     case True{}:
-      Equal.cong(N.GOut(), N.Step(), o => N.Step.of(st, o), R.Route.d2(True{}, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code)), (S.Keep{}, [a, n]), e)
+      Equal.cong(N.GOut(), N.Step(), o => N.Step.of(st, o), R.Route.routed(True{}, st, assoc, stream, ies, entropy, R.Proc.of(kind, code)), (S.Keep{}, [a, n]), e)
     case False{}:
-      Equal.cong(N.GOut(), N.Step(), o => (st, N.Out.acts(o)), R.Route.d2(False{}, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code)), (S.Keep{}, [a, n]), e)
+      Equal.cong(N.GOut(), N.Step(), o => (st, N.Out.acts(o)), R.Route.routed(False{}, st, assoc, stream, ies, entropy, R.Proc.of(kind, code)), (S.Keep{}, [a, n]), e)
 
-def Er.step(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +a: N.Act, +n: N.Act, +b: Bool, ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {PW.Rt.apart(kind, code) == False{} : Bool}, eb: {S.Assocs.has(assoc, S.State.assocs(st)) == b : Bool}, e: {R.Route.d2(b, st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(kind), U32.to_nat(code))) == (S.Keep{}, [a, n]) : N.GOut()}) -> {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [a, n]) : N.Step()}:
+def Er.step(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +len: U32, +bytes: B.Bytes(), +kind: U32, +code: U32, +crit: U32, +value: B.Bytes(), +ies: List<&2, Fr.Ie>, +c: Ap.Cur, +a: N.Act, +n: N.Act, +b: Bool, ep: {Fr.Pdu.read(bytes) == Done{Fr.Pdu{kind, code, crit, value}} : Result<&2, &2, B.Err, Fr.Pdu>}, ei: {Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}) == Done{(ies, c)} : Ap.Rd(List<&2, Fr.Ie>)}, +en: {PW.Rt.apart(kind, code) == False{} : Bool}, eb: {S.Assocs.has(assoc, S.State.assocs(st)) == b : Bool}, e: {R.Route.routed(b, st, assoc, stream, ies, entropy, R.Proc.of(U32.to_nat(kind), U32.to_nat(code))) == (S.Keep{}, [a, n]) : N.GOut()}) -> {K.Kernel.step(st, F.NgapData{assoc, stream, len, bytes}, entropy) == (st, [a, n]) : N.Step()}:
   %Equal.sym(Result<&2, &2, B.Err, Fr.Pdu>, Fr.Pdu.read(bytes), Done{Fr.Pdu{kind, code, crit, value}}, ep) : {R.Route.of_pdu(st, assoc, stream, entropy, _) == (st, [a, n]) : N.Step()}
   %Equal.sym(Bool, N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)), False{}, P.Bool.or_false_r(N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)), N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)), en)) : {R.Route.of_kind(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), entropy, value, _) == (st, [a, n]) : N.Step()}
   %Equal.sym(Ap.Rd(List<&2, Fr.Ie>), Fr.Ies.read(Ap.Cur{7n, List.drop(&2, Bool, Ap.unpack(value), 1n)}), Done{(ies, c)}, ei) : {R.Route.of_ies(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), entropy, _) == (st, [a, n]) : N.Step()}
-  %Equal.sym(Bool, N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)), False{}, P.Bool.or_false_l(N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)), N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)), en)) : {R.Route.d1(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, _) == (st, [a, n]) : N.Step()}
+  %Equal.sym(Bool, N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)), False{}, P.Bool.or_false_l(N.Ngap.is_ng_setup(U32.to_nat(kind), U32.to_nat(code)), N.Ngap.is_error_indication(U32.to_nat(kind), U32.to_nat(code)), en)) : {R.Route.setup_or_ready(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, _) == (st, [a, n]) : N.Step()}
   %Equal.sym(Bool, S.Assocs.has(assoc, S.State.assocs(st)), b, eb) : {R.Route.ready(st, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, entropy, _) == (st, [a, n]) : N.Step()}
   Er.ready(st, entropy, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, a, n, b, e)
 
@@ -57,7 +57,7 @@ def Er.early(-A: Data, +assoc: U32, +r: Result<&2, &2, B.Err, A>, +e: {N.Ngap.re
     case Done{v}:
       {==}
 
-def Er.plain_abstract(+m: N.Plain, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, +b: Bool, +e: {N.Plain.reads(m, ies) == False{} : Bool}) -> {R.Route.d2(b, st, assoc, stream, U32.to_nat(N.Plain.kind(m)), U32.to_nat(N.Plain.code(m)), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(N.Plain.kind(m)), U32.to_nat(N.Plain.code(m)))) == (S.Keep{}, N.Ngap.bad_view(assoc)) : N.GOut()}:
+def Er.plain_abstract(+m: N.Plain, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, +b: Bool, +e: {N.Plain.reads(m, ies) == False{} : Bool}) -> {R.Route.routed(b, st, assoc, stream, ies, entropy, R.Proc.of(U32.to_nat(N.Plain.kind(m)), U32.to_nat(N.Plain.code(m)))) == (S.Keep{}, N.Ngap.bad_view(assoc)) : N.GOut()}:
   match m:
     case N.InitialUe{}:
       Er.abstract(V.InitialUEMessage.View, assoc, x => Gmm.Gmm.initial_of_view(st, assoc, stream, entropy, x), b, V.InitialUEMessage.view(ies), e, err => {==})
@@ -84,7 +84,7 @@ def Er.plain_abstract(+m: N.Plain, +st: S.State, +entropy: B.Bytes(), +assoc: U3
     case N.RanStatus{}:
       Er.abstract(V.UplinkRANStatusTransfer.View, assoc, x => Ho.Ho.status_of_view(st, assoc, x), b, V.UplinkRANStatusTransfer.view(ies), e, err => {==})
 
-def Er.plain_early(+m: N.Plain, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, +e: {N.Plain.reads(m, ies) == True{} : Bool}) -> {R.Route.d2(False{}, st, assoc, stream, U32.to_nat(N.Plain.kind(m)), U32.to_nat(N.Plain.code(m)), ies, entropy, N.Ngap.is_initial_ue_message(U32.to_nat(N.Plain.kind(m)), U32.to_nat(N.Plain.code(m)))) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}:
+def Er.plain_early(+m: N.Plain, +st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +ies: List<&2, Fr.Ie>, +e: {N.Plain.reads(m, ies) == True{} : Bool}) -> {R.Route.routed(False{}, st, assoc, stream, ies, entropy, R.Proc.of(U32.to_nat(N.Plain.kind(m)), U32.to_nat(N.Plain.code(m)))) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}:
   match m:
     case N.InitialUe{}:
       Er.early(V.InitialUEMessage.View, assoc, V.InitialUEMessage.view(ies), e)
@@ -145,41 +145,79 @@ def L.amf.errors.syntax_first(m, st, entropy, assoc, stream, len, bytes, crit, v
 def L.amf.errors.before_setup(m, st, entropy, assoc, stream, len, bytes, crit, value, ies, c, ep, ei, er, ea):
   Er.step(st, entropy, assoc, stream, len, bytes, N.Plain.kind(m), N.Plain.code(m), crit, value, ies, c, N.ErrInd{assoc, N.Ngap.incompatible()}, N.Note{F.Warn{}, "NGAP: message not handled"}, False{}, ep, ei, Er.plain_apart(m), ea, Er.plain_early(m, st, entropy, assoc, stream, ies, er))
 
-def Er.others(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, +e0: {Bool.or(N.Ngap.numbered(kind, code, 0n, 15n), Bool.or(N.Ngap.numbered(kind, code, 0n, 46n), Bool.or(N.Ngap.numbered(kind, code, 1n, 14n), Bool.or(N.Ngap.numbered(kind, code, 0n, 42n), Bool.or(N.Ngap.numbered(kind, code, 1n, 41n), Bool.or(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)))))))))))))) == False{} : Bool}) -> {R.Route.d2(b, st, assoc, stream, kind, code, ies, entropy, N.Ngap.is_initial_ue_message(kind, code)) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}:
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 0n, 15n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 0n, 15n), Bool.or(N.Ngap.numbered(kind, code, 0n, 46n), Bool.or(N.Ngap.numbered(kind, code, 1n, 14n), Bool.or(N.Ngap.numbered(kind, code, 0n, 42n), Bool.or(N.Ngap.numbered(kind, code, 1n, 41n), Bool.or(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n))))))))))))), e0)) : {R.Route.d2(b, st, assoc, stream, kind, code, ies, entropy, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e1 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 0n, 15n), Bool.or(N.Ngap.numbered(kind, code, 0n, 46n), Bool.or(N.Ngap.numbered(kind, code, 1n, 14n), Bool.or(N.Ngap.numbered(kind, code, 0n, 42n), Bool.or(N.Ngap.numbered(kind, code, 1n, 41n), Bool.or(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n))))))))))))), e0)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 0n, 46n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 0n, 46n), Bool.or(N.Ngap.numbered(kind, code, 1n, 14n), Bool.or(N.Ngap.numbered(kind, code, 0n, 42n), Bool.or(N.Ngap.numbered(kind, code, 1n, 41n), Bool.or(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)))))))))))), e1)) : {R.Route.d3(b, st, assoc, stream, kind, code, ies, entropy, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e2 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 0n, 46n), Bool.or(N.Ngap.numbered(kind, code, 1n, 14n), Bool.or(N.Ngap.numbered(kind, code, 0n, 42n), Bool.or(N.Ngap.numbered(kind, code, 1n, 41n), Bool.or(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)))))))))))), e1)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 1n, 14n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 1n, 14n), Bool.or(N.Ngap.numbered(kind, code, 0n, 42n), Bool.or(N.Ngap.numbered(kind, code, 1n, 41n), Bool.or(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n))))))))))), e2)) : {R.Route.d4(b, st, assoc, stream, kind, code, ies, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e3 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 1n, 14n), Bool.or(N.Ngap.numbered(kind, code, 0n, 42n), Bool.or(N.Ngap.numbered(kind, code, 1n, 41n), Bool.or(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n))))))))))), e2)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 0n, 42n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 0n, 42n), Bool.or(N.Ngap.numbered(kind, code, 1n, 41n), Bool.or(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)))))))))), e3)) : {R.Route.d5(b, st, assoc, stream, kind, code, ies, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e4 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 0n, 42n), Bool.or(N.Ngap.numbered(kind, code, 1n, 41n), Bool.or(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)))))))))), e3)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 1n, 41n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 1n, 41n), Bool.or(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n))))))))), e4)) : {R.Route.d6(b, st, assoc, stream, kind, code, ies, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e5 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 1n, 41n), Bool.or(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n))))))))), e4)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 1n, 29n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)))))))), e5)) : {R.Route.d7(b, st, assoc, stream, kind, code, ies, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e6 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 1n, 29n), Bool.or(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)))))))), e5)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 0n, 25n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n))))))), e6)) : {R.Route.d8(b, st, assoc, stream, kind, code, ies, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e7 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 0n, 25n), Bool.or(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n))))))), e6)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 1n, 28n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)))))), e7)) : {R.Route.d9(b, st, assoc, stream, kind, code, ies, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e8 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 1n, 28n), Bool.or(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)))))), e7)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 0n, 12n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n))))), e8)) : {Ho.Ho.r1(b, st, assoc, stream, kind, code, ies, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e9 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 0n, 12n), Bool.or(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n))))), e8)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 1n, 13n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)))), e9)) : {Ho.Ho.r2(b, st, assoc, stream, kind, code, ies, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e10 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 1n, 13n), Bool.or(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)))), e9)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 2n, 13n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n))), e10)) : {Ho.Ho.r3(b, st, assoc, kind, code, ies, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e11 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 2n, 13n), Bool.or(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n))), e10)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 0n, 11n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)), e11)) : {Ho.Ho.r4(b, st, assoc, kind, code, ies, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e12 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 0n, 11n), Bool.or(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n)), e11)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 0n, 10n), False{}, P.Bool.or_false_l(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n), e12)) : {Ho.Ho.r5(b, st, assoc, kind, code, ies, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  +e13 = P.Bool.or_false_r(N.Ngap.numbered(kind, code, 0n, 10n), N.Ngap.numbered(kind, code, 0n, 49n), e12)
-  %Equal.sym(Bool, N.Ngap.numbered(kind, code, 0n, 49n), False{}, e13) : {Ho.Ho.r6(b, st, assoc, ies, _) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}
-  {==}
+# The procedure the route finds for a message names its kind and code.
+def Er.found(+kind: Nat, +code: Nat, +p: R.Proc, +q: R.Proc, more: List<&2, R.Proc>, hit: Bool, +ev: {N.Ngap.is_procedure(kind, code, R.Proc.kind(q), R.Proc.code(q)) == hit : Bool}, +e: {Tb.Table.hit(R.Proc, q, R.Proc.find(kind, code, more), hit) == Some{p} : Maybe<&2, R.Proc>}, later: {R.Proc.find(kind, code, more) == Some{p} : Maybe<&2, R.Proc>} -> {N.Ngap.is_procedure(kind, code, R.Proc.kind(p), R.Proc.code(p)) == True{} : Bool}) -> {N.Ngap.is_procedure(kind, code, R.Proc.kind(p), R.Proc.code(p)) == True{} : Bool}:
+  match hit:
+    case True{}:
+      eq = Equal.cong(Maybe<&2, R.Proc>, R.Proc, x => P.Maybe.value(R.Proc, x, p), Some{q}, Some{p}, e)
+      %eq : {N.Ngap.is_procedure(kind, code, R.Proc.kind(_), R.Proc.code(_)) == True{} : Bool}
+      ev
+    case False{}:
+      later(e)
+
+def Er.find(+kind: Nat, +code: Nat, +p: R.Proc, ps: List<&2, R.Proc>, +e: {R.Proc.find(kind, code, ps) == Some{p} : Maybe<&2, R.Proc>}) -> {N.Ngap.is_procedure(kind, code, R.Proc.kind(p), R.Proc.code(p)) == True{} : Bool}:
+  match ps:
+    case Nil{}:
+      Empty.absurd({N.Ngap.is_procedure(kind, code, R.Proc.kind(p), R.Proc.code(p)) == True{} : Bool}, P.Refute.none_some(R.Proc, p, e))
+    case +q <> +more:
+      Er.found(kind, code, p, q, more, N.Ngap.is_procedure(kind, code, R.Proc.kind(q), R.Proc.code(q)), {==}, e, e2 => Er.find(kind, code, p, more, e2))
+
+# Every procedure the route finds is implemented (N.Ngap.implemented).
+def Er.implemented(+p: R.Proc) -> {N.Ngap.implemented(U32.to_nat(R.Proc.kind(p)), U32.to_nat(R.Proc.code(p))) == True{} : Bool}:
+  match p:
+    case R.InitialUe{}:
+      {==}
+    case R.UplinkNas{}:
+      {==}
+    case R.ContextSetupResponse{}:
+      {==}
+    case R.ReleaseRequest{}:
+      {==}
+    case R.ReleaseComplete{}:
+      {==}
+    case R.SessionSetupResponse{}:
+      {==}
+    case R.PathSwitch{}:
+      {==}
+    case R.SessionReleaseResponse{}:
+      {==}
+    case R.HandoverRequired{}:
+      {==}
+    case R.HandoverAck{}:
+      {==}
+    case R.HandoverFailure{}:
+      {==}
+    case R.HandoverNotify{}:
+      {==}
+    case R.HandoverCancel{}:
+      {==}
+    case R.RanStatus{}:
+      {==}
+
+def Er.named(+kind: Nat, +code: Nat, +k: U32, +c: U32, +e: {N.Ngap.is_procedure(kind, code, k, c) == True{} : Bool}, +h: {N.Ngap.implemented(U32.to_nat(k), U32.to_nat(c)) == True{} : Bool}) -> {N.Ngap.implemented(kind, code) == True{} : Bool}:
+  +ek = P.Nat.eq_of_is_eq(kind, U32.to_nat(k), P.Bool.and_true_l(Nat.is_eq(kind, U32.to_nat(k)), Nat.is_eq(code, U32.to_nat(c)), e))
+  +ec = P.Nat.eq_of_is_eq(code, U32.to_nat(c), P.Bool.and_true_r(Nat.is_eq(kind, U32.to_nat(k)), Nat.is_eq(code, U32.to_nat(c)), e))
+  %Equal.sym(Nat, kind, U32.to_nat(k), ek) : {N.Ngap.implemented(_, code) == True{} : Bool}
+  %Equal.sym(Nat, code, U32.to_nat(c), ec) : {N.Ngap.implemented(U32.to_nat(k), _) == True{} : Bool}
+  h
+
+# A message of no implemented procedure is not handled, NG Setup done (b) or not.
+def Er.unrouted_as(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, +m: Maybe<&2, R.Proc>, +em: {R.Proc.of(kind, code) == m : Maybe<&2, R.Proc>}, +en: {N.Ngap.implemented(kind, code) == False{} : Bool}) -> {R.Route.routed(b, st, assoc, stream, ies, entropy, m) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}:
+  match m:
+    case None{}:
+      {==}
+    case Some{+p}:
+      +yes = Er.named(kind, code, R.Proc.kind(p), R.Proc.code(p), Er.find(kind, code, p, R.Proc.all(), em), Er.implemented(p))
+      Empty.absurd({R.Route.routed(b, st, assoc, stream, ies, entropy, Some{p}) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}, P.Refute.true_false(Equal.trans(Bool, True{}, N.Ngap.implemented(kind, code), False{}, Equal.sym(Bool, N.Ngap.implemented(kind, code), True{}, yes), en)))
+
+def Er.unrouted(+st: S.State, +entropy: B.Bytes(), +assoc: U32, +stream: U32, +kind: Nat, +code: Nat, +ies: List<&2, Fr.Ie>, +b: Bool, +en: {N.Ngap.implemented(kind, code) == False{} : Bool}) -> {R.Route.routed(b, st, assoc, stream, ies, entropy, R.Proc.of(kind, code)) == (S.Keep{}, N.Ngap.unhandled(assoc)) : N.GOut()}:
+  Er.unrouted_as(st, entropy, assoc, stream, kind, code, ies, b, R.Proc.of(kind, code), {==}, en)
 
 def L.amf.errors.not_implemented(st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, ep, ei, en):
   +b = S.Assocs.has(assoc, S.State.assocs(st))
   +rest = Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 15n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 46n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 1n, 14n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 42n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 1n, 41n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 1n, 29n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 25n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 1n, 28n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 12n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 1n, 13n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 2n, 13n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 11n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 10n), N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 49n))))))))))))))
   +more = P.Bool.or_false_r(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 21n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 9n), rest), en)
-  Er.step(st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, N.ErrInd{assoc, N.Ngap.incompatible()}, N.Note{F.Warn{}, "NGAP: message not handled"}, b, ep, ei, P.Bool.or_false(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 21n), N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 9n), P.Bool.or_false_l(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 21n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 9n), rest), en), P.Bool.or_false_l(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 9n), rest, more)), {==}, Er.others(st, entropy, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, b, P.Bool.or_false_r(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 9n), rest, more)))
+  Er.step(st, entropy, assoc, stream, len, bytes, kind, code, crit, value, ies, c, N.ErrInd{assoc, N.Ngap.incompatible()}, N.Note{F.Warn{}, "NGAP: message not handled"}, b, ep, ei, P.Bool.or_false(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 21n), N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 9n), P.Bool.or_false_l(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 21n), Bool.or(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 9n), rest), en), P.Bool.or_false_l(N.Ngap.numbered(U32.to_nat(kind), U32.to_nat(code), 0n, 9n), rest, more)), {==}, Er.unrouted(st, entropy, assoc, stream, U32.to_nat(kind), U32.to_nat(code), ies, b, en))
 
 def L.amf.errors.indication(st, entropy, assoc, stream, len, bytes, crit, value, ep):
   %Equal.sym(Result<&2, &2, B.Err, Fr.Pdu>, Fr.Pdu.read(bytes), Done{Fr.Pdu{0, 9, crit, value}}, ep) : {R.Route.of_pdu(st, assoc, stream, entropy, _) == (st, [N.Note{F.Warn{}, "NGAP: Error Indication received"}]) : N.Step()}
