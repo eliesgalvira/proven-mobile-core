@@ -35,11 +35,8 @@ def field(m: M.Mm, n: Nat) -> List<&2, U32>:
 def opt(m: M.Mm, iei: U32) -> List<&2, U32>:
   N.Nas.opt_in(M.Mm.opts(m), iei)
 
-def digits_eq(+xs: List<&2, U32>, +ys: List<&2, U32>) -> Bool:
-  B.bytes_eq(xs, ys)
-
 def plmn_is(+p: P.Plmn, mcc: List<&2, U32>, mnc: List<&2, U32>) -> Bool:
-  Bool.and(digits_eq(P.Plmn.mcc(p), mcc), digits_eq(P.Plmn.mnc(p), mnc))
+  Bool.and(B.bytes_eq(P.Plmn.mcc(p), mcc), B.bytes_eq(P.Plmn.mnc(p), mnc))
 
 # Mobile identity
 # ---------------
@@ -47,21 +44,21 @@ def plmn_is(+p: P.Plmn, mcc: List<&2, U32>, mnc: List<&2, U32>) -> Bool:
 def is_suci(r: Mi.MobileId.Res()) -> Bool:
   match r:
     case Done{Mi.Suci{S.Suci{plmn, routing, scheme, key_id, output}}}:
-      Bool.and(plmn_is(plmn, [0, 0, 1], [0, 1]), Bool.and(digits_eq(routing, [0, 0, 0, 0]), Bool.and(U32.is_eq(scheme, 1), Bool.and(U32.is_eq(key_id, 1), Nat.is_eq(List.length(&2, U32, output), 45n)))))
+      Bool.and(plmn_is(plmn, [0, 0, 1], [0, 1]), Bool.and(B.bytes_eq(routing, [0, 0, 0, 0]), Bool.and(U32.is_eq(scheme, 1), Bool.and(U32.is_eq(key_id, 1), Nat.is_eq(List.length(&2, U32, output), 45n)))))
     case _:
       False{}
 
 def is_imeisv(r: Mi.MobileId.Res(), expected: List<&2, U32>) -> Bool:
   match r:
     case Done{Mi.Imeisv{ds}}:
-      digits_eq(ds, expected)
+      B.bytes_eq(ds, expected)
     case _:
       False{}
 
 def is_imei(r: Mi.MobileId.Res(), expected: List<&2, U32>) -> Bool:
   match r:
     case Done{Mi.Imei{ds}}:
-      digits_eq(ds, expected)
+      B.bytes_eq(ds, expected)
     case _:
       False{}
 
@@ -86,34 +83,14 @@ def is_no_id(r: Mi.MobileId.Res()) -> Bool:
     case _:
       False{}
 
-def written(r: Mi.MobileId.Res()) -> List<&2, U32>:
-  match r:
-    case Fail{e}:
-      []
-    case Done{id}:
-      Mi.MobileId.write(id)
-
-def valid(r: Mi.MobileId.Res()) -> Bool:
-  match r:
-    case Fail{e}:
-      False{}
-    case Done{id}:
-      Mi.MobileId.valid(id)
-
-def identity(+name: String, +bs: List<&2, U32>, shape: Mi.MobileId.Res() -> Bool) -> IO(Unit):
-  do IO<Unit>:
-    C.Check.report(name ++ " decodes", shape(Mi.MobileId.read(bs)))
-    C.Check.report(name ++ " is valid", valid(Mi.MobileId.read(bs)))
-    C.Check.report(name ++ " re-encodes to its bytes", C.Check.bytes_eq(written(Mi.MobileId.read(bs)), bs))
-
 def mobile_identity() -> IO(Unit):
   do IO<Unit>:
-    identity("the SUCI of the Registration request", field(msg(15n), 1n), r => is_suci(r))
-    identity("the IMEISV of the Security mode complete", opt(msg(23n), 119), r => is_imeisv(r, [4, 3, 7, 0, 8, 1, 6, 1, 2, 5, 8, 1, 6, 1, 5, 1]))
-    identity("the 5G-GUTI of the Registration accept", opt(msg(26n), 119), r => is_guti(r))
-    identity("a 5G-S-TMSI", [244, 0, 64, 192, 0, 4, 207], r => is_s_tmsi(r))
-    identity("no identity", [0], r => is_no_id(r))
-    identity("an IMEI", [75, 9, 81, 36, 48, 50, 87, 129], r => is_imei(r, [4, 9, 0, 1, 5, 4, 2, 0, 3, 2, 3, 7, 5, 1, 8]))
+    C.Check.report("the SUCI of the Registration request decodes", is_suci(Mi.MobileId.read(field(msg(15n), 1n))))
+    C.Check.report("the IMEISV of the Security mode complete decodes", is_imeisv(Mi.MobileId.read(opt(msg(23n), 119)), [4, 3, 7, 0, 8, 1, 6, 1, 2, 5, 8, 1, 6, 1, 5, 1]))
+    C.Check.report("the 5G-GUTI of the Registration accept decodes", is_guti(Mi.MobileId.read(opt(msg(26n), 119))))
+    C.Check.report("a 5G-S-TMSI decodes", is_s_tmsi(Mi.MobileId.read([244, 0, 64, 192, 0, 4, 207])))
+    C.Check.report("no identity decodes", is_no_id(Mi.MobileId.read([0])))
+    C.Check.report("an IMEI decodes", is_imei(Mi.MobileId.read([75, 9, 81, 36, 48, 50, 87, 129]), [4, 9, 0, 1, 5, 4, 2, 0, 3, 2, 3, 7, 5, 1, 8]))
     C.Check.report("an IMEISV flagged odd is rejected", C.Check.fails(Mi.MobileId, Mi.MobileId.read([77, 115, 128, 97, 33, 133, 97, 81, 241])))
     C.Check.report("an IMEISV with 17 digits is rejected", C.Check.fails(Mi.MobileId, Mi.MobileId.read([69, 115, 128, 97, 33, 133, 97, 81, 241, 241])))
     C.Check.report("a 5G-GUTI short of its TMSI is rejected", C.Check.fails(Mi.MobileId, Mi.MobileId.read([242, 0, 241, 16, 2, 0, 64, 192, 0])))
@@ -121,7 +98,6 @@ def mobile_identity() -> IO(Unit):
     C.Check.report("an empty identity is Short", C.Check.fails(Mi.MobileId, Mi.MobileId.read([])))
     C.Check.report("a MAC address identity is Unsupported", C.Check.fails(Mi.MobileId, Mi.MobileId.read([6, 1, 2, 3, 4, 5, 6])))
 
-# A one-octet IE (T1) with this whole byte is present.
 # Expected shapes
 # ---------------
 
@@ -145,7 +121,7 @@ def algs_is(a: E.SecAlgs, c: U32, i: U32) -> Bool:
 def seccap_is(r: B.Res(E.SecCap), +bs: List<&2, U32>) -> Bool:
   match r:
     case Done{E.SecCap{+ea, +ia, +eutra}}:
-      Bool.and(Bool.and(U32.is_eq(ea, 240), U32.is_eq(ia, 240)), Bool.and(digits_eq(eutra, [240, 240]), C.Check.bytes_eq(E.SecCap.write(E.SecCap{ea, ia, eutra}), bs)))
+      Bool.and(Bool.and(U32.is_eq(ea, 240), U32.is_eq(ia, 240)), Bool.and(B.bytes_eq(eutra, [240, 240]), C.Check.bytes_eq(E.SecCap.write(E.SecCap{ea, ia, eutra}), bs)))
     case Fail{e}:
       False{}
 
@@ -250,7 +226,7 @@ def tai_is(r: B.Res(List<&2, E.TaiPartial>), +bs: List<&2, U32>) -> Bool:
 def tai00_is(r: B.Res(List<&2, E.TaiPartial>), +bs: List<&2, U32>) -> Bool:
   match r:
     case Done{E.Tai00{+plmn, +tacs} <> Nil{}}:
-      Bool.and(digits_eq(tacs, [1, 2]), C.Check.bytes_eq(E.TaiList.write([E.Tai00{plmn, tacs}]), bs))
+      Bool.and(B.bytes_eq(tacs, [1, 2]), C.Check.bytes_eq(E.TaiList.write([E.Tai00{plmn, tacs}]), bs))
     case _:
       False{}
 

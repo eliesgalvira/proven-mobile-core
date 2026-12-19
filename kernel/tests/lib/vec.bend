@@ -1,6 +1,6 @@
 import Base
 
-# A JSON document from test-vectors/, as scripts/gen-vectors.py emits it.
+# A JSON document from test-vectors/, as `pmc-tools gen-vectors` emits it.
 # Numbers above 4294967295 and floats arrive as VText.
 type Vec is Data:
   VText{text: String}
@@ -122,7 +122,6 @@ def Vec.hex(s: String) -> List<&2, U32>:
 def Vec.bytes(v: Vec) -> List<&2, U32>:
   Vec.hex(Vec.text(v))
 
-# The bytes of a hex field, and of the "value" of a field.
 # The bytes of a captured message under "hex" when hit holds, or rest.
 def Vec.hex_if(+m: Vec, hit: Bool, rest: Maybe<&2, List<&2, U32>>) -> Maybe<&2, List<&2, U32>>:
   match hit:
@@ -131,6 +130,7 @@ def Vec.hex_if(+m: Vec, hit: Bool, rest: Maybe<&2, List<&2, U32>>) -> Maybe<&2, 
     case False{}:
       rest
 
+# The bytes of a hex field, and of the "value" of a field.
 def Vec.bytes_at(v: Vec, +key: String) -> List<&2, U32>:
   Vec.bytes(Vec.field(v, key))
 
@@ -151,3 +151,18 @@ def Vec.message(msgs: List<&2, Vec>, +index: Nat) -> Vec:
       VNull{}
     case +m <> rest:
       Vec.message.pick(u => Vec.message(rest, index), m, Nat.is_eq(Vec.nat(Vec.field(m, "index")), index))
+
+def Vec.keep(+m: Vec, rest: List<&2, Vec>, hit: Bool) -> List<&2, Vec>:
+  match hit:
+    case True{}:
+      m <> rest
+    case False{}:
+      rest
+
+# The messages of one protocol.
+def Vec.of(+protocol: String, msgs: List<&2, Vec>) -> List<&2, Vec>:
+  match msgs:
+    case Nil{}:
+      []
+    case +m <> rest:
+      Vec.keep(m, Vec.of(protocol, rest), String.eq(Vec.text(Vec.field(m, "protocol")), protocol))

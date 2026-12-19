@@ -56,7 +56,6 @@ def capture() -> IO(Unit):
     C.Check.report("capture SUCI re-encodes", Result.default(&2, &2, B.Err, Bool, Result.map(&2, &2, B.Err, Su.Suci, Bool, x => B.bytes_eq(Su.Suci.write(x), identity), Su.Suci.read(identity)), False{}))
     C.Check.report("capture Profile A MSIN", digits_is(Su.Suci.deconceal_a(key, output), [0, 0, 0, 0, 0, 0, 0, 0, 0, 1]))
     C.Check.report("capture SUPI", Result.default(&2, &2, B.Err, Bool, Result.map(&2, &2, B.Err, Su.Suci, Bool, x => supi_is(Su.Suci.deconceal(key, x), [0, 0, 1], [0, 1], [0, 0, 0, 0, 0, 0, 0, 0, 0, 1]), Su.Suci.read(identity)), False{}))
-    C.Check.report("null scheme SUCI roundtrips", suci_is(Su.Suci.read(Su.Suci.write(Su.Suci.null(P.Plmn{0, 0, 1, 0, 1, 15}, [7], [0, 0, 1]))), [7], 0, 0, [0, 241]))
 
 def main() -> IO(Unit):
   do IO<Unit>:

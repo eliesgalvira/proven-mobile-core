@@ -6,9 +6,11 @@ import ./lib/check.bend as C
 import ./lib/vec.bend as V
 import ./vectors/frames.bend as Fv
 
-# The shared frames of test-vectors/frames.json read back whole and valid
-# (the edge's cargo tests read the same bytes); a truncated frame, an oversize
-# one, an unknown kind and malformed Config values fail.
+# The shared frames of test-vectors/frames.json read back whole (the edge's
+# cargo tests read the same bytes): an event body as one input, which
+# frame.event.decode_valid and frame.event.suffix make valid and its bytes'
+# encoding, an Actions body as valid actions that write back to it. A truncated
+# frame, an oversize one, an unknown kind and malformed Config values fail.
 
 def entropy() -> B.Bytes():
   [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
@@ -26,13 +28,12 @@ def body_is(r: B.Read(B.Bytes()), body: B.Bytes(), rest: B.Bytes()) -> Bool:
 def whole(rest: B.Bytes()) -> Bool:
   Nat.is_eq(List.length(&2, U32, rest), 0n)
 
-# The body reads as one valid input that writes back to the body.
-def input_back(r: B.Read(F.Input), body: B.Bytes()) -> Bool:
+def input_whole(r: B.Read(F.Input)) -> Bool:
   match r:
     case Fail{e}:
       False{}
-    case Done{(+i, rest)}:
-      Bool.and(F.Input.valid(i), Bool.and(B.bytes_eq(F.Input.write(i, []), body), whole(rest)))
+    case Done{(i, rest)}:
+      whole(rest)
 
 def actions_back(r: B.Read(F.Actions), body: B.Bytes()) -> Bool:
   match r:
@@ -45,8 +46,8 @@ def event_frame(r: B.Read(B.Bytes())) -> Bool:
   match r:
     case Fail{e}:
       False{}
-    case Done{(+body, rest)}:
-      Bool.and(input_back(F.Input.read(body), body), whole(rest))
+    case Done{(body, rest)}:
+      Bool.and(input_whole(F.Input.read(body)), whole(rest))
 
 def actions_frame(r: B.Read(B.Bytes())) -> Bool:
   match r:
@@ -58,23 +59,11 @@ def actions_frame(r: B.Read(B.Bytes())) -> Bool:
 def frame_of(c: V.Vec) -> B.Read(B.Bytes()):
   F.Frame.read(V.Vec.bytes(V.Vec.field(c, "frame")))
 
-def each_event(cases: List<&2, V.Vec>) -> IO(Unit):
-  match cases:
-    case Nil{}:
-      IO.pure(Unit, Unit{})
-    case +c <> more:
-      do IO<Unit>:
-        C.Check.report("shared event frame: " ++ V.Vec.text(V.Vec.field(c, "name")), event_frame(frame_of(c)))
-        each_event(more)
+def event(+c: V.Vec) -> IO(Unit):
+  C.Check.report("shared event frame: " ++ V.Vec.text(V.Vec.field(c, "name")), event_frame(frame_of(c)))
 
-def each_actions(cases: List<&2, V.Vec>) -> IO(Unit):
-  match cases:
-    case Nil{}:
-      IO.pure(Unit, Unit{})
-    case +c <> more:
-      do IO<Unit>:
-        C.Check.report("shared Actions frame: " ++ V.Vec.text(V.Vec.field(c, "name")), actions_frame(frame_of(c)))
-        each_actions(more)
+def actions(+c: V.Vec) -> IO(Unit):
+  C.Check.report("shared Actions frame: " ++ V.Vec.text(V.Vec.field(c, "name")), actions_frame(frame_of(c)))
 
 def event_of(r: B.Read(F.Input)) -> Maybe<&2, F.Evt>:
   match r:
@@ -116,8 +105,8 @@ def config() -> List<&2, T.Tlv>:
 def main() -> IO(Unit):
   do IO<Unit>:
     +decoded : Maybe<&2, F.Evt> = event_of(F.Input.read(F.Input.write(F.Input{entropy(), F.Evt.config_make(config())}, [])))
-    each_event(V.Vec.items(V.Vec.field(Fv.data(), "events")))
-    each_actions(V.Vec.items(V.Vec.field(Fv.data(), "actions")))
+    C.Check.each(~event, V.Vec.items(V.Vec.field(Fv.data(), "events")))
+    C.Check.each(~actions, V.Vec.items(V.Vec.field(Fv.data(), "actions")))
     C.Check.report("a frame yields its body and the bytes after it", body_is(F.Frame.read([0, 0, 0, 3, 1, 2, 3, 4, 5]), [1, 2, 3], [4, 5]))
     C.Check.report("a frame short of its body is Short", C.Check.fails(B.ReadValue(B.Bytes()), F.Frame.read([0, 0, 0, 3, 1, 2])))
     C.Check.report("a frame short of its length word is Short", C.Check.fails(B.ReadValue(B.Bytes()), F.Frame.read([0, 0, 0])))

@@ -4,92 +4,37 @@ import ../pfcp.bend as Pf
 import ../tlv.bend as T
 import ./lib/check.bend as C
 import ./lib/vec.bend as V
+import ./lib/pfcp.bend as Pc
 import ./vectors/capture-vectors.bend as Capture
 
-# Every PFCP message of the capture decodes, is valid, re-encodes to the same
-# octets and carries the type, sequence number and IE count the capture says;
-# the typed views decode the IEs of the association and the session; short,
-# truncated and malformed inputs fail.
+# Every PFCP message of the capture decodes to its end with the type, sequence
+# number and IE count the capture says; pfcp.decode_valid and pfcp.suffix make
+# what decodes valid and its octets' encoding. The typed views decode the IEs
+# of the association and the session; short, truncated and malformed inputs
+# fail.
 
-def ies_count(ies: List<&2, T.Tlv>) -> Nat:
-  List.length(&2, T.Tlv, ies)
-
-def check_msg(+name: String, +bs: B.Bytes(), +kind: Nat, +seq: Nat, +count: Nat, r: B.Read(Pf.Msg)) -> IO(Unit):
+def check(+name: String, +m: V.Vec, r: B.Read(Pf.Msg)) -> IO(Unit):
   match r:
     case Fail{e}:
       C.Check.report(name ++ ": decodes", False{})
-    case Done{(+m, rest)}:
+    case Done{(+msg, rest)}:
       do IO<Unit>:
         C.Check.report(name ++ ": decodes to the end", B.bytes_eq(rest, []))
-        C.Check.report(name ++ ": is valid", Pf.Msg.valid(m))
-        C.Check.report(name ++ ": re-encodes to the captured octets", B.bytes_eq(Pf.Msg.write(m, []), bs))
-        C.Check.report(name ++ ": type, sequence number and IE count match the capture", Bool.and(Nat.is_eq(U32.to_nat(Pf.Msg.kind(m)), kind), Bool.and(Nat.is_eq(U32.to_nat(Pf.Msg.seq(m)), seq), Nat.is_eq(ies_count(Pf.Msg.ies(m)), count))))
+        C.Check.report(name ++ ": type, sequence number and IE count match the capture", Bool.and(Nat.is_eq(U32.to_nat(Pf.Msg.kind(msg)), V.Vec.nat(V.Vec.field(m, "message_type"))), Bool.and(Nat.is_eq(U32.to_nat(Pf.Msg.seq(msg)), V.Vec.nat(V.Vec.field(m, "sequence"))), Nat.is_eq(List.length(&2, T.Tlv, Pf.Msg.ies(msg)), List.length(&2, V.Vec, V.Vec.items(V.Vec.field(m, "ies")))))))
 
-def one(+m: V.Vec, protocol: String) -> IO(Unit):
-  match protocol:
-    case "PFCP":
-      +bs : B.Bytes() = V.Vec.bytes(V.Vec.field(m, "hex"))
-      check_msg(V.Vec.text(V.Vec.field(m, "message")), bs, V.Vec.nat(V.Vec.field(m, "message_type")), V.Vec.nat(V.Vec.field(m, "sequence")), List.length(&2, V.Vec, V.Vec.items(V.Vec.field(m, "ies"))), Pf.Msg.read(bs))
-    case _:
-      IO.pure(Unit, Unit{})
+def message(+m: V.Vec) -> IO(Unit):
+  check(V.Vec.text(V.Vec.field(m, "message")), m, Pf.Msg.read(V.Vec.bytes(V.Vec.field(m, "hex"))))
 
-def run(msgs: List<&2, V.Vec>) -> IO(Unit):
-  match msgs:
-    case Nil{}:
-      IO.pure(Unit, Unit{})
-    case +m <> rest:
-      do IO<Unit>:
-        one(m, V.Vec.text(V.Vec.field(m, "protocol")))
-        run(rest)
-
-def first_pick(+m: V.Vec, kind: Nat, protocol: String, mt: Nat, rest: Maybe<&2, B.Bytes()>) -> Maybe<&2, B.Bytes()>:
-  match protocol:
-    case "PFCP":
-      V.Vec.hex_if(m, Nat.is_eq(mt, kind), rest)
-    case _:
-      rest
-
-# The first PFCP message of a type (the later ones are kept behind it).
 def first_of(+kind: Nat, msgs: List<&2, V.Vec>) -> Maybe<&2, B.Bytes()>:
   match msgs:
     case Nil{}:
       None{}
     case +m <> rest:
-      first_pick(m, kind, V.Vec.text(V.Vec.field(m, "protocol")), V.Vec.nat(V.Vec.field(m, "message_type")), first_of(kind, rest))
+      V.Vec.hex_if(m, Nat.is_eq(V.Vec.nat(V.Vec.field(m, "message_type")), kind), first_of(kind, rest))
 
-def ies_read(r: B.Read(Pf.Msg)) -> List<&2, T.Tlv>:
-  match r:
-    case Fail{e}:
-      []
-    case Done{(m, rest)}:
-      Pf.Msg.ies(m)
-
-def ies_of(bs: Maybe<&2, B.Bytes()>) -> List<&2, T.Tlv>:
-  match bs:
-    case None{}:
-      []
-    case Some{b}:
-      ies_read(Pf.Msg.read(b))
-
-def body_or(found: Maybe<&2, T.Tlv>) -> B.Bytes():
-  match found:
-    case None{}:
-      []
-    case Some{ie}:
-      T.Tlv.body(ie)
-
-def body_of(+kind: U32, ies: List<&2, T.Tlv>) -> B.Bytes():
-  body_or(T.Tlvs.find(kind, ies))
-
-def group_read(r: Result<&2, &2, B.Err, List<&2, T.Tlv>>) -> List<&2, T.Tlv>:
-  match r:
-    case Fail{e}:
-      []
-    case Done{ies}:
-      ies
-
-def grouped(+kind: U32, ies: List<&2, T.Tlv>) -> List<&2, T.Tlv>:
-  group_read(T.Tlvs.decode(body_of(kind, ies)))
+# The first PFCP message of a type.
+def first(+kind: Nat, msgs: List<&2, V.Vec>) -> B.Bytes():
+  Maybe.default(&2, B.Bytes(), first_of(kind, msgs), [])
 
 def keep_ie(ie: T.Tlv, rest: List<&2, T.Tlv>, hit: Bool) -> List<&2, T.Tlv>:
   match hit:
@@ -105,23 +50,9 @@ def same_kind(+kind: U32, ies: List<&2, T.Tlv>) -> List<&2, T.Tlv>:
     case +ie <> more:
       keep_ie(ie, same_kind(kind, more), U32.is_eq(T.Tlv.kind(ie), kind))
 
-def nth_body(ies: List<&2, T.Tlv>) -> B.Bytes():
-  match ies:
-    case Nil{}:
-      []
-    case ie <> more:
-      T.Tlv.body(ie)
-
 # The IEs inside the n-th IE of a kind (zero-based).
 def nth_of(+kind: U32, n: Nat, ies: List<&2, T.Tlv>) -> List<&2, T.Tlv>:
-  group_read(T.Tlvs.decode(nth_body(List.drop(&2, T.Tlv, same_kind(kind, ies), n))))
-
-def bytes_or(mb: Maybe<&2, B.Bytes()>) -> B.Bytes():
-  match mb:
-    case None{}:
-      []
-    case Some{b}:
-      b
+  Pc.tlvs_or(T.Tlvs.decode(Pc.body_of(List.head(&2, T.Tlv, List.drop(&2, T.Tlv, same_kind(kind, ies), n)))))
 
 def node_v4(r: Result<&2, &2, B.Err, Pf.NodeId>) -> Bool:
   match r:
@@ -151,13 +82,6 @@ def fseid_v4(r: Result<&2, &2, B.Err, Pf.Fseid>, seid: B.Bytes()) -> Bool:
       match f:
         case Pf.Fseid{s, v4, v6}:
           Bool.and(B.bytes_eq(s, seid), Bool.and(Pf.Addr.present(v4), Bool.not(Pf.Addr.present(v6))))
-
-def fseid_rewrites(r: Result<&2, &2, B.Err, Pf.Fseid>, body: B.Bytes()) -> Bool:
-  match r:
-    case Fail{e}:
-      False{}
-    case Done{f}:
-      B.bytes_eq(Pf.Fseid.write(f), body)
 
 def fteid_fixed(r: Result<&2, &2, B.Err, Pf.Fteid>) -> Bool:
   match r:
@@ -224,31 +148,30 @@ def drop_last(+bs: B.Bytes()) -> B.Bytes():
 
 def main() -> IO(Unit):
   do IO<Unit>:
-    +msgs : List<&2, V.Vec> = V.Vec.items(V.Vec.field(Capture.data(), "messages"))
-    run(msgs)
-    +assoc : List<&2, T.Tlv> = ies_of(first_of(5n, msgs))
-    +resp : List<&2, T.Tlv> = ies_of(first_of(51n, msgs))
-    +sess : List<&2, T.Tlv> = ies_of(first_of(50n, msgs))
-    +pdr : List<&2, T.Tlv> = grouped(1, sess)
-    +pdi : List<&2, T.Tlv> = grouped(2, pdr)
-    C.Check.report("Association Setup Request: Node ID is the SMF's IPv4 address", node_v4(Pf.NodeId.read(body_of(60, assoc))))
-    C.Check.report("Association Setup Request: Recovery Time Stamp decodes", word_is(Pf.Word.read(body_of(96, assoc)), 4002546532))
-    C.Check.report("Session Establishment Response: Cause is accepted", word_is(Pf.Byte.read(body_of(19, resp)), 1))
-    C.Check.report("Session Establishment Response: F-SEID carries the UP SEID and an IPv4 address", fseid_v4(Pf.Fseid.read(body_of(57, resp)), [0, 0, 0, 0, 0, 0, 0, 2]))
-    C.Check.report("Session Establishment Request: the first Create PDR has six IEs", Nat.is_eq(ies_count(pdr), 6n))
-    C.Check.report("Session Establishment Request: PDR ID decodes", word_is(Pf.Short.read(body_of(56, pdr)), 1))
-    C.Check.report("Session Establishment Request: the PDI's UE IP Address is IPv4", ueip_v4(Pf.UeIp.read(body_of(93, pdi))))
-    C.Check.report("Session Establishment Request: Source Interface is Core", word_is(Pf.Byte.read(body_of(20, pdi)), 1))
-    C.Check.report("Session Establishment Request: the uplink PDI's F-TEID has a TEID and an IPv4 address", fteid_fixed(Pf.Fteid.read(body_of(21, grouped(2, nth_of(1, 1n, sess))))))
-    C.Check.report("Session Establishment Request: the downlink FAR's Outer Header Creation is GTP-U/UDP/IPv4", ohc_gtp_v4(Pf.Ohc.read(body_of(84, grouped(4, nth_of(3, 2n, sess))))))
-    C.Check.report("Session Establishment Request: the QER's MBR decodes", mbr_ok(Pf.Mbr.read(body_of(26, grouped(7, sess)))))
+    +msgs : List<&2, V.Vec> = V.Vec.of("PFCP", V.Vec.items(V.Vec.field(Capture.data(), "messages")))
+    C.Check.each(~message, msgs)
+    +assoc : List<&2, T.Tlv> = Pc.pfcp_ies(first(5n, msgs))
+    +resp : List<&2, T.Tlv> = Pc.pfcp_ies(first(51n, msgs))
+    +sess : List<&2, T.Tlv> = Pc.pfcp_ies(first(50n, msgs))
+    +pdr : List<&2, T.Tlv> = Pc.inside(1, sess)
+    +pdi : List<&2, T.Tlv> = Pc.inside(2, pdr)
+    C.Check.report("Association Setup Request: Node ID is the SMF's IPv4 address", node_v4(Pf.NodeId.read(Pc.body(60, assoc))))
+    C.Check.report("Association Setup Request: Recovery Time Stamp decodes", word_is(Pf.Word.read(Pc.body(96, assoc)), 4002546532))
+    C.Check.report("Session Establishment Response: Cause is accepted", word_is(Pf.Byte.read(Pc.body(19, resp)), 1))
+    C.Check.report("Session Establishment Response: F-SEID carries the UP SEID and an IPv4 address", fseid_v4(Pf.Fseid.read(Pc.body(57, resp)), [0, 0, 0, 0, 0, 0, 0, 2]))
+    C.Check.report("Session Establishment Request: the first Create PDR has six IEs", Nat.is_eq(List.length(&2, T.Tlv, pdr), 6n))
+    C.Check.report("Session Establishment Request: PDR ID decodes", word_is(Pf.Short.read(Pc.body(56, pdr)), 1))
+    C.Check.report("Session Establishment Request: the PDI's UE IP Address is IPv4", ueip_v4(Pf.UeIp.read(Pc.body(93, pdi))))
+    C.Check.report("Session Establishment Request: Source Interface is Core", word_is(Pf.Byte.read(Pc.body(20, pdi)), 1))
+    C.Check.report("Session Establishment Request: the uplink PDI's F-TEID has a TEID and an IPv4 address", fteid_fixed(Pf.Fteid.read(Pc.body(21, Pc.inside(2, nth_of(1, 1n, sess))))))
+    C.Check.report("Session Establishment Request: the downlink FAR's Outer Header Creation is GTP-U/UDP/IPv4", ohc_gtp_v4(Pf.Ohc.read(Pc.body(84, Pc.inside(4, nth_of(3, 2n, sess))))))
+    C.Check.report("Session Establishment Request: the QER's MBR decodes", mbr_ok(Pf.Mbr.read(Pc.body(26, Pc.inside(7, sess)))))
     C.Check.report("an IE header of three octets is Short", Bool.and(read_fails(T.Tlv, T.Tlv.read([0, 1, 0])), read_fails(T.Tlv, T.Tlv.read([0, 1, 0, 5, 1, 2]))))
-    C.Check.report("a truncated message fails", read_fails(Pf.Msg, Pf.Msg.read(drop_last(bytes_or(first_of(5n, msgs))))))
+    C.Check.report("a truncated message fails", read_fails(Pf.Msg, Pf.Msg.read(drop_last(first(5n, msgs)))))
     C.Check.report("version 0 is unsupported", read_fails(Pf.Msg, Pf.Msg.read([0, 1, 0, 12, 0, 0, 2, 0, 0, 96, 0, 4, 238, 146, 3, 94])))
     C.Check.report("an F-TEID with CH and an IPv4 request decodes without a TEID", fteid_choose(Pf.Fteid.read([5])))
     C.Check.report("an F-TEID with CH carrying a TEID is rejected", fails(Pf.Fteid, Pf.Fteid.read([5, 0, 0, 0, 1])))
     C.Check.report("an F-TEID whose flags promise an address it lacks is rejected", fails(Pf.Fteid, Pf.Fteid.read([1, 0, 0, 0, 1])))
     C.Check.report("an F-TEID with a TEID and an IPv4 address decodes", fteid_fixed(Pf.Fteid.read([1, 0, 0, 0, 1, 10, 33, 0, 12])))
     C.Check.report("an F-TEID with a spare flag bit is rejected", fails(Pf.Fteid, Pf.Fteid.read([17, 0, 0, 0, 1, 10, 33, 0, 12])))
-    C.Check.report("Session Establishment Response: the F-SEID re-encodes to its body", fseid_rewrites(Pf.Fseid.read(body_of(57, resp)), body_of(57, resp)))
     C.Check.report("an F-SEID with a spare flag bit is rejected", fails(Pf.Fseid, Pf.Fseid.read([6, 0, 0, 0, 0, 0, 0, 0, 2, 10, 33, 0, 12])))
