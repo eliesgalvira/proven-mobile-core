@@ -69,10 +69,10 @@ fn what_only_resembles_a_rule_passes() {
 }
 
 #[test]
-fn a_finding_shows_the_text_around_it_as_python_prints_it() {
+fn a_finding_quotes_what_it_found_and_shows_the_text_around_it() {
     let path = ["/home/", "someone/"].concat();
     let text = format!("{}\né {path}'x\n{}", "a".repeat(50), "b".repeat(50));
-    let want = format!("t: rule 1 personal path: '{path}' in …{} é {path}'x {}…", "a".repeat(37), "b".repeat(37));
+    let want = format!("t: rule 1 personal path: \"{path}\" in …{} é {path}'x {}…", "a".repeat(37), "b".repeat(37));
     assert_eq!(findings(|c| c.text("t", &text, None)), [want]);
 }
 
@@ -188,9 +188,9 @@ fn a_capture_holds_only_the_test_bench() {
     let (bench, outside) = ([10, 33, 0, 11], [192, 168, 1, 1]);
     let good = [section(option(4, b"Dumpcap")), interface(1, option(2, b"br-5gcap")), packet(&frame(&[8, 0], bench, [10, 45, 0, 2]), &[]), packet(&frame(&[8, 6], outside, outside), &[]), block(5, &[0; 12])];
     assert_eq!(capture(&good), [""; 0]);
-    assert_eq!(capture(&[section([option(3, b"Linux 6"), option(0, b""), option(2, b"x")].concat())]), ["OS option b'Linux 6'"]);
-    assert_eq!(capture(&[interface(1, option(15, b"it's"))]), ["hardware option b\"it's\""]);
-    assert_eq!(capture(&[good[1].clone(), packet(&frame(&[8, 0], bench, outside), &option(1, b"hi"))]), ["address 192.168.1.1 outside the test bench", "comment option b'hi'"]);
+    assert_eq!(capture(&[section([option(3, b"Linux 6"), option(0, b""), option(2, b"x")].concat())]), ["OS option \"Linux 6\""]);
+    assert_eq!(capture(&[interface(1, option(15, b"it's"))]), ["hardware option \"it's\""]);
+    assert_eq!(capture(&[good[1].clone(), packet(&frame(&[8, 0], bench, outside), &option(1, b"hi"))]), ["address 192.168.1.1 outside the test bench", "comment option \"hi\""]);
     assert_eq!(capture(&[good[1].clone(), packet(&frame(&[0x81, 0, 0, 1, 0x86, 0xdd], bench, bench), &[])]), ["ethertype 0x86dd not allowed"]);
     assert_eq!(capture(&[good[1].clone(), packet(&[0; 13], &[])]), ["truncated packet at 32"]);
     assert_eq!(capture(&[interface(113, vec![]), packet(&[0; 40], &[])]), ["link type 113 not allowed"]);
@@ -238,7 +238,7 @@ fn a_push_is_checked_for_what_it_adds_only() {
     let third = commit(&repo, "dir/c", "the Zorb", "by Zorb");
     let blob = git(&repo, &["rev-parse", "HEAD:dir/c"]);
     let report = format!(
-        "dir/c ({}): rule 2 private name: 'Zorb' in …the Zorb…\ncommit {} message: rule 2 private name: 'Zorb' in …by Zorb …\n\nprivacy-check: 2 findings; nothing was pushed. See AGENTS.md § Publishing.\n",
+        "dir/c ({}): rule 2 private name: \"Zorb\" in …the Zorb…\ncommit {} message: rule 2 private name: \"Zorb\" in …by Zorb …\n\nprivacy-check: 2 findings; nothing was pushed. See AGENTS.md § Publishing.\n",
         &blob[..10],
         &third[..10]
     );
@@ -263,7 +263,7 @@ fn all_reads_every_commit_and_ref() {
         [
             &format!("notes.jsonl ({}): rule 5 brief or transcript: path notes.jsonl", &blob[..10]),
             &format!("commit {}: rule 6 identity: Someone <noreply@anthropic.com>", &amended[..10]),
-            "ref refs/heads/zorb: rule 2 private name: 'zorb' in …refs/heads/zorb…",
+            "ref refs/heads/zorb: rule 2 private name: \"zorb\" in …refs/heads/zorb…",
             "",
             "privacy-check: 3 findings; nothing was pushed. See AGENTS.md § Publishing."
         ]

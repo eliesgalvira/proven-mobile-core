@@ -14,7 +14,6 @@
 //! ```
 
 use crate::pcapng::{blocks, u16_at, Packet, ETHERNET, INTERFACE, PACKET, SECTION, STATISTICS};
-use crate::pyfmt::{bytes_repr, str_repr};
 use crate::repo::{git, Objects};
 use crate::rx;
 use base64::alphabet::STANDARD;
@@ -28,7 +27,6 @@ use std::io::{BufRead, Cursor, Read};
 use std::net::Ipv4Addr;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 
 type Result<T> = std::result::Result<T, String>;
@@ -296,7 +294,7 @@ impl Checker {
     fn report(&mut self, rule: &str, place: &str, text: &str, at: Range<usize>) {
         let start = text[..at.start].char_indices().rev().take(40).last().map_or(at.start, |(i, _)| i);
         let end = text[at.end..].char_indices().nth(40).map_or(text.len(), |(i, _)| at.end + i);
-        self.find(format!("{place}: rule {rule}: {} in …{}…", str_repr(&text[at]), text[start..end].replace('\n', " ")));
+        self.find(format!("{place}: rule {rule}: {:?} in …{}…", &text[at], text[start..end].replace('\n', " ")));
     }
 
     fn report_each<'t>(&mut self, rule: &str, place: &str, text: &'t str, found: impl Iterator<Item = Match<'t>>) {
@@ -417,7 +415,7 @@ impl Checker {
             let length = usize::from(length);
             let value = &options[4..options.len().min(4 + length)];
             if let Some((_, name)) = banned.iter().find(|(c, _)| *c == code) {
-                self.find(format!("{place}: rule 11 capture: {name} option {}", bytes_repr(&value[..value.len().min(60)])));
+                self.find(format!("{place}: rule 11 capture: {name} option {:?}", String::from_utf8_lossy(&value[..value.len().min(60)])));
             }
             if let Some((_, name)) = allowed.filter(|(c, _)| *c == code) {
                 self.text(&format!("{place} (capture {name})"), &String::from_utf8_lossy(value), None);
@@ -486,14 +484,10 @@ impl Checker {
 
     fn reference(&mut self, dir: &Path, name: &str, tip: &str) {
         self.text(&format!("ref {name}"), name, None);
-        for old in OLD_HISTORY.iter().filter(|c| succeeds(dir, &["cat-file", "-e", &format!("{c}^{{commit}}")]) && succeeds(dir, &["merge-base", "--is-ancestor", c, tip])) {
+        for old in OLD_HISTORY.iter().filter(|c| git(dir, &["cat-file", "-e", &format!("{c}^{{commit}}")]).is_ok() && git(dir, &["merge-base", "--is-ancestor", c, tip]).is_ok()) {
             self.find(format!("{name}: rule 12 old history: contains {}, from before the history rewrite", &old[..10]));
         }
     }
-}
-
-fn succeeds(dir: &Path, args: &[&str]) -> bool {
-    Command::new("git").current_dir(dir).args(args).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
 /// `pmc-tools privacy-check <remote>` on the ref lines git gives a pre-push hook, or `--all`.
@@ -516,7 +510,7 @@ pub fn run(dir: &Path, remote: &str, pushed: impl BufRead) -> Result<bool> {
             checker.reference(dir, name, local);
             let remotes = format!("--remotes={remote}");
             let mut revisions = vec![local, "--not", &remotes];
-            revisions.extend((known != NO_COMMIT && succeeds(dir, &["cat-file", "-e", known])).then_some(known));
+            revisions.extend((known != NO_COMMIT && git(dir, &["cat-file", "-e", known]).is_ok()).then_some(known));
             checker.revisions(dir, &revisions)?;
         }
     }
