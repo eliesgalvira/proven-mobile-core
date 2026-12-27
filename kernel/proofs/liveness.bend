@@ -5286,6 +5286,8 @@ def Lw.gave_up(+st: S.State, +req: S.Req) -> {Lv.okf(st, Up.N4.gave_up(st, req))
       {==}
     case S.Heartbeat{stamp}:
       Lv.also(st, Up.N4.start(st), [N.Note{F.Warn{}, "PFCP: no Heartbeat Response; association with the UPF lost"}], Lw.n4_start(st), {==}, {==}, {==})
+    case S.Probe{stamp}:
+      Lv.also(st, Up.N4.start(st), [N.Note{F.Warn{}, "PFCP: no Association Update Response; association with the UPF lost"}], Lw.n4_start(st), {==}, {==}, {==})
 
 def Lw.wait_again(+st: S.State, +req: S.Req, +request: B.Bytes(), +seq: U32, +resent: U32, +r2: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{req, request, seq, resent} : S.Link}) -> {Lv.okf(st, Up.N4.wait(req, request, seq, r2)) == True{} : Bool}:
   match req:
@@ -5293,6 +5295,8 @@ def Lw.wait_again(+st: S.State, +req: S.Req, +request: B.Bytes(), +seq: U32, +re
       {==}
     case S.Heartbeat{+stamp}:
       Lv.linked_at(st, S.Waiting{S.Heartbeat{stamp}, request, seq, r2}, S.Waiting{S.Heartbeat{stamp}, request, seq, resent}, el, {==})
+    case S.Probe{+stamp}:
+      Lv.linked_at(st, S.Waiting{S.Probe{stamp}, request, seq, r2}, S.Waiting{S.Probe{stamp}, request, seq, resent}, el, {==})
 
 def Lw.again(+st: S.State, +req: S.Req, +request: B.Bytes(), +seq: U32, +resent: U32, +more: Bool, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{req, request, seq, resent} : S.Link}) -> {Lv.okf(st, Up.N4.again(st, req, request, seq, resent, more)) == True{} : Bool}:
   match more:
@@ -6185,6 +6189,8 @@ def Lw.assoc_for(+st: S.State, +link: S.Link, +msg: Pf.Msg) -> {Lv.okf(st, Up.N4
       Lw.assoc_seq(st, msg, S.Seq.answers(Pf.Msg.seq(msg), seq))
     case S.Waiting{S.Heartbeat{stamp}, request, seq, resent}:
       {==}
+    case S.Waiting{S.Probe{stamp}, request, seq, resent}:
+      {==}
     case S.Paused{}:
       {==}
     case S.Clearing{}:
@@ -6192,10 +6198,25 @@ def Lw.assoc_for(+st: S.State, +link: S.Link, +msg: Pf.Msg) -> {Lv.okf(st, Up.N4
     case S.Up{stamp}:
       {==}
 
-def Lw.alive_as(+st: S.State, +known: Maybe<&2, U32>, +request: B.Bytes(), +q: U32, +resent: U32, +s: U32, +c: Cmp, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}) -> {Lv.okf(st, Up.N4.alive_as(st, s, c)) == True{} : Bool}:
+def Lw.probe_with(+st: S.State, +known: Maybe<&2, U32>, +request: B.Bytes(), +q: U32, +resent: U32, +s: U32, +cfg: Maybe<&2, S.Cfg>, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}) -> {Lv.okf(st, Up.N4.probe_with(st, s, cfg)) == True{} : Bool}:
+  match cfg:
+    case None{}:
+      Lv.linked_at(st, S.Up{s}, S.Waiting{S.Heartbeat{known}, request, q, resent}, el, {==})
+    case Some{+c}:
+      +seq = S.State.pfcp_seq(st)
+      Lv.join(st, (S.Aside{S.BumpSeq{1}}, []), Up.N4.wait(S.Probe{s}, Up.N4.assoc_update(c, seq), seq, 0), {==}, Lv.linked_at(st, S.Waiting{S.Probe{s}, Up.N4.assoc_update(c, seq), seq, 0}, S.Waiting{S.Heartbeat{known}, request, q, resent}, el, {==}), {==})
+
+def Lw.alive_ok(+st: S.State, +known: Maybe<&2, U32>, +request: B.Bytes(), +q: U32, +resent: U32, +s: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}) -> {Lv.okf(st, Up.N4.alive_ok(st, known, s)) == True{} : Bool}:
+  match known:
+    case None{}:
+      Lv.linked_at(st, S.Up{s}, S.Waiting{S.Heartbeat{None{}}, request, q, resent}, el, {==})
+    case Some{+h}:
+      Lw.probe_with(st, Some{h}, request, q, resent, s, S.State.config(st), el)
+
+def Lw.alive_as(+st: S.State, +known: Maybe<&2, U32>, +request: B.Bytes(), +q: U32, +resent: U32, +s: U32, +c: Cmp, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}) -> {Lv.okf(st, Up.N4.alive_as(st, known, s, c)) == True{} : Bool}:
   match c:
     case EQ{}:
-      Lv.linked_at(st, S.Up{s}, S.Waiting{S.Heartbeat{known}, request, q, resent}, el, {==})
+      Lw.alive_ok(st, known, request, q, resent, s, el)
     case GT{}:
       Lw.restarted(st)
     case LT{}:
@@ -6223,6 +6244,54 @@ def Lw.alive_for(+st: S.State, +link: S.Link, +msg: Pf.Msg, +el: {S.N4.link(S.St
       {==}
     case S.Waiting{S.Heartbeat{+known}, +request, +q, +resent}:
       Lw.alive_seq(st, known, request, q, resent, Up.N4.stamp(msg), S.Seq.answers(Pf.Msg.seq(msg), q), el)
+    case S.Waiting{S.Probe{stamp}, request, s, resent}:
+      {==}
+    case S.Paused{}:
+      {==}
+    case S.Clearing{}:
+      {==}
+    case S.Up{stamp}:
+      {==}
+
+def Lw.probe_other(+st: S.State, +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, +cause: Maybe<&2, U32>, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Probe{h}, request, q, resent} : S.Link}) -> {Lv.okf(st, Up.N4.probe_other(h, cause)) == True{} : Bool}:
+  match cause:
+    case None{}:
+      {==}
+    case Some{+c}:
+      Lv.also(st, Up.N4.keep_up(h), [N.Note{F.Warn{}, "PFCP: Association Update Response refused; keeping association"}], Lv.linked_at(st, S.Up{h}, S.Waiting{S.Probe{h}, request, q, resent}, el, {==}), {==}, {==}, {==})
+
+def Lw.probe_refused(+st: S.State, +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, +cause: Maybe<&2, U32>, +gone: Bool, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Probe{h}, request, q, resent} : S.Link}) -> {Lv.okf(st, Up.N4.probe_refused(st, h, cause, gone)) == True{} : Bool}:
+  match gone:
+    case True{}:
+      Lv.also(st, Up.N4.start(st), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}], Lw.n4_start(st), {==}, {==}, {==})
+    case False{}:
+      Lw.probe_other(st, h, request, q, resent, cause, el)
+
+def Lw.probe_answer(+st: S.State, +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, +cause: Maybe<&2, U32>, +ok: Bool, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Probe{h}, request, q, resent} : S.Link}) -> {Lv.okf(st, Up.N4.probe_answer(st, h, cause, ok)) == True{} : Bool}:
+  match ok:
+    case True{}:
+      Lv.linked_at(st, S.Up{h}, S.Waiting{S.Probe{h}, request, q, resent}, el, {==})
+    case False{}:
+      Lw.probe_refused(st, h, request, q, resent, cause, Up.N4.none_there(cause), el)
+
+def Lw.probe_seq(+st: S.State, +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, +msg: Pf.Msg, +ok: Bool, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Probe{h}, request, q, resent} : S.Link}) -> {Lv.okf(st, Up.N4.probe_seq(st, h, msg, ok)) == True{} : Bool}:
+  match ok:
+    case True{}:
+      +c = Up.N4.cause(msg)
+      Lw.probe_answer(st, h, request, q, resent, c, Up.N4.accepted(c), el)
+    case False{}:
+      {==}
+
+def Lw.probe_for(+st: S.State, +link: S.Link, +msg: Pf.Msg, +el: {S.N4.link(S.State.n4(st)) == link : S.Link}) -> {Lv.okf(st, Up.N4.probe_for(st, link, msg)) == True{} : Bool}:
+  match link:
+    case S.Idle{}:
+      {==}
+    case S.Waiting{S.Setup{}, request, s, resent}:
+      {==}
+    case S.Waiting{S.Heartbeat{known}, request, s, resent}:
+      {==}
+    case S.Waiting{S.Probe{+h}, +request, +q, +resent}:
+      Lw.probe_seq(st, h, request, q, resent, msg, S.Seq.answers(Pf.Msg.seq(msg), q), el)
     case S.Paused{}:
       {==}
     case S.Clearing{}:
@@ -6254,6 +6323,15 @@ def Dw.k4(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, +eo: {U32
       +kind = Pf.Msg.kind(msg)
       Dw.fine(ok, st, Gsm.Gsm.pfcp_k5(st, msg, kind, U32.is_eq(kind, Pf.Type.session_establishment_response())), Lw.pfcp_k5(st, msg, kind, U32.is_eq(kind, Pf.Type.session_establishment_response())), lift, settled)
 
+def Dw.k3b(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, lift: Dw.Lift(ok, st), answered: {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_k3b(st, msg, Pf.Msg.kind(msg), b)):
+  match b:
+    case True{}:
+      +link = S.N4.link(S.State.n4(st))
+      +o = Up.N4.probe_for(st, link, msg)
+      lift(o, Lv.ok_of(st, o, Lw.probe_for(st, link, msg, {==})))
+    case False{}:
+      Dw.k4(ok, st, msg, U32.is_eq(Pf.Msg.kind(msg), Pf.Type.session_deletion_response()), {==}, lift, answered, settled)
+
 def Dw.k3(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, lift: Dw.Lift(ok, st), answered: {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_k3(st, msg, Pf.Msg.kind(msg), b)):
   match b:
     case True{}:
@@ -6261,7 +6339,7 @@ def Dw.k3(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, lift: Dw.
       +o = Up.N4.assoc_for(st, link, msg)
       lift(o, Lv.ok_of(st, o, Lw.assoc_for(st, link, msg)))
     case False{}:
-      Dw.k4(ok, st, msg, U32.is_eq(Pf.Msg.kind(msg), Pf.Type.session_deletion_response()), {==}, lift, answered, settled)
+      Dw.k3b(ok, st, msg, U32.is_eq(Pf.Msg.kind(msg), Pf.Type.association_update_response()), lift, answered, settled)
 
 def Dw.k2(-ok: N.GOut() -> Type, +st: S.State, +msg: Pf.Msg, +b: Bool, lift: Dw.Lift(ok, st), answered: {Pf.Msg.kind(msg) == 55 : U32} -> ok(Gsm.Gsm.deleted(st, msg, S.Sessions.by_seq(Pf.Msg.seq(msg), S.State.sessions(st)))), settled: Dw.Settled(ok, st)) -> ok(Gsm.Gsm.pfcp_k2(st, msg, Pf.Msg.kind(msg), b)):
   match b:

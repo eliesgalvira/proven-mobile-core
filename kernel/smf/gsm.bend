@@ -852,12 +852,19 @@ def Gsm.pfcp_k4(+st: S.State, +msg: Pf.Msg, +kind: U32, ok: Bool) -> N.GOut():
     case False{}:
       Gsm.pfcp_k5(st, msg, kind, U32.is_eq(kind, Pf.Type.session_establishment_response()))
 
+def Gsm.pfcp_k3b(+st: S.State, +msg: Pf.Msg, +kind: U32, ok: Bool) -> N.GOut():
+  match ok:
+    case True{}:
+      Up.N4.probe_response(st, msg)
+    case False{}:
+      Gsm.pfcp_k4(st, msg, kind, U32.is_eq(kind, Pf.Type.session_deletion_response()))
+
 def Gsm.pfcp_k3(+st: S.State, +msg: Pf.Msg, +kind: U32, ok: Bool) -> N.GOut():
   match ok:
     case True{}:
       Up.N4.assoc_response(st, msg)
     case False{}:
-      Gsm.pfcp_k4(st, msg, kind, U32.is_eq(kind, Pf.Type.session_deletion_response()))
+      Gsm.pfcp_k3b(st, msg, kind, U32.is_eq(kind, Pf.Type.association_update_response()))
 
 def Gsm.pfcp_k2(+st: S.State, +msg: Pf.Msg, +kind: U32, ok: Bool) -> N.GOut():
   match ok:

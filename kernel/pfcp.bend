@@ -23,6 +23,12 @@ def Type.association_setup_request() -> U32:
 def Type.association_setup_response() -> U32:
   6
 
+def Type.association_update_request() -> U32:
+  7
+
+def Type.association_update_response() -> U32:
+  8
+
 def Type.session_establishment_request() -> U32:
   50
 

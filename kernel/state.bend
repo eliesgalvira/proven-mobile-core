@@ -978,11 +978,13 @@ def Session.owned(+s: Session, +ues: Tb.Table(Ue)) -> Bool:
   Bool.or(Bool.not(Tb.Table.present(U32, Session.tag(s))), Tb.Table.has(Ue, Session.ue(s), ues))
 
 # The PFCP request the SMF waits on the answer to: an Association Setup
-# Request, or a Heartbeat Request while the association is up, with the UPF's
-# Recovery Time Stamp, once an answer to one has given it.
+# Request, a Heartbeat Request while the association is up (with the UPF's
+# Recovery Time Stamp once known), or an Association Update Request verifying
+# that the UPF still holds the association after a same-stamp Heartbeat Response.
 type Req is Data:
   Setup{}
   Heartbeat{stamp: Maybe<&2, U32>}
+  Probe{stamp: U32}
 
 # The PFCP association with the UPF, which the SMF starts: waiting on the
 # answer to a request (its bytes, its sequence number and how often it was
