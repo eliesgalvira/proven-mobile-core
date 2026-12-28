@@ -81,6 +81,8 @@ def Us.assoc_for(+st: S.State, +msg: Pf.Msg, +l: S.Link) -> {PSm.Ex.still(N.Out.
       Us.assoc_seq(st, msg, S.Seq.answers(Pf.Msg.seq(msg), seq))
     case S.Waiting{S.Heartbeat{+known}, +request, +seq, +resent}:
       {==}
+    case S.Waiting{S.Probe{+stamp}, +request, +seq, +resent}:
+      {==}
     case S.Paused{}:
       {==}
     case S.Clearing{}:
@@ -88,10 +90,24 @@ def Us.assoc_for(+st: S.State, +msg: Pf.Msg, +l: S.Link) -> {PSm.Ex.still(N.Out.
     case S.Up{+known}:
       {==}
 
-def Us.alive_as(+st: S.State, +v: U32, +c: Cmp) -> {PSm.Ex.still(N.Out.tx(Up.N4.alive_as(st, v, c))) == True{} : Bool}:
+def Us.probe_with(+st: S.State, +v: U32, +cfg: Maybe<&2, S.Cfg>) -> {PSm.Ex.still(N.Out.tx(Up.N4.probe_with(st, v, cfg))) == True{} : Bool}:
+  match cfg:
+    case None{}:
+      {==}
+    case Some{c}:
+      {==}
+
+def Us.alive_ok(+st: S.State, +known: Maybe<&2, U32>, +v: U32) -> {PSm.Ex.still(N.Out.tx(Up.N4.alive_ok(st, known, v))) == True{} : Bool}:
+  match known:
+    case None{}:
+      {==}
+    case Some{h}:
+      Us.probe_with(st, v, S.State.config(st))
+
+def Us.alive_as(+st: S.State, +known: Maybe<&2, U32>, +v: U32, +c: Cmp) -> {PSm.Ex.still(N.Out.tx(Up.N4.alive_as(st, known, v, c))) == True{} : Bool}:
   match c:
     case EQ{}:
-      {==}
+      Us.alive_ok(st, known, v)
     case GT{}:
       Us.restarted(st)
     case LT{}:
@@ -102,7 +118,7 @@ def Us.alive_stamp(+st: S.State, +known: Maybe<&2, U32>, +stamp: Maybe<&2, U32>)
     case None{}:
       {==}
     case Some{+v}:
-      Us.alive_as(st, v, Up.N4.stamp_cmp(known, v))
+      Us.alive_as(st, known, v, Up.N4.stamp_cmp(known, v))
 
 def Us.alive_seq(+st: S.State, +known: Maybe<&2, U32>, +stamp: Maybe<&2, U32>, +ok: Bool) -> {PSm.Ex.still(N.Out.tx(Up.N4.alive_seq(st, known, stamp, ok))) == True{} : Bool}:
   match ok:
@@ -119,6 +135,8 @@ def Us.alive_for(+st: S.State, +msg: Pf.Msg, +l: S.Link) -> {PSm.Ex.still(N.Out.
       {==}
     case S.Waiting{S.Heartbeat{+known}, +request, +seq, +resent}:
       Us.alive_seq(st, known, Up.N4.stamp(msg), S.Seq.answers(Pf.Msg.seq(msg), seq))
+    case S.Waiting{S.Probe{+stamp}, +request, +seq, +resent}:
+      {==}
     case S.Paused{}:
       {==}
     case S.Clearing{}:
@@ -147,20 +165,71 @@ def Us.keeps(+st: S.State, +o: N.GOut(), +h: {PSm.Ex.still(N.Out.tx(o)) == True{
     case (+tx, +acts):
       (PSm.Ex.sessions(tx, st, h), PSm.Ex.ues(tx, st, h))
 
-def Us.kind_if(+st: S.State, +msg: Pf.Msg, +a: Bool, +ea: {U32.is_eq(Pf.Msg.kind(msg), 1) == a : Bool}, +b: Bool, +eb: {U32.is_eq(Pf.Msg.kind(msg), 2) == b : Bool}, +h: {Bool.or(a, Bool.or(b, U32.is_eq(Pf.Msg.kind(msg), 6))) == True{} : Bool}) -> {PSm.Ex.still(N.Out.tx(Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)))) == True{} : Bool}:
-  match a b:
-    case True{} _:
+def Us.probe_other_still(+stamp: U32, +cause: Maybe<&2, U32>) -> {PSm.Ex.still(N.Out.tx(Up.N4.probe_other(stamp, cause))) == True{} : Bool}:
+  match cause:
+    case None{}:
+      {==}
+    case Some{+c}:
+      {==}
+
+def Us.probe_refused_still(+st: S.State, +stamp: U32, +cause: Maybe<&2, U32>, +gone: Bool) -> {PSm.Ex.still(N.Out.tx(Up.N4.probe_refused(st, stamp, cause, gone))) == True{} : Bool}:
+  match gone:
+    case True{}:
+      Us.also(Up.N4.start(st), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}], Us.start(st))
+    case False{}:
+      Us.probe_other_still(stamp, cause)
+
+def Us.probe_answer_still(+st: S.State, +stamp: U32, +cause: Maybe<&2, U32>, +ok: Bool) -> {PSm.Ex.still(N.Out.tx(Up.N4.probe_answer(st, stamp, cause, ok))) == True{} : Bool}:
+  match ok:
+    case True{}:
+      {==}
+    case False{}:
+      Us.probe_refused_still(st, stamp, cause, Up.N4.none_there(cause))
+
+def Us.probe_seq_still(+st: S.State, +stamp: U32, +msg: Pf.Msg, +ok: Bool) -> {PSm.Ex.still(N.Out.tx(Up.N4.probe_seq(st, stamp, msg, ok))) == True{} : Bool}:
+  match ok:
+    case True{}:
+      Us.probe_answer_still(st, stamp, Up.N4.cause(msg), Up.N4.accepted(Up.N4.cause(msg)))
+    case False{}:
+      {==}
+
+def Us.probe_for_still(+st: S.State, +msg: Pf.Msg, +l: S.Link) -> {PSm.Ex.still(N.Out.tx(Up.N4.probe_for(st, l, msg))) == True{} : Bool}:
+  match l:
+    case S.Idle{}:
+      {==}
+    case S.Waiting{S.Setup{}, request, +seq, resent}:
+      {==}
+    case S.Waiting{S.Heartbeat{+known}, +request, +seq, +resent}:
+      {==}
+    case S.Waiting{S.Probe{+stamp}, +request, +seq, +resent}:
+      Us.probe_seq_still(st, stamp, msg, S.Seq.answers(Pf.Msg.seq(msg), seq))
+    case S.Paused{}:
+      {==}
+    case S.Clearing{}:
+      {==}
+    case S.Up{+known}:
+      {==}
+
+def Us.probed_out(+st: S.State, +msg: Pf.Msg, +ek: {Pf.Msg.kind(msg) == 8 : U32}) -> {Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)) == Up.N4.probe_for(st, S.N4.link(S.State.n4(st)), msg) : N.GOut()}:
+  (%Equal.sym(U32, Pf.Msg.kind(msg), 8, ek) : {Gsm.Gsm.pfcp_k1(st, msg, _, U32.is_eq(_, 1)) == Up.N4.probe_for(st, S.N4.link(S.State.n4(st)), msg) : N.GOut()}; {==})
+
+def Us.kind_if(+st: S.State, +msg: Pf.Msg, +a: Bool, +ea: {U32.is_eq(Pf.Msg.kind(msg), 1) == a : Bool}, +b: Bool, +eb: {U32.is_eq(Pf.Msg.kind(msg), 2) == b : Bool}, +c: Bool, +ec: {U32.is_eq(Pf.Msg.kind(msg), 6) == c : Bool}, +h: {Bool.or(a, Bool.or(b, Bool.or(c, U32.is_eq(Pf.Msg.kind(msg), 8)))) == True{} : Bool}) -> {PSm.Ex.still(N.Out.tx(Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)))) == True{} : Bool}:
+  match a b c:
+    case True{} _ _:
       +e = P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 1, ea)
       (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.asked_by(st, Pf.Msg.seq(msg), Up.N4.stamp(msg)), Us.request(st, msg, e)) : {PSm.Ex.still(N.Out.tx(_)) == True{} : Bool}; Us.asked_by(st, Pf.Msg.seq(msg), Up.N4.stamp(msg)))
-    case False{} True{}:
+    case False{} True{} _:
       +e = P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 2, eb)
       (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg), Us.response(st, msg, e)) : {PSm.Ex.still(N.Out.tx(_)) == True{} : Bool}; Us.alive_for(st, msg, S.N4.link(S.State.n4(st))))
-    case False{} False{}:
-      +e = P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 6, h)
+    case False{} False{} True{}:
+      +e = P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 6, ec)
       (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.assoc_for(st, S.N4.link(S.State.n4(st)), msg), Us.taken(st, msg, e)) : {PSm.Ex.still(N.Out.tx(_)) == True{} : Bool}; Us.assoc_for(st, msg, S.N4.link(S.State.n4(st))))
+    case False{} False{} False{}:
+      +e = P.U32.eq_of_is_eq(Pf.Msg.kind(msg), 8, h)
+      (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.probe_for(st, S.N4.link(S.State.n4(st)), msg), Us.probed_out(st, msg, e)) : {PSm.Ex.still(N.Out.tx(_)) == True{} : Bool}; Us.probe_for_still(st, msg, S.N4.link(S.State.n4(st))))
 
 def L.smf.upf.node_keeps(st, entropy, len, bytes, msg, rest, em, ek):
-  (%Us.read(st, entropy, len, bytes, msg, rest, em) : {S.State.sessions(K.Kernel.state(_)) == S.State.sessions(st) : Tb.Table(S.Session)} & {S.State.ues(K.Kernel.state(_)) == S.State.ues(st) : Tb.Table(S.Ue)}; Us.keeps(st, Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Us.kind_if(st, msg, U32.is_eq(Pf.Msg.kind(msg), 1), {==}, U32.is_eq(Pf.Msg.kind(msg), 2), {==}, ek)))
+  (%Us.read(st, entropy, len, bytes, msg, rest, em) : {S.State.sessions(K.Kernel.state(_)) == S.State.sessions(st) : Tb.Table(S.Session)} & {S.State.ues(K.Kernel.state(_)) == S.State.ues(st) : Tb.Table(S.Ue)}; Us.keeps(st, Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Us.kind_if(st, msg, U32.is_eq(Pf.Msg.kind(msg), 1), {==}, U32.is_eq(Pf.Msg.kind(msg), 2), {==}, U32.is_eq(Pf.Msg.kind(msg), 6), {==}, ek)))
 
 def Us.set(+x: S.State, +l: S.Link) -> {S.N4.link(S.State.n4(S.Tx.apply(S.Aside{S.SetLink{l}}, x))) == l : S.Link}:
   match x:
@@ -190,12 +259,14 @@ def Us.heard_as(+st: S.State, +msg: Pf.Msg, +v: U32, +m: Maybe<&2, U32>, +c: Cmp
 def Us.stamp_at(+l: S.Link, +l0: S.Link, +el: {l == l0 : S.Link}) -> {Up.Link.stamp(l) == Up.Link.stamp(l0) : Maybe<&2, U32>}:
   Equal.cong(S.Link, Maybe<&2, U32>, x => Up.Link.stamp(x), l, l0, el)
 
-def Us.stamp_known(+l: S.Link, +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, e: Either<&2, &2, {l == S.Up{h} : S.Link}, {l == S.Waiting{S.Heartbeat{Some{h}}, request, q, resent} : S.Link}>) -> {Up.Link.stamp(l) == Some{h} : Maybe<&2, U32>}:
+def Us.stamp_known(+l: S.Link, +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, e: Either<&2, &2, {l == S.Up{h} : S.Link}, Either<&2, &2, {l == S.Waiting{S.Heartbeat{Some{h}}, request, q, resent} : S.Link}, {l == S.Waiting{S.Probe{h}, request, q, resent} : S.Link}>>) -> {Up.Link.stamp(l) == Some{h} : Maybe<&2, U32>}:
   match e:
     case Inl{+el}:
       Us.stamp_at(l, S.Up{h}, el)
-    case Inr{+el}:
+    case Inr{Inl{+el}}:
       Us.stamp_at(l, S.Waiting{S.Heartbeat{Some{h}}, request, q, resent}, el)
+    case Inr{Inr{+el}}:
+      Us.stamp_at(l, S.Waiting{S.Probe{h}, request, q, resent}, el)
 
 def Us.unread(+msg: Pf.Msg, +t: T.Tlv, +bad: B.Err, +et: {T.Tlvs.find(96, Pf.Msg.ies(msg)) == Some{t} : Maybe<&2, T.Tlv>}, +er: {Pf.Word.read(T.Tlv.body(t)) == Fail{bad} : Result<&2, &2, B.Err, U32>}) -> {Up.N4.stamp(msg) == None{} : Maybe<&2, U32>}:
   (%Equal.sym(Maybe<&2, T.Tlv>, T.Tlvs.find(96, Pf.Msg.ies(msg)), Some{t}, et) : {Up.N4.word_of(_) == None{} : Maybe<&2, U32>}; (%Equal.sym(Result<&2, &2, B.Err, U32>, Pf.Word.read(T.Tlv.body(t)), Fail{bad}, er) : {Up.N4.value_of(_) == None{} : Maybe<&2, U32>}; {==}))
@@ -228,20 +299,29 @@ def Us.answered_clearing(+st: S.State, +msg: Pf.Msg, +el: {S.N4.link(S.State.n4(
 def Us.answered_setup(+st: S.State, +msg: Pf.Msg, +request: B.Bytes(), +q: U32, +resent: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Setup{}, request, q, resent} : S.Link}) -> {N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)) == (st, []) : N.Step()}:
   (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Setup{}, request, q, resent}, el) : {N.Step.of(st, Up.N4.alive_for(st, _, msg)) == (st, []) : N.Step()}; {==})
 
+def Us.answered_probe(+st: S.State, +msg: Pf.Msg, +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Probe{h}, request, q, resent} : S.Link}) -> {N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)) == (st, []) : N.Step()}:
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Probe{h}, request, q, resent}, el) : {N.Step.of(st, Up.N4.alive_for(st, _, msg)) == (st, []) : N.Step()}; {==})
+
 def Us.same_seq(+n: U32, +q: U32, +eq: {U32.and(16777215, q) == n : U32}) -> {S.Seq.answers(n, q) == True{} : Bool}:
   (%Equal.sym(U32, U32.and(16777215, q), n, eq) : {U32.is_eq(_, n) == True{} : Bool}; P.U32.is_eq_refl(n))
 
-def Us.answered_at(+st: S.State, +msg: Pf.Msg, +known: Maybe<&2, U32>, +request: B.Bytes(), +q: U32, +resent: U32, +t: T.Tlv, +v: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}, +eq: {U32.and(16777215, q) == Pf.Msg.seq(msg) : U32}, +et: {T.Tlvs.find(96, Pf.Msg.ies(msg)) == Some{t} : Maybe<&2, T.Tlv>}, +er: {Pf.Word.read(T.Tlv.body(t)) == Done{v} : Result<&2, &2, B.Err, U32>}, +c: Cmp, +ec: {Up.N4.stamp_cmp(known, v) == c : Cmp}) -> {N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)) == N.Step.of(st, Up.N4.alive_as(st, v, c)) : N.Step()}:
-  +T = N.Step.of(st, Up.N4.alive_as(st, v, c))
-  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Heartbeat{known}, request, q, resent}, el) : {N.Step.of(st, Up.N4.alive_for(st, _, msg)) == T : N.Step()}; (%Equal.sym(Bool, S.Seq.answers(Pf.Msg.seq(msg), q), True{}, Us.same_seq(Pf.Msg.seq(msg), q, eq)) : {N.Step.of(st, Up.N4.alive_seq(st, known, Up.N4.stamp(msg), _)) == T : N.Step()}; (%Equal.sym(Maybe<&2, U32>, Up.N4.stamp(msg), Some{v}, Us.stamp(msg, t, v, et, er)) : {N.Step.of(st, Up.N4.alive_stamp(st, known, _)) == T : N.Step()}; (%Equal.sym(Cmp, Up.N4.stamp_cmp(known, v), c, ec) : {N.Step.of(st, Up.N4.alive_as(st, v, _)) == T : N.Step()}; {==}))))
+def Us.answered_at(+st: S.State, +msg: Pf.Msg, +known: Maybe<&2, U32>, +request: B.Bytes(), +q: U32, +resent: U32, +t: T.Tlv, +v: U32, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}, +eq: {U32.and(16777215, q) == Pf.Msg.seq(msg) : U32}, +et: {T.Tlvs.find(96, Pf.Msg.ies(msg)) == Some{t} : Maybe<&2, T.Tlv>}, +er: {Pf.Word.read(T.Tlv.body(t)) == Done{v} : Result<&2, &2, B.Err, U32>}, +c: Cmp, +ec: {Up.N4.stamp_cmp(known, v) == c : Cmp}) -> {N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)) == N.Step.of(st, Up.N4.alive_as(st, known, v, c)) : N.Step()}:
+  +T = N.Step.of(st, Up.N4.alive_as(st, known, v, c))
+  (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Heartbeat{known}, request, q, resent}, el) : {N.Step.of(st, Up.N4.alive_for(st, _, msg)) == T : N.Step()}; (%Equal.sym(Bool, S.Seq.answers(Pf.Msg.seq(msg), q), True{}, Us.same_seq(Pf.Msg.seq(msg), q, eq)) : {N.Step.of(st, Up.N4.alive_seq(st, known, Up.N4.stamp(msg), _)) == T : N.Step()}; (%Equal.sym(Maybe<&2, U32>, Up.N4.stamp(msg), Some{v}, Us.stamp(msg, t, v, et, er)) : {N.Step.of(st, Up.N4.alive_stamp(st, known, _)) == T : N.Step()}; (%Equal.sym(Cmp, Up.N4.stamp_cmp(known, v), c, ec) : {N.Step.of(st, Up.N4.alive_as(st, known, v, _)) == T : N.Step()}; {==}))))
 
 # The answer to the Heartbeat Request outstanding with no stamp that reads.
 def Us.answered_bare(+st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +known: Maybe<&2, U32>, +request: B.Bytes(), +q: U32, +resent: U32, +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}, +ek: {Pf.Msg.kind(msg) == 2 : U32}, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}, +eq: {U32.and(16777215, q) == Pf.Msg.seq(msg) : U32}, +es: {Up.N4.stamp(msg) == None{} : Maybe<&2, U32>}) -> {K.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}:
   +T : N.Step() = (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}])
   (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {_ == T : N.Step()}; (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Heartbeat{known}, request, q, resent}, el) : {N.Step.of(st, Up.N4.alive_for(st, _, msg)) == T : N.Step()}; (%Equal.sym(Bool, S.Seq.answers(Pf.Msg.seq(msg), q), True{}, Us.same_seq(Pf.Msg.seq(msg), q, eq)) : {N.Step.of(st, Up.N4.alive_seq(st, known, Up.N4.stamp(msg), _)) == T : N.Step()}; (%Equal.sym(Maybe<&2, U32>, Up.N4.stamp(msg), None{}, es) : {N.Step.of(st, Up.N4.alive_stamp(st, known, _)) == T : N.Step()}; {==}))))
 
-def Us.is_up(+st: S.State, +v: U32) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.alive_as(st, v, EQ{}))))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(N.Step.of(st, Up.N4.alive_as(st, v, EQ{})))) == True{} : Bool}:
+def Us.is_up(+st: S.State, +v: U32) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.alive_as(st, None{}, v, EQ{}))))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(N.Step.of(st, Up.N4.alive_as(st, None{}, v, EQ{})))) == True{} : Bool}:
   (Us.set(st, S.Up{v}), {==})
+
+def Us.Probes(+st: S.State, +v: U32, +cfg: S.Cfg, +o: N.Step()) -> Type:
+  {S.N4.link(S.State.n4(K.Kernel.state(o))) == S.Waiting{S.Probe{v}, Up.N4.assoc_update(cfg, S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {K.Kernel.actions(o) == [N.Pfcp{None{}, Up.N4.assoc_update(cfg, S.State.pfcp_seq(st))}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}] : List<&2, N.Act>} & {S.State.pfcp_seq(K.Kernel.state(o)) == U32.add(S.State.pfcp_seq(st), 1) : U32}
+
+def Us.is_probed(+st: S.State, +h: U32, +v: U32, +cfg: S.Cfg, +eg: {S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>}) -> Us.Probes(st, v, cfg, N.Step.of(st, Up.N4.alive_as(st, Some{h}, v, EQ{}))):
+  (%Equal.sym(Maybe<&2, S.Cfg>, S.State.config(st), Some{cfg}, eg) : Us.Probes(st, v, cfg, N.Step.of(st, Up.N4.probe_with(st, v, _))); (Us.set(S.Tx.apply(S.Aside{S.BumpSeq{1}}, st), S.Waiting{S.Probe{v}, Up.N4.assoc_update(cfg, S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}), ({==}, Us.spent(st, S.Waiting{S.Probe{v}, Up.N4.assoc_update(cfg, S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}))))
 
 def Us.sends_more(+bs: B.Bytes(), +more: List<&2, N.Act>) -> {N.Acts.sends(bs, N.Pfcp{None{}, bs} <> more) == True{} : Bool}:
   P.Bool.or_l(B.bytes_eq(bs, bs), N.Acts.sends(bs, more), P.Bytes.eq_refl(bs))
@@ -249,25 +329,26 @@ def Us.sends_more(+bs: B.Bytes(), +more: List<&2, N.Act>) -> {N.Acts.sends(bs, N
 def Us.Gone(+st: S.State, +cfg: S.Cfg, +o: N.Step()) -> Type:
   {S.N4.link(S.State.n4(K.Kernel.state(o))) == S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0} : S.Link} & {N.Acts.sends(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), K.Kernel.actions(o)) == True{} : Bool} & {S.State.pfcp_seq(K.Kernel.state(o)) == U32.add(S.State.pfcp_seq(st), 1) : U32}
 
-def Us.is_gone(+st: S.State, +v: U32, +cfg: S.Cfg, +eg: {S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>}) -> Us.Gone(st, cfg, N.Step.of(st, Up.N4.alive_as(st, v, GT{}))):
+def Us.is_gone(+st: S.State, +known: Maybe<&2, U32>, +v: U32, +cfg: S.Cfg, +eg: {S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>}) -> Us.Gone(st, cfg, N.Step.of(st, Up.N4.alive_as(st, known, v, GT{}))):
   (%Equal.sym(Maybe<&2, S.Cfg>, S.State.config(st), Some{cfg}, eg) : Us.Gone(st, cfg, N.Step.of(st, N.Out.also(Up.N4.asked(st, S.State.pfcp_seq(st), 1, _), [N.Note{F.Warn{}, "PFCP: the UPF restarted; association asked for again"}]))); (Us.set(S.Tx.apply(S.Aside{S.BumpSeq{1}}, st), S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}), (Us.sends_more(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), [N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Warn{}, "PFCP: the UPF restarted; association asked for again"}]), Us.spent(st, S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}))))
 
 # What holds of the step of the answer to the Heartbeat Request outstanding.
-def Us.answered(-Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +known: Maybe<&2, U32>, +t: T.Tlv, +v: U32, +request: B.Bytes(), +q: U32, +resent: U32, +c: Cmp, +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}, +ek: {Pf.Msg.kind(msg) == 2 : U32}, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}, +eq: {U32.and(16777215, q) == Pf.Msg.seq(msg) : U32}, +et: {T.Tlvs.find(96, Pf.Msg.ies(msg)) == Some{t} : Maybe<&2, T.Tlv>}, +er: {Pf.Word.read(T.Tlv.body(t)) == Done{v} : Result<&2, &2, B.Err, U32>}, +ec: {Up.N4.stamp_cmp(known, v) == c : Cmp}, h: Q(N.Step.of(st, Up.N4.alive_as(st, v, c)))) -> Q(K.Kernel.step(st, F.PfcpData{len, bytes}, entropy)):
-  (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : Q(_); (%Equal.sym(N.Step(), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), N.Step.of(st, Up.N4.alive_as(st, v, c)), Us.answered_at(st, msg, known, request, q, resent, t, v, el, eq, et, er, c, ec)) : Q(_); h))
+def Us.answered(-Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +known: Maybe<&2, U32>, +t: T.Tlv, +v: U32, +request: B.Bytes(), +q: U32, +resent: U32, +c: Cmp, +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}, +ek: {Pf.Msg.kind(msg) == 2 : U32}, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Heartbeat{known}, request, q, resent} : S.Link}, +eq: {U32.and(16777215, q) == Pf.Msg.seq(msg) : U32}, +et: {T.Tlvs.find(96, Pf.Msg.ies(msg)) == Some{t} : Maybe<&2, T.Tlv>}, +er: {Pf.Word.read(T.Tlv.body(t)) == Done{v} : Result<&2, &2, B.Err, U32>}, +ec: {Up.N4.stamp_cmp(known, v) == c : Cmp}, h: Q(N.Step.of(st, Up.N4.alive_as(st, known, v, c)))) -> Q(K.Kernel.step(st, F.PfcpData{len, bytes}, entropy)):
+  (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : Q(_); (%Equal.sym(N.Step(), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), N.Step.of(st, Up.N4.alive_as(st, known, v, c)), Us.answered_at(st, msg, known, request, q, resent, t, v, el, eq, et, er, c, ec)) : Q(_); h))
 
 def L.smf.upf.heartbeat_answered(st, entropy, len, bytes, msg, rest, known, t, bad, v, h, request, q, resent, cfg, em, ek):
   (+el => +eq => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {_ == (st, []) : N.Step()}; Us.answered_other(st, msg, known, request, q, resent, el, eq)),
    +el => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {_ == (st, []) : N.Step()}; Us.answered_up(st, msg, h, el)),
    +el => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {_ == (st, []) : N.Step()}; Us.answered_clearing(st, msg, el)),
    +el => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {_ == (st, []) : N.Step()}; Us.answered_setup(st, msg, request, q, resent, el)),
+   +el => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.alive_for(st, S.N4.link(S.State.n4(st)), msg)), Us.answers(st, entropy, len, bytes, msg, rest, em, ek)) : {_ == (st, []) : N.Step()}; Us.answered_probe(st, msg, h, request, q, resent, el)),
    +el => +eq => +et => Us.answered_bare(st, entropy, len, bytes, msg, rest, known, request, q, resent, em, ek, el, eq, Us.unstamped(msg, et)),
    +el => +eq => +et => +er => Us.answered_bare(st, entropy, len, bytes, msg, rest, known, request, q, resent, em, ek, el, eq, Us.unread(msg, t, bad, et, er)),
    +eq => +et => +er => (
     +el => Us.answered(o => {S.N4.link(S.State.n4(K.Kernel.state(o))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(o)) == True{} : Bool}, st, entropy, len, bytes, msg, rest, None{}, t, v, request, q, resent, EQ{}, em, ek, el, eq, et, er, {==}, Us.is_up(st, v)),
-    +el => +ec => Us.answered(o => {S.N4.link(S.State.n4(K.Kernel.state(o))) == S.Up{v} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(o)) == True{} : Bool}, st, entropy, len, bytes, msg, rest, Some{h}, t, v, request, q, resent, EQ{}, em, ek, el, eq, et, er, ec, Us.is_up(st, v)),
+    +el => +ec => +eg => Us.answered(o => Us.Probes(st, v, cfg, o), st, entropy, len, bytes, msg, rest, Some{h}, t, v, request, q, resent, EQ{}, em, ek, el, eq, et, er, ec, Us.is_probed(st, h, v, cfg, eg)),
     +el => +ec => Us.answered(o => {o == (st, [N.Note{F.Warn{}, "PFCP: Heartbeat discarded, no Recovery Time Stamp or an old one"}]) : N.Step()}, st, entropy, len, bytes, msg, rest, Some{h}, t, v, request, q, resent, LT{}, em, ek, el, eq, et, er, ec, {==}),
-    +el => +ec => +eg => Us.answered(o => Us.Gone(st, cfg, o), st, entropy, len, bytes, msg, rest, Some{h}, t, v, request, q, resent, GT{}, em, ek, el, eq, et, er, ec, Us.is_gone(st, v, cfg, eg))))
+    +el => +ec => +eg => Us.answered(o => Us.Gone(st, cfg, o), st, entropy, len, bytes, msg, rest, Some{h}, t, v, request, q, resent, GT{}, em, ek, el, eq, et, er, ec, Us.is_gone(st, Some{h}, v, cfg, eg))))
 
 # The sessions of the last association stay to be given up
 # ----------------------------------------------------------
@@ -636,13 +717,15 @@ def Us.unassociated(+st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Byte
 def Us.set_up_at(+l: S.Link, +l0: S.Link, +el: {l == l0 : S.Link}) -> {Up.Link.set_up(l) == Up.Link.set_up(l0) : Bool}:
   Equal.cong(S.Link, Bool, x => Up.Link.set_up(x), l, l0, el)
 
-def Us.set_up(+l: S.Link, +h: U32, +known: Maybe<&2, U32>, +beat: B.Bytes(), +q: U32, +resent: U32, e: Either<&2, &2, {l == S.Up{h} : S.Link}, Either<&2, &2, {l == S.Waiting{S.Heartbeat{known}, beat, q, resent} : S.Link}, {l == S.Clearing{} : S.Link}>>) -> {Up.Link.set_up(l) == True{} : Bool}:
+def Us.set_up(+l: S.Link, +h: U32, +known: Maybe<&2, U32>, +beat: B.Bytes(), +q: U32, +resent: U32, e: Either<&2, &2, {l == S.Up{h} : S.Link}, Either<&2, &2, {l == S.Waiting{S.Heartbeat{known}, beat, q, resent} : S.Link}, Either<&2, &2, {l == S.Waiting{S.Probe{h}, beat, q, resent} : S.Link}, {l == S.Clearing{} : S.Link}>>>) -> {Up.Link.set_up(l) == True{} : Bool}:
   match e:
     case Inl{+el}:
       Us.set_up_at(l, S.Up{h}, el)
     case Inr{Inl{+el}}:
       Us.set_up_at(l, S.Waiting{S.Heartbeat{known}, beat, q, resent}, el)
-    case Inr{Inr{+el}}:
+    case Inr{Inr{Inl{+el}}}:
+      Us.set_up_at(l, S.Waiting{S.Probe{h}, beat, q, resent}, el)
+    case Inr{Inr{Inr{+el}}}:
       Us.set_up_at(l, S.Clearing{}, el)
 
 def L.smf.upf.unassociated(st, entropy, len, bytes, msg, rest, skey, s, guard, pti, accept, request, h, known, beat, q, resent, cfg, em, ec, eu, eg, ez, es, ep):
@@ -1410,6 +1493,11 @@ def L.smf.upf.sessions_lost(st, entropy, skey, s, j, ue, ctx, keys, dl, ul, nh, 
 def Us.Sends(+st: S.State, +req: S.Req, +request: B.Bytes(), +notes: List<&2, N.Act>, +o: N.Step()) -> Type:
   {S.N4.link(S.State.n4(K.Kernel.state(o))) == S.Waiting{req, request, S.State.pfcp_seq(st), 0} : S.Link} & {K.Kernel.actions(o) == N.Pfcp{None{}, request} <> N.TimerStart{None{}, 0, Up.N4.t1_ms()} <> notes : List<&2, N.Act>} & {S.State.pfcp_seq(K.Kernel.state(o)) == U32.add(S.State.pfcp_seq(st), 1) : U32}
 
+def Us.kept_seq(+x: S.State, +l: S.Link) -> {S.State.pfcp_seq(S.Tx.apply(S.Aside{S.SetLink{l}}, x)) == S.State.pfcp_seq(x) : U32}:
+  match x:
+    case S.State{config, subs, assocs, ues, sessions, pfcp_seq, next_ue, n4}:
+      {==}
+
 def Us.sent_on(-Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +l: S.Link, +et: {Tb.Table.get(S.Ue, 0, S.State.ues(st)) == None{} : Maybe<&2, S.Ue>}, +ez: {Tb.Table.get(S.Session, 0, S.State.sessions(st)) == None{} : Maybe<&2, S.Session>}, +el: {S.N4.link(S.State.n4(st)) == l : S.Link}, h: Q(N.Step.of(st, Gsm.Gsm.node_fired(st, l)))) -> Q(K.Kernel.step(st, F.TimerFired{0}, entropy)):
   (%Equal.sym(N.Step(), K.Kernel.step(st, F.TimerFired{0}, entropy), N.Step.of(st, Gsm.Gsm.node_fired(st, l)), Us.fires(st, entropy, l, et, ez, el)) : Q(_); h)
 
@@ -1417,6 +1505,34 @@ def L.smf.upf.timer_requests(st, entropy, h, known, request, q, resent, cfg, et,
   (+el => Us.sent_on(o => Us.Sends(st, S.Heartbeat{Some{h}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), [], o), st, entropy, S.Up{h}, et, ez, el, (Us.set(S.Tx.apply(S.Aside{S.BumpSeq{1}}, st), S.Waiting{S.Heartbeat{Some{h}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}), ({==}, Us.spent(st, S.Waiting{S.Heartbeat{Some{h}}, Up.N4.heartbeat(1, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0})))),
    +el => +eg => Us.sent_on(o => Us.Sends(st, S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), [], o), st, entropy, S.Paused{}, et, ez, el, (%Equal.sym(Maybe<&2, S.Cfg>, S.State.config(st), Some{cfg}, eg) : Us.Sends(st, S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), [], N.Step.of(st, Up.N4.asked(st, S.State.pfcp_seq(st), 1, _))); (Us.set(S.Tx.apply(S.Aside{S.BumpSeq{1}}, st), S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}), ({==}, Us.spent(st, S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}))))),
    +el => +er => +eg => Us.sent_on(o => Us.Sends(st, S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), [N.Note{F.Warn{}, "PFCP: no Heartbeat Response; association with the UPF lost"}], o), st, entropy, S.Waiting{S.Heartbeat{known}, request, q, resent}, et, ez, el, (%Equal.sym(Bool, U32.is_lt(resent, Up.N4.n1()), False{}, er) : Us.Sends(st, S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), [N.Note{F.Warn{}, "PFCP: no Heartbeat Response; association with the UPF lost"}], N.Step.of(st, Up.N4.again(st, S.Heartbeat{known}, request, q, resent, _))); (%Equal.sym(Maybe<&2, S.Cfg>, S.State.config(st), Some{cfg}, eg) : Us.Sends(st, S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), [N.Note{F.Warn{}, "PFCP: no Heartbeat Response; association with the UPF lost"}], N.Step.of(st, N.Out.also(Up.N4.asked(st, S.State.pfcp_seq(st), 1, _), [N.Note{F.Warn{}, "PFCP: no Heartbeat Response; association with the UPF lost"}]))); (Us.set(S.Tx.apply(S.Aside{S.BumpSeq{1}}, st), S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}), ({==}, Us.spent(st, S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0})))))))
+
+# Association Update Response (kind 8) and probe retries
+# ------------------------------------------------------
+def Us.probe_step(+st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}, +ek: {Pf.Msg.kind(msg) == 8 : U32}) -> {K.Kernel.step(st, F.PfcpData{len, bytes}, entropy) == N.Step.of(st, Up.N4.probe_for(st, S.N4.link(S.State.n4(st)), msg)) : N.Step()}:
+  (%Us.read(st, entropy, len, bytes, msg, rest, em) : {_ == N.Step.of(st, Up.N4.probe_for(st, S.N4.link(S.State.n4(st)), msg)) : N.Step()}; (%Equal.sym(N.GOut(), Gsm.Gsm.pfcp_k1(st, msg, Pf.Msg.kind(msg), U32.is_eq(Pf.Msg.kind(msg), 1)), Up.N4.probe_for(st, S.N4.link(S.State.n4(st)), msg), Us.probed_out(st, msg, ek)) : {N.Step.of(st, _) == N.Step.of(st, Up.N4.probe_for(st, S.N4.link(S.State.n4(st)), msg)) : N.Step()}; {==}))
+
+def Us.probe_at(-Q: N.Step() -> Type, +st: S.State, +entropy: B.Bytes(), +len: U32, +bytes: B.Bytes(), +msg: Pf.Msg, +rest: B.Bytes(), +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, +em: {Pf.Msg.read(bytes) == Done{(msg, rest)} : B.Read(Pf.Msg)}, +ek: {Pf.Msg.kind(msg) == 8 : U32}, +el: {S.N4.link(S.State.n4(st)) == S.Waiting{S.Probe{h}, request, q, resent} : S.Link}, +eq: {U32.and(16777215, q) == Pf.Msg.seq(msg) : U32}, +c: Maybe<&2, U32>, +ec: {Up.N4.cause(msg) == c : Maybe<&2, U32>}, f: Q(N.Step.of(st, Up.N4.probe_answer(st, h, c, Up.N4.accepted(c))))) -> Q(K.Kernel.step(st, F.PfcpData{len, bytes}, entropy)):
+  (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.probe_for(st, S.N4.link(S.State.n4(st)), msg)), Us.probe_step(st, entropy, len, bytes, msg, rest, em, ek)) : Q(_); (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Probe{h}, request, q, resent}, el) : Q(N.Step.of(st, Up.N4.probe_for(st, _, msg))); (%Equal.sym(Bool, S.Seq.answers(Pf.Msg.seq(msg), q), True{}, Us.same_seq(Pf.Msg.seq(msg), q, eq)) : Q(N.Step.of(st, Up.N4.probe_seq(st, h, msg, _))); (%Equal.sym(Maybe<&2, U32>, Up.N4.cause(msg), c, ec) : Q(N.Step.of(st, Up.N4.probe_answer(st, h, _, Up.N4.accepted(_)))); f))))
+
+def Us.probe_gone(+st: S.State, +h: U32, +cfg: S.Cfg, +eg: {S.State.config(st) == Some{cfg} : Maybe<&2, S.Cfg>}) -> Us.Gone(st, cfg, N.Step.of(st, Up.N4.probe_answer(st, h, Some{72}, False{}))):
+  (%Equal.sym(Maybe<&2, S.Cfg>, S.State.config(st), Some{cfg}, eg) : Us.Gone(st, cfg, N.Step.of(st, N.Out.also(Up.N4.asked(st, S.State.pfcp_seq(st), 1, _), [N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}]))); (Us.set(S.Tx.apply(S.Aside{S.BumpSeq{1}}, st), S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}), (Us.sends_more(Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), [N.TimerStart{None{}, 0, Up.N4.t1_ms()}, N.Note{F.Warn{}, "PFCP: the UPF has no association; asked for again"}]), Us.spent(st, S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}))))
+
+def Us.probe_other_up(+st: S.State, +h: U32, +c: U32, +na: {Up.N4.accepted(Some{c}) == False{} : Bool}, +ng: {Up.N4.none_there(Some{c}) == False{} : Bool}) -> {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.probe_answer(st, h, Some{c}, Up.N4.accepted(Some{c})))))) == S.Up{h} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(N.Step.of(st, Up.N4.probe_answer(st, h, Some{c}, Up.N4.accepted(Some{c}))))) == True{} : Bool}:
+  (%Equal.sym(Bool, Up.N4.accepted(Some{c}), False{}, na) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.probe_answer(st, h, Some{c}, _))))) == S.Up{h} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(N.Step.of(st, Up.N4.probe_answer(st, h, Some{c}, _)))) == True{} : Bool}; (%Equal.sym(Bool, Up.N4.none_there(Some{c}), False{}, ng) : {S.N4.link(S.State.n4(K.Kernel.state(N.Step.of(st, Up.N4.probe_refused(st, h, Some{c}, _))))) == S.Up{h} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(N.Step.of(st, Up.N4.probe_refused(st, h, Some{c}, _)))) == True{} : Bool}; (Us.set(st, S.Up{h}), {==})))
+
+def Us.ProbeRetry(+st: S.State, +h: U32, +request: B.Bytes(), +q: U32, +resent: U32, +o: N.Step()) -> Type:
+  {S.N4.link(S.State.n4(K.Kernel.state(o))) == S.Waiting{S.Probe{h}, request, q, U32.add(resent, 1)} : S.Link} & {K.Kernel.actions(o) == [N.Pfcp{None{}, request}, N.TimerStart{None{}, 0, Up.N4.t1_ms()}] : List<&2, N.Act>} & {S.State.pfcp_seq(K.Kernel.state(o)) == S.State.pfcp_seq(st) : U32}
+
+def L.smf.upf.probe_answered(st, entropy, len, bytes, msg, rest, h, c, request, q, resent, cfg, et, ez, el):
+  (+em => +ek => (
+    +eq => (%Equal.sym(N.Step(), K.Kernel.step(st, F.PfcpData{len, bytes}, entropy), N.Step.of(st, Up.N4.probe_for(st, S.N4.link(S.State.n4(st)), msg)), Us.probe_step(st, entropy, len, bytes, msg, rest, em, ek)) : {_ == (st, []) : N.Step()}; (%Equal.sym(S.Link, S.N4.link(S.State.n4(st)), S.Waiting{S.Probe{h}, request, q, resent}, el) : {N.Step.of(st, Up.N4.probe_for(st, _, msg)) == (st, []) : N.Step()}; (%Equal.sym(Bool, S.Seq.answers(Pf.Msg.seq(msg), q), False{}, eq) : {N.Step.of(st, Up.N4.probe_seq(st, h, msg, _)) == (st, []) : N.Step()}; {==}))),
+    +eq => (
+      +ec => Us.probe_at(o => {S.N4.link(S.State.n4(K.Kernel.state(o))) == S.Up{h} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(o)) == True{} : Bool}, st, entropy, len, bytes, msg, rest, h, request, q, resent, em, ek, el, eq, Some{1}, ec, (Us.set(st, S.Up{h}), {==})),
+      +ec => +eg => Us.probe_at(o => Us.Gone(st, cfg, o), st, entropy, len, bytes, msg, rest, h, request, q, resent, em, ek, el, eq, Some{72}, ec, Us.probe_gone(st, h, cfg, eg)),
+      +ec => Us.probe_at(o => {o == (st, [N.Note{F.Warn{}, "PFCP: Association Update Response without Cause; discarded"}]) : N.Step()}, st, entropy, len, bytes, msg, rest, h, request, q, resent, em, ek, el, eq, None{}, ec, {==}),
+      +ec => +na => +ng => Us.probe_at(o => {S.N4.link(S.State.n4(K.Kernel.state(o))) == S.Up{h} : S.Link} & {N.Acts.runs(0, Up.N4.heartbeat_ms(), K.Kernel.actions(o)) == True{} : Bool}, st, entropy, len, bytes, msg, rest, h, request, q, resent, em, ek, el, eq, Some{c}, ec, Us.probe_other_up(st, h, c, na, ng)))),
+   +er => Us.sent_on(o => Us.ProbeRetry(st, h, request, q, resent, o), st, entropy, S.Waiting{S.Probe{h}, request, q, resent}, et, ez, el, (%Equal.sym(Bool, U32.is_lt(resent, Up.N4.n1()), True{}, er) : Us.ProbeRetry(st, h, request, q, resent, N.Step.of(st, Up.N4.again(st, S.Probe{h}, request, q, resent, _))); (Us.set(st, S.Waiting{S.Probe{h}, request, q, U32.add(resent, 1)}), ({==}, Us.kept_seq(st, S.Waiting{S.Probe{h}, request, q, U32.add(resent, 1)}))))),
+   +er => +eg => Us.sent_on(o => Us.Sends(st, S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), [N.Note{F.Warn{}, "PFCP: no Association Update Response; association with the UPF lost"}], o), st, entropy, S.Waiting{S.Probe{h}, request, q, resent}, et, ez, el, (%Equal.sym(Bool, U32.is_lt(resent, Up.N4.n1()), False{}, er) : Us.Sends(st, S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), [N.Note{F.Warn{}, "PFCP: no Association Update Response; association with the UPF lost"}], N.Step.of(st, Up.N4.again(st, S.Probe{h}, request, q, resent, _))); (%Equal.sym(Maybe<&2, S.Cfg>, S.State.config(st), Some{cfg}, eg) : Us.Sends(st, S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), [N.Note{F.Warn{}, "PFCP: no Association Update Response; association with the UPF lost"}], N.Step.of(st, N.Out.also(Up.N4.asked(st, S.State.pfcp_seq(st), 1, _), [N.Note{F.Warn{}, "PFCP: no Association Update Response; association with the UPF lost"}]))); (Us.set(S.Tx.apply(S.Aside{S.BumpSeq{1}}, st), S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0}), ({==}, Us.spent(st, S.Waiting{S.Setup{}, Up.N4.assoc_setup(cfg, S.N4.recovery(S.State.n4(st)), S.State.pfcp_seq(st)), S.State.pfcp_seq(st), 0})))))))
 
 # A message nothing of ours waits for
 # -----------------------------------
@@ -1530,6 +1646,8 @@ def Un.assoc(+st: S.State, +msg: Pf.Msg, +l: S.Link, +e: {Up.N4.awaits_node(6, P
       (%Equal.sym(Bool, S.Seq.answers(Pf.Msg.seq(msg), q), False{}, e) : Un.Q(st, Up.N4.assoc_seq(st, msg, _)); ({==}, {==}))
     case S.Waiting{S.Heartbeat{known}, request, q, resent}:
       ({==}, {==})
+    case S.Waiting{S.Probe{h}, request, q, resent}:
+      ({==}, {==})
     case S.Paused{}:
       ({==}, {==})
     case S.Clearing{}:
@@ -1545,6 +1663,25 @@ def Un.alive(+st: S.State, +msg: Pf.Msg, +l: S.Link, +e: {Up.N4.awaits_node(2, P
       ({==}, {==})
     case S.Waiting{S.Heartbeat{+known}, request, +q, resent}:
       (%Equal.sym(Bool, S.Seq.answers(Pf.Msg.seq(msg), q), False{}, e) : Un.Q(st, Up.N4.alive_seq(st, known, Up.N4.stamp(msg), _)); ({==}, {==}))
+    case S.Waiting{S.Probe{h}, request, q, resent}:
+      ({==}, {==})
+    case S.Paused{}:
+      ({==}, {==})
+    case S.Clearing{}:
+      ({==}, {==})
+    case S.Up{h}:
+      ({==}, {==})
+
+def Un.probe(+st: S.State, +msg: Pf.Msg, +l: S.Link, +e: {Up.N4.awaits_node(8, Pf.Msg.seq(msg), l) == False{} : Bool}) -> Un.Q(st, Up.N4.probe_for(st, l, msg)):
+  match l:
+    case S.Idle{}:
+      ({==}, {==})
+    case S.Waiting{S.Setup{}, request, q, resent}:
+      ({==}, {==})
+    case S.Waiting{S.Heartbeat{known}, request, q, resent}:
+      ({==}, {==})
+    case S.Waiting{S.Probe{+h}, request, +q, resent}:
+      (%Equal.sym(Bool, S.Seq.answers(Pf.Msg.seq(msg), q), False{}, e) : Un.Q(st, Up.N4.probe_seq(st, h, msg, _)); ({==}, {==}))
     case S.Paused{}:
       ({==}, {==})
     case S.Clearing{}:
@@ -1596,12 +1733,19 @@ def Un.k4(+st: S.State, +msg: Pf.Msg, +e: {Up.N4.awaits(Pf.Msg.kind(msg), Pf.Msg
     case False{}:
       Un.k5(st, msg, e, U32.is_eq(Pf.Msg.kind(msg), 51), {==})
 
+def Un.k3b(+st: S.State, +msg: Pf.Msg, +e: {Up.N4.awaits(Pf.Msg.kind(msg), Pf.Msg.seq(msg), st) == False{} : Bool}, +b: Bool, +eb: {U32.is_eq(Pf.Msg.kind(msg), 8) == b : Bool}) -> Un.Q(st, Gsm.Gsm.pfcp_k3b(st, msg, Pf.Msg.kind(msg), b)):
+  match b:
+    case True{}:
+      Un.probe(st, msg, S.N4.link(S.State.n4(st)), Un.node(st, msg, 8, e, eb))
+    case False{}:
+      Un.k4(st, msg, e, U32.is_eq(Pf.Msg.kind(msg), 55), {==})
+
 def Un.k3(+st: S.State, +msg: Pf.Msg, +e: {Up.N4.awaits(Pf.Msg.kind(msg), Pf.Msg.seq(msg), st) == False{} : Bool}, +b: Bool, +eb: {U32.is_eq(Pf.Msg.kind(msg), 6) == b : Bool}) -> Un.Q(st, Gsm.Gsm.pfcp_k3(st, msg, Pf.Msg.kind(msg), b)):
   match b:
     case True{}:
       Un.assoc(st, msg, S.N4.link(S.State.n4(st)), Un.node(st, msg, 6, e, eb))
     case False{}:
-      Un.k4(st, msg, e, U32.is_eq(Pf.Msg.kind(msg), 55), {==})
+      Un.k3b(st, msg, e, U32.is_eq(Pf.Msg.kind(msg), 8), {==})
 
 def Un.k2(+st: S.State, +msg: Pf.Msg, +e: {Up.N4.awaits(Pf.Msg.kind(msg), Pf.Msg.seq(msg), st) == False{} : Bool}, +b: Bool, +eb: {U32.is_eq(Pf.Msg.kind(msg), 2) == b : Bool}) -> Un.Q(st, Gsm.Gsm.pfcp_k2(st, msg, Pf.Msg.kind(msg), b)):
   match b:
